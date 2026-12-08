@@ -1,68 +1,98 @@
 import { useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
+import { useAppSettings } from '../hooks/useAppSettings';
 import AIActionSheet from '../components/Nana/AIActionSheet';
 import './Home.css';
-import { CookingPot, Carrot, Sparkles, ShoppingBag, TrendingUp, Settings, Users, Palette, Truck, UtensilsCrossed } from 'lucide-react';
+import {
+  CookingPot,
+  Carrot,
+  Sparkles,
+  ShoppingBag,
+  TrendingUp,
+  Settings,
+  Users,
+  Palette,
+  Truck,
+  UtensilsCrossed,
+  ClipboardList,
+  BarChart3,
+  LayoutGrid,
+} from 'lucide-react';
 
-// ─── Iconos ──────────────────────────────────────────────────────────────────
-const ChefIcon        = () => <CookingPot size={42} strokeWidth={1.2} />;
-const IngredientsIcon = () => <Carrot     size={42} strokeWidth={1.2} />;
-const SparkleAIIcon   = () => <Sparkles   size={24} color="var(--color-accent)" strokeWidth={1.5} />;
+const HOME_ICONS = {
+  ShoppingBag: () => <ShoppingBag size={42} strokeWidth={1.2} />,
+  Users: () => <Users size={42} strokeWidth={1.2} />,
+  Palette: () => <Palette size={42} strokeWidth={1.2} />,
+  ClipboardList: () => <ClipboardList size={42} strokeWidth={1.2} />,
+  BarChart3: () => <BarChart3 size={42} strokeWidth={1.2} />,
+  TrendingUp: () => <TrendingUp size={42} strokeWidth={1.2} />,
+  UtensilsCrossed: () => <UtensilsCrossed size={42} strokeWidth={1.2} />,
+  CookingPot: () => <CookingPot size={42} strokeWidth={1.2} />,
+  Carrot: () => <Carrot size={42} strokeWidth={1.2} />,
+  Truck: () => <Truck size={42} strokeWidth={1.2} />,
+  Settings: () => <Settings size={42} strokeWidth={1.2} />,
+  LayoutGrid: () => <LayoutGrid size={42} strokeWidth={1.2} />,
+};
+
+const SparkleAIIcon = () => <Sparkles size={24} color="var(--color-accent)" strokeWidth={1.5} />;
 
 const ArrowIcon = () => (
-  <svg className="arrow-icon" width="16" height="16" viewBox="0 0 24 24"
-    fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg
+    className="arrow-icon"
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
     <path d="m9 18 6-6-6-6" />
   </svg>
 );
 
-// ─── Menú principal ───────────────────────────────────────────────────────────
-const MENU_ITEMS = [
-  { id: 'pos',          title: 'TPV / Caja',        desc: 'Cobro rápido y gestión de pedidos',          icon: <ShoppingBag    size={42} strokeWidth={1.2} />, path: '/pos' },
-  { id: 'customers',    title: 'Ficha de Clientes', desc: 'Consumo, favoritos, cumpleaños y ofertas',   icon: <Users          size={42} strokeWidth={1.2} />, path: '/customers' },
-  { id: 'flyers',       title: 'Flyers & Menús',    desc: 'Publicidad visual y menú semanal WhatsApp',  icon: <Palette        size={42} strokeWidth={1.2} />, path: '/flyers' },
-  { id: 'operations',   title: 'Operaciones',       desc: 'Compras, Stock y Facturas',                  icon: <TrendingUp     size={42} strokeWidth={1.2} />, path: '/operations' },
-  { id: 'analytics',      title: 'Analítica',       desc: 'Dashboard y análisis histórico',             icon: <TrendingUp      size={42} strokeWidth={1.2} />, path: '/analytics' },
-  { id: 'bento-teishoku', title: 'Bento&Teishoku',  desc: 'Ensamblaje de bentos, teishoku y carta TPV', icon: <UtensilsCrossed size={42} strokeWidth={1.2} />, path: '/bento-teishoku' },
-  { id: 'preparations',   title: 'Elaboraciones',   desc: 'Mise en place, recetas base y escandallos',  icon: <ChefIcon />,                                    path: '/preparations' },
-  { id: 'ingredients',  title: 'Insumos',            desc: 'Control de stock y precios de mercado',      icon: <IngredientsIcon />,                            path: '/ingredients' },
-  { id: 'providers',    title: 'Proveedores',        desc: 'Gestión de contactos y pedidos mínimos',     icon: <Truck          size={42} strokeWidth={1.2} />, path: '/providers' },
-  { id: 'settings',     title: 'Ajustes',            desc: 'Configuración general del sistema',          icon: <Settings       size={42} strokeWidth={1.2} />, path: '/settings' },
-];
-
-// ─────────────────────────────────────────────────────────────────────────────
 export default function Home() {
   const navigate = useNavigate();
   const { openNana } = useOutletContext();
+  const { homeMenuItems, businessConfig } = useAppSettings();
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
 
   return (
     <div className="home-root">
-
       {/* ── HEADER: Logo ──────────────────────────────────────────────────── */}
       <header className="header-navy">
         <div className="seal-logo-wrapper">
-          <img src="/logo-bachan.png" alt="BaChan BentoBox" className="seal-logo-crema" />
+          <img
+            src="/logo-bachan.png"
+            alt={businessConfig?.brandName || 'BaChan BentoBox'}
+            className="seal-logo-crema"
+          />
         </div>
       </header>
 
-      {/* ── BODY: Dashboard de tarjetas ───────────────────────────────────── */}
+      {/* ── BODY: Dashboard de tarjetas (orden sincronizado con Ajustes) ──── */}
       <main className="body-paper">
         <div className="home-menu-container">
-          {MENU_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => navigate(item.path)}
-              className="home-menu-card"
-            >
-              <div className="menu-card-icon">{item.icon}</div>
-              <div className="menu-card-text">
-                <h3 className="menu-card-title">{item.title}</h3>
-                <p  className="menu-card-desc">{item.desc}</p>
-              </div>
-              <ArrowIcon />
-            </button>
-          ))}
+          {homeMenuItems.map((item) => {
+            const IconRenderer = HOME_ICONS[item.iconName] || HOME_ICONS.LayoutGrid;
+            return (
+              <button
+                key={item.id}
+                onClick={() => navigate(item.path)}
+                className="home-menu-card"
+              >
+                <div className="menu-card-icon">
+                  <IconRenderer />
+                </div>
+                <div className="menu-card-text">
+                  <h3 className="menu-card-title">{item.homeTitle || item.label}</h3>
+                  <p className="menu-card-desc">{item.homeDesc}</p>
+                </div>
+                <ArrowIcon />
+              </button>
+            );
+          })}
         </div>
 
         {/* ── FOOTER: Nana IA ───────────────────────────────────────────────── */}

@@ -1,19 +1,35 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
+import { useAppSettings } from '../hooks/useAppSettings'
 import { useIngredients } from '../hooks/useIngredients'
 import { useRecipes } from '../hooks/useRecipes'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { processCommand } from '../lib/geminiClient'
-import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed } from 'lucide-react'
+import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList } from 'lucide-react'
 import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
 import '../styles/theme.css'
 
+const NAV_ICON_COMPONENTS = {
+  LayoutGrid,
+  ShoppingBag,
+  Users,
+  Palette,
+  UtensilsCrossed,
+  CookingPot,
+  Carrot,
+  Truck,
+  ClipboardList,
+  BarChart3,
+  Settings,
+}
+
 export default function Layout() {
   const { signOut } = useAuth()
   const navigate = useNavigate()
+  const { desktopNavItems, mobileNavItems, businessConfig } = useAppSettings()
   
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false)
   
@@ -209,56 +225,39 @@ export default function Layout() {
       <header className="nav-header">
         <div className="container nav-content-wrapper">
           <div className="nav-top-row">
-            <div onClick={handleLogoClick} style={{ cursor: 'pointer' }} className="nav-brand">🍱 BaChan</div>
+            <div onClick={handleLogoClick} style={{ cursor: 'pointer' }} className="nav-brand">🍱 {businessConfig?.brandName || 'BaChan'}</div>
             {isMaster && (
               <div className="desktop-nav">
-                <NavLink to="/" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Inicio</NavLink>
-                <NavLink to="/pos" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>TPV</NavLink>
-                <NavLink to="/customers" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Clientes</NavLink>
-                <NavLink to="/flyers" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Flyers</NavLink>
-                <NavLink to="/bento-teishoku" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Bento&amp;Teishoku</NavLink>
-                <NavLink to="/preparations" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Elaboraciones</NavLink>
-                <NavLink to="/ingredients" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Insumos</NavLink>
-                <NavLink to="/providers"   className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Proveedores</NavLink>
-                <NavLink to="/settings"    className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Ajustes</NavLink>
+                {desktopNavItems.map(item => (
+                  <NavLink
+                    key={item.id}
+                    to={item.path}
+                    end={item.path === '/'}
+                    className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}
+                  >
+                    {item.label}
+                  </NavLink>
+                ))}
               </div>
             )}
           </div>
           
           {isMaster && (
             <nav className="mobile-icon-nav" style={{ justifyContent: 'space-around', gap: '2px' }}>
-              <NavLink to="/" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
-                <LayoutGrid size={20} />
-                <span>Inicio</span>
-              </NavLink>
-              <NavLink to="/pos" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
-                <ShoppingBag size={20} />
-                <span>TPV</span>
-              </NavLink>
-              <NavLink to="/customers" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
-                <Users size={20} />
-                <span>Clientes</span>
-              </NavLink>
-              <NavLink to="/flyers" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
-                <Palette size={20} />
-                <span>Flyers</span>
-              </NavLink>
-              <NavLink to="/bento-teishoku" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
-                <UtensilsCrossed size={20} />
-                <span>Bento</span>
-              </NavLink>
-              <NavLink to="/preparations" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
-                <CookingPot size={20} />
-                <span>Elabs</span>
-              </NavLink>
-              <NavLink to="/providers" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
-                <Truck size={20} />
-                <span>Prov</span>
-              </NavLink>
-              <NavLink to="/settings" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
-                <Settings size={20} />
-                <span>Ajustes</span>
-              </NavLink>
+              {mobileNavItems.map(item => {
+                const IconComp = NAV_ICON_COMPONENTS[item.iconName] || LayoutGrid
+                return (
+                  <NavLink
+                    key={item.id}
+                    to={item.path}
+                    end={item.path === '/'}
+                    className={({ isActive }) => isActive ? 'mobile-nav-item active' : 'mobile-nav-item'}
+                  >
+                    <IconComp size={20} />
+                    <span>{item.mobileLabel || item.label}</span>
+                  </NavLink>
+                )
+              })}
             </nav>
           )}
         </div>

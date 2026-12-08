@@ -1,31 +1,114 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Settings, Folder, Tag, ChefHat, Plus, 
+import {
+  Settings, Folder, Tag, ChefHat, Plus,
   Trash2, Edit2, Check, X, Loader2, ArrowLeft,
-  ChevronRight, BookOpen, ChevronUp, ChevronDown, Utensils
+  BookOpen, ChevronUp, ChevronDown, Compass,
+  Calculator, Store, SlidersHorizontal, FileSpreadsheet,
+  Lock, Monitor, Smartphone, RotateCcw, Save,
+  RefreshCw, ExternalLink, CheckCircle2, AlertTriangle,
+  LayoutGrid, ShoppingBag, Users, Palette, UtensilsCrossed,
+  CookingPot, Carrot, Truck, ClipboardList, BarChart3,
+  Clock, ShieldAlert, Sparkles
 } from 'lucide-react';
 
+import { supabase } from '../lib/supabaseClient';
 import { useCatalogSettings } from '../hooks/useCatalogSettings';
 import { useMenuCategories } from '../hooks/useMenuCategories';
+import { useAppSettings } from '../hooks/useAppSettings';
+import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
+import pkg from '../../package.json';
 
 import '../styles/Common.css';
 import './CatalogSettings.css';
 
-const TABS = [
+const MAIN_SECTIONS = [
+  { id: 'navigation', label: 'Menú y Navegación', icon: Compass },
+  { id: 'categories', label: 'Categorías', icon: Tag },
+  { id: 'costing', label: 'Escandallos y Rentabilidad', icon: Calculator },
+  { id: 'business', label: 'Negocio, TPV y Carta', icon: Store },
+  { id: 'operations_ux', label: 'Inventario y UX', icon: SlidersHorizontal },
+  { id: 'sheets', label: 'Salud Google Sheets', icon: FileSpreadsheet },
+];
+
+const CATEGORY_TABS = [
   { id: 'menu', label: 'Categorías TPV', icon: BookOpen, table: 'menu_categories' },
   { id: 'cats', label: 'Insumos: Categorías', icon: Folder, table: 'categories' },
   { id: 'subs', label: 'Insumos: Subcategorías', icon: Tag, table: 'subcategories' },
-  { id: 'preps', label: 'Elaboraciones: Categorías', icon: ChefHat, table: 'preparation_categories' }
+  { id: 'preps', label: 'Elaboraciones: Categorías', icon: ChefHat, table: 'preparation_categories' },
 ];
 
+const NAV_ICONS = {
+  LayoutGrid,
+  ShoppingBag,
+  Users,
+  Palette,
+  UtensilsCrossed,
+  CookingPot,
+  Carrot,
+  Truck,
+  ClipboardList,
+  BarChart3,
+  Settings,
+};
+
+const formatDateTime = (iso) => {
+  if (!iso) return 'Sin registros';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('es-ES', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+// Toast interno Vanilla CSS
+function SettingsToast({ message, type, onClose }) {
+  useEffect(() => {
+    const timer = setTimeout(onClose, 3200);
+    return () => clearTimeout(timer);
+  }, [onClose]);
+
+  return createPortal(
+    <div className={`settings-toast ${type === 'error' ? 'is-error' : 'is-success'}`} role="status">
+      {type === 'error' ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}
+      <span>{message}</span>
+    </div>,
+    document.body
+  );
+}
+
 export default function CatalogSettings() {
-  const { 
-    categories, subcategories, prepCategories, 
-    loading, error, addItem, updateItem, deleteItem, reorderItems 
+  const navigate = useNavigate();
+  const [activeSection, setActiveSection] = useState('navigation');
+  const [toast, setToast] = useState(null);
+  const closeToast = useCallback(() => setToast(null), []);
+
+  const showToast = useCallback((message, type = 'success') => {
+    setToast({ message, type });
+  }, []);
+
+  const {
+    navigationConfig,
+    costingConfig,
+    businessConfig,
+    operationsUxConfig,
+    savingKey,
+    updateSetting,
+    resetSetting,
+  } = useAppSettings();
+
+  // ── Estado: Categorías (100% intacto) ────────────────────────────
+  const {
+    categories, subcategories, prepCategories,
+    loading: catLoading, error: catError, addItem, updateItem, deleteItem, reorderItems
   } = useCatalogSettings();
-  
+
   const {
     categories: menuCategories,
     loading: menuLoading,
@@ -34,73 +117,289 @@ export default function CatalogSettings() {
     deleteCategory: deleteMenuCategory,
     reorderCategories: reorderMenuCategories
   } = useMenuCategories();
-  
-  const [activeTab, setActiveTab] = useState('menu');
+
+  const [activeCatTab, setActiveCatTab] = useState('menu');
   const [newItemName, setNewItemName] = useState('');
   const [selectedParentId, setSelectedParentId] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editValue, setEditValue] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(null); // { id, table, name }
+  const [confirmDelete, setConfirmDelete] = useState(null);
   const [isActionLoading, setIsActionLoading] = useState(false);
-  const navigate = useNavigate();
 
-  const currentTab = TABS.find(t => t.id === activeTab);
+  // ── Estado: Borradores de Ajustes Globales ───────────────────────
+  const [navDraft, setNavDraft] = useState(navigationConfig);
+  const [costingDraft, setCostingDraft] = useState(costingConfig);
+  const [newTimePreset, setNewTimePreset] = useState('');
+  const [newWeightPreset, setNewWeightPreset] = useState('');
+  const [businessDraft, setBusinessDraft] = useState(businessConfig);
+  const [opsDraft, setOpsDraft] = useState(operationsUxConfig);
 
-  const getItems = () => {
+  // Contador de tickets de TPV (pos_config)
+  const [ticketNumber, setTicketNumber] = useState(null);
+  const [confirmResetTicket, setConfirmResetTicket] = useState(false);
+
+  // Salud de Google Sheets (v_sheets_sync_health)
+  const [sheetsHealth, setSheetsHealth] = useState(null);
+  const [sheetsLoading, setSheetsLoading] = useState(false);
+  const [sheetsActionMode, setSheetsActionMode] = useState(null);
+  const [confirmFullSync, setConfirmFullSync] = useState(false);
+
+  useEffect(() => { setNavDraft(navigationConfig); }, [navigationConfig]);
+  useEffect(() => { setCostingDraft(costingConfig); }, [costingConfig]);
+  useEffect(() => { setBusinessDraft(businessConfig); }, [businessConfig]);
+  useEffect(() => { setOpsDraft(operationsUxConfig); }, [operationsUxConfig]);
+
+  const fetchTicketSequence = useCallback(async () => {
     try {
-      if (activeTab === 'menu') return menuCategories || [];
-      if (activeTab === 'cats') return categories || [];
-      if (activeTab === 'subs') {
-        const subs = subcategories || [];
-        return subs.filter(s => !selectedParentId || s.category_id === selectedParentId);
+      const { data } = await supabase
+        .from('pos_config')
+        .select('value')
+        .eq('key', 'ticket_sequence')
+        .maybeSingle();
+      if (data?.value?.last_number !== undefined) {
+        setTicketNumber(Number(data.value.last_number) || 0);
       }
-      return prepCategories || [];
-    } catch (e) {
-      console.error('Error in getItems:', e);
-      return [];
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const fetchSheetsHealth = useCallback(async () => {
+    setSheetsLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('v_sheets_sync_health')
+        .select('*')
+        .maybeSingle();
+      if (error) throw error;
+      setSheetsHealth(data || null);
+    } catch (err) {
+      showToast('No se pudo consultar el estado de Google Sheets: ' + err.message, 'error');
+    } finally {
+      setSheetsLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (activeSection === 'business') fetchTicketSequence();
+    if (activeSection === 'sheets') fetchSheetsHealth();
+  }, [activeSection, fetchTicketSequence, fetchSheetsHealth]);
+
+  // ── Handlers: Menú y Navegación ──────────────────────────────────
+  const handleMoveNavItem = (index, delta) => {
+    const nextIndex = index + delta;
+    if (nextIndex < 0 || nextIndex >= navDraft.items.length) return;
+    const items = [...navDraft.items];
+    const [moved] = items.splice(index, 1);
+    items.splice(nextIndex, 0, moved);
+    setNavDraft(prev => ({ ...prev, items }));
+  };
+
+  const handleToggleNavVis = (id, field) => {
+    const meta = NAV_CATALOG_MAP[id];
+    if (meta?.lockedVisible) return;
+    setNavDraft(prev => ({
+      ...prev,
+      items: prev.items.map(it => it.id === id ? { ...it, [field]: !it[field] } : it),
+    }));
+  };
+
+  const handleSaveNavigation = async () => {
+    const res = await updateSetting('navigation_config', navDraft);
+    if (res.success) {
+      showToast('Menú superior actualizado en todos los dispositivos');
+    } else {
+      showToast('Error guardando menú: ' + res.error, 'error');
     }
   };
 
-  const handleAdd = async (e) => {
+  const handleResetNavigation = async () => {
+    const res = await resetSetting('navigation_config');
+    if (res.success) showToast('Menú restaurado al orden por defecto');
+    else showToast('Error al restaurar menú', 'error');
+  };
+
+  // ── Handlers: Escandallos y Rentabilidad ─────────────────────────
+  const handleAddTimePreset = () => {
+    const val = Math.round(Number(newTimePreset));
+    if (!Number.isFinite(val) || val < 1 || val > 600) {
+      showToast('Introduce minutos entre 1 y 600', 'error');
+      return;
+    }
+    setCostingDraft(prev => ({
+      ...prev,
+      timePresets: Array.from(new Set([...(prev.timePresets || []), val])).sort((a, b) => a - b),
+    }));
+    setNewTimePreset('');
+  };
+
+  const handleRemoveTimePreset = (val) => {
+    setCostingDraft(prev => {
+      const next = (prev.timePresets || []).filter(v => v !== val);
+      return next.length > 0 ? { ...prev, timePresets: next } : prev;
+    });
+  };
+
+  const handleAddWeightPreset = () => {
+    const val = Math.round(Number(newWeightPreset));
+    if (!Number.isFinite(val) || val < 10 || val > 5000) {
+      showToast('Introduce gramos entre 10 y 5000', 'error');
+      return;
+    }
+    setCostingDraft(prev => ({
+      ...prev,
+      servingWeightPresets: Array.from(new Set([...(prev.servingWeightPresets || []), val])).sort((a, b) => a - b),
+    }));
+    setNewWeightPreset('');
+  };
+
+  const handleRemoveWeightPreset = (val) => {
+    setCostingDraft(prev => {
+      const next = (prev.servingWeightPresets || []).filter(v => v !== val);
+      return next.length > 0 ? { ...prev, servingWeightPresets: next } : prev;
+    });
+  };
+
+  const handleSaveCosting = async (e) => {
+    e.preventDefault();
+    const res = await updateSetting('costing_config', costingDraft);
+    if (res.success) showToast('Parámetros de escandallos guardados y activos');
+    else showToast('Error al guardar escandallos: ' + res.error, 'error');
+  };
+
+  // ── Handlers: Negocio, TPV y Carta ───────────────────────────────
+  const handleSaveBusiness = async (e) => {
+    e.preventDefault();
+    const res = await updateSetting('business_config', businessDraft);
+    if (res.success) showToast('Datos del negocio, TPV y carta guardados');
+    else showToast('Error al guardar negocio: ' + res.error, 'error');
+  };
+
+  const handleResetTicketCounter = async () => {
+    try {
+      const { error } = await supabase
+        .from('pos_config')
+        .update({ value: { last_number: 0 }, updated_at: new Date().toISOString() })
+        .eq('key', 'ticket_sequence');
+      if (error) throw error;
+      setTicketNumber(0);
+      showToast('Contador reiniciado: el próximo ticket será el #0001');
+    } catch (err) {
+      showToast('Error reiniciando contador: ' + err.message, 'error');
+    } finally {
+      setConfirmResetTicket(false);
+    }
+  };
+
+  // ── Handlers: Inventario, Proveedores y UX ───────────────────────
+  const handleSaveOpsUx = async (e) => {
+    e.preventDefault();
+    const res = await updateSetting('operations_ux_config', opsDraft);
+    if (res.success) {
+      // Si el usuario fijó una vista concreta, limpiamos el override local para que aplique de inmediato
+      if (opsDraft.defaultListView === 'grid' || opsDraft.defaultListView === 'list') {
+        try {
+          localStorage.setItem('bachan_preparations_view_mode', opsDraft.defaultListView);
+        } catch {
+          // ignore
+        }
+      }
+      showToast('Reglas de inventario, proveedores y UX guardadas');
+    } else {
+      showToast('Error al guardar preferencias: ' + res.error, 'error');
+    }
+  };
+
+  // ── Handlers: Salud y Sync Google Sheets ─────────────────────────
+  const handleTriggerSheetsSync = async (mode) => {
+    setSheetsActionMode(mode);
+    try {
+      const { data, error } = await supabase.rpc('trigger_manual_sheets_sync', { p_mode: mode });
+      if (error) throw error;
+      if (data && data.ok === false) {
+        showToast(data.error || 'No se pudo lanzar la sincronización', 'error');
+      } else {
+        const msg =
+          mode === 'retry_failed'
+            ? `Reencolados ${data?.requeued || 0} evento(s) y sincronización lanzada`
+            : mode === 'full_sync'
+              ? 'Resincronización completa lanzada en segundo plano'
+              : mode === 'provider_kpis_sync'
+                ? 'Sincronización de KPIs de Proveedores lanzada'
+                : 'Procesamiento inmediato de cola Outbox lanzado';
+        showToast(msg);
+        setTimeout(() => fetchSheetsHealth(), 1800);
+      }
+    } catch (err) {
+      showToast('Error al disparar sync: ' + err.message, 'error');
+    } finally {
+      setSheetsActionMode(null);
+      setConfirmFullSync(false);
+    }
+  };
+
+  // ── Handlers: Categorías (Existentes) ────────────────────────────
+  const currentCatTab = CATEGORY_TABS.find(t => t.id === activeCatTab);
+
+  const getCategoryItems = () => {
+    if (activeCatTab === 'menu') return menuCategories || [];
+    if (activeCatTab === 'cats') return categories || [];
+    if (activeCatTab === 'subs') {
+      const subs = subcategories || [];
+      return subs.filter(s => !selectedParentId || s.category_id === selectedParentId);
+    }
+    return prepCategories || [];
+  };
+
+  const canReorderCatTab =
+    activeCatTab === 'menu' ||
+    activeCatTab === 'cats' ||
+    activeCatTab === 'preps' ||
+    (activeCatTab === 'subs' && !!selectedParentId);
+
+  const handleAddCategory = async (e) => {
     e.preventDefault();
     const trimmed = newItemName.trim();
     if (!trimmed) return;
-    if (activeTab === 'subs' && !selectedParentId) return alert('Selecciona una categoría padre');
+    if (activeCatTab === 'subs' && !selectedParentId) {
+      showToast('Selecciona primero una categoría padre', 'error');
+      return;
+    }
 
     setIsActionLoading(true);
     let result;
-    if (activeTab === 'menu') {
+    if (activeCatTab === 'menu') {
       result = await addMenuCategory(trimmed);
     } else {
-      const payload = activeTab === 'subs' 
+      const payload = activeCatTab === 'subs'
         ? { name: trimmed, category_id: selectedParentId }
-        : activeTab === 'preps' ? { Name: trimmed } : { name: trimmed };
-      
-      result = await addItem(currentTab.table, payload);
+        : activeCatTab === 'preps' ? { Name: trimmed } : { name: trimmed };
+      result = await addItem(currentCatTab.table, payload);
     }
 
     if (result && result.success) {
       setNewItemName('');
+      showToast('Categoría añadida');
     }
     setIsActionLoading(false);
   };
 
-  const handleUpdate = async (id) => {
+  const handleUpdateCategory = async (id) => {
     const trimmed = editValue.trim();
     if (!trimmed) return setEditingId(null);
     setIsActionLoading(true);
-    if (activeTab === 'menu') {
+    if (activeCatTab === 'menu') {
       const result = await updateMenuCategory(id, { name: trimmed });
       if (result.success) setEditingId(null);
     } else {
-      const fieldName = activeTab === 'preps' ? 'Name' : 'name';
-      const result = await updateItem(currentTab.table, id, { [fieldName]: trimmed });
+      const fieldName = activeCatTab === 'preps' ? 'Name' : 'name';
+      const result = await updateItem(currentCatTab.table, id, { [fieldName]: trimmed });
       if (result.success) setEditingId(null);
     }
     setIsActionLoading(false);
   };
 
-  const handleDelete = async () => {
+  const handleDeleteCategory = async () => {
     if (!confirmDelete) return;
     setIsActionLoading(true);
     if (confirmDelete.table === 'menu_categories') {
@@ -110,190 +409,1047 @@ export default function CatalogSettings() {
     }
     setConfirmDelete(null);
     setIsActionLoading(false);
+    showToast('Categoría eliminada');
   };
 
-  const canReorderCurrentTab =
-    activeTab === 'menu' ||
-    activeTab === 'cats' ||
-    activeTab === 'preps' ||
-    (activeTab === 'subs' && !!selectedParentId);
-
-  const handleMoveItem = async (index, direction) => {
-    if (!canReorderCurrentTab) return;
-    const list = [...getItems()];
+  const handleMoveCategory = async (index, direction) => {
+    if (!canReorderCatTab) return;
+    const list = [...getCategoryItems()];
     const newIndex = index + direction;
     if (newIndex < 0 || newIndex >= list.length) return;
+    const [moved] = list.splice(index, 1);
+    list.splice(newIndex, 0, moved);
 
-    // Swap positions
-    const itemToMove = list[index];
-    list.splice(index, 1);
-    list.splice(newIndex, 0, itemToMove);
-
-    if (activeTab === 'menu') {
+    if (activeCatTab === 'menu') {
       await reorderMenuCategories(list);
     } else {
-      await reorderItems(currentTab.table, list);
+      await reorderItems(currentCatTab.table, list);
     }
   };
 
-  if (error) return <div className="page-container">Error: {error}</div>;
+  // Previews calculados en tiempo real
+  const previewLaborPerMin = (Number(costingDraft.laborCostPerHour || 0) / 60).toFixed(3);
+  const previewTargetMargin = Number(costingDraft.targetMarginPct || 70);
+  const previewCostDivisor = Math.max(1 - previewTargetMargin / 100, 0.05);
+  const previewExamplePvp = (3 / previewCostDivisor).toFixed(2);
 
-  const currentItems = getItems();
+  const previewDesktopNav = useMemo(
+    () => (navDraft.items || []).filter(i => i.visibleDesktop).map(i => NAV_CATALOG_MAP[i.id]).filter(Boolean),
+    [navDraft.items]
+  );
+
+  const currentCatItems = getCategoryItems();
+  const sheetsUrl = sheetsHealth?.spreadsheet_id
+    ? `https://docs.google.com/spreadsheets/d/${sheetsHealth.spreadsheet_id}/edit`
+    : 'https://docs.google.com/spreadsheets/d/1-P9oLFL0a0I12yaMKeq4sY7uOzj49p8F7BWyKBXbITM/edit';
 
   return (
     <div className="page-container catalog-settings-page fade-in">
-      <div className="page-header">
+      {toast && <SettingsToast {...toast} onClose={closeToast} />}
+
+      <div className="page-header settings-control-header">
         <div>
-          <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-slate-400 hover:text-slate-900 font-bold transition-colors mb-2">
+          <button type="button" onClick={() => navigate(-1)} className="settings-back-btn">
             <ArrowLeft size={16} /> Volver
           </button>
-          <h1 className="page-title">Gestión de Categorías</h1>
-          <p className="page-subtitle">Personaliza las opciones y filtros de tu catálogo y TPV</p>
+          <h1 className="page-title">Centro de Control</h1>
+          <p className="page-subtitle">
+            Configuración global sincronizada en tiempo real entre TPV, iPad de cocina y ordenador
+          </p>
+        </div>
+        <div className="settings-version-pill">
+          <Sparkles size={14} />
+          <span>BaChan ERP v{pkg.version}</span>
         </div>
       </div>
 
-      <div className="category-tabs-wrapper mb-8">
-        <div className="category-tabs">
-          {TABS.map(tab => {
-            const Icon = tab.icon;
+      {/* Pestañas principales del Centro de Control */}
+      <div className="settings-main-tabs-wrapper">
+        <div className="settings-main-tabs" role="tablist">
+          {MAIN_SECTIONS.map(sec => {
+            const Icon = sec.icon;
+            const active = activeSection === sec.id;
             return (
-              <button 
-                key={tab.id} 
-                className={`category-tab ${activeTab === tab.id ? 'active' : ''}`}
-                onClick={() => { setActiveTab(tab.id); setEditingId(null); }}
+              <button
+                key={sec.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`settings-main-tab ${active ? 'active' : ''}`}
+                onClick={() => setActiveSection(sec.id)}
               >
-                <Icon size={16} className="mr-2 inline" />
-                {tab.label}
+                <Icon size={16} />
+                <span>{sec.label}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      <div className="catalog-content">
-        {activeTab === 'subs' && (
-          <div className="form-group mb-6">
-            <label className="form-label">Filtrar por Categoría Padre</label>
-            <select 
-              className="form-input-premium"
-              value={selectedParentId}
-              onChange={e => setSelectedParentId(e.target.value)}
-            >
-              <option value="">Todas las categorías</option>
-              {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
-        )}
+      {/* ═════════════════════════════════════════════════════════════
+          SECCIÓN 1: MENÚ Y NAVEGACIÓN (PC / MÓVIL / INICIO)
+          ═════════════════════════════════════════════════════════════ */}
+      {activeSection === 'navigation' && (
+        <div className="settings-panel-stack">
+          <div className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <h2>Orden y Visibilidad del Menú Superior</h2>
+                <p>
+                  Reordena las secciones y elige de forma independiente qué se muestra en la barra de PC/Tablet y en la barra inferior/superior de Móvil.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="settings-btn-secondary"
+                onClick={handleResetNavigation}
+                disabled={savingKey === 'navigation_config'}
+              >
+                <RotateCcw size={15} />
+                <span>Restaurar</span>
+              </button>
+            </div>
 
-        <div className="premium-form-card">
-          <form onSubmit={handleAdd} className="flex gap-2 mb-6">
-            <input 
-              className="form-input-premium flex-1"
-              placeholder={`Nueva ${activeTab === 'subs' ? 'subcategoría' : 'categoría'}...`}
-              value={newItemName}
-              onChange={e => setNewItemName(e.target.value)}
-              disabled={isActionLoading}
-            />
-            <button className="btn-icon-main" type="submit" disabled={isActionLoading || !newItemName.trim()} title="Añadir categoría">
-              {isActionLoading ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />}
-            </button>
-          </form>
+            {/* Vista previa en vivo de la cabecera */}
+            <div className="nav-live-preview">
+              <span className="nav-live-preview-label">Vista previa cabecera (PC / Tablet)</span>
+              <div className="nav-live-preview-bar">
+                <span className="nav-live-brand">🍱 {businessConfig?.brandName || 'BaChan'}</span>
+                <div className="nav-live-links">
+                  {previewDesktopNav.map(item => (
+                    <span key={item.id} className="nav-live-link">{item.label}</span>
+                  ))}
+                </div>
+              </div>
+            </div>
 
-          {(loading || (activeTab === 'menu' && menuLoading && currentItems.length === 0)) ? (
-             <div className="flex justify-center py-12"><Loader2 className="animate-spin text-slate-200" size={48} /></div>
-          ) : (
-            <div className="settings-list">
-              {currentItems.map((item, idx) => (
-                <div key={item.id || idx} className="settings-item">
-                  {editingId === item.id ? (
-                    <div className="flex flex-1 gap-2 items-center">
-                      <input 
-                        autoFocus
-                        className="form-input-premium py-1 text-sm bg-white flex-1"
-                        value={editValue}
-                        onChange={e => setEditValue(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && handleUpdate(item.id)}
-                      />
-                      <button type="button" onClick={() => handleUpdate(item.id)} className="settings-action-btn check" title="Guardar">
-                        <Check size={18} />
-                      </button>
-                      <button type="button" onClick={() => setEditingId(null)} className="settings-action-btn cancel" title="Cancelar">
-                        <X size={18} />
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="settings-item-info">
-                        <span className="settings-item-name">{item.name || item.Name}</span>
-                        {activeTab === 'subs' && !selectedParentId && (
-                          <span className="settings-item-parent">
-                            · {categories.find(c => c.id === item.category_id)?.name || '...'}
-                          </span>
-                        )}
-                        {canReorderCurrentTab && (
-                          <span className="settings-order-badge">
-                            ORDEN: {idx + 1}
-                          </span>
-                        )}
+            {/* Lista ordenable */}
+            <div className="nav-config-list">
+              {(navDraft.items || []).map((entry, idx) => {
+                const meta = NAV_CATALOG_MAP[entry.id];
+                if (!meta) return null;
+                const IconComp = NAV_ICONS[meta.iconName] || LayoutGrid;
+                const isLocked = Boolean(meta.lockedVisible);
+
+                return (
+                  <div key={entry.id} className={`nav-config-row ${isLocked ? 'is-locked' : ''}`}>
+                    <div className="nav-config-main">
+                      <span className="nav-order-num">#{idx + 1}</span>
+                      <span className="nav-config-icon">
+                        <IconComp size={18} />
+                      </span>
+                      <div className="nav-config-text">
+                        <strong>{meta.label}</strong>
+                        <span>{meta.homeDesc}</span>
                       </div>
-                      <div className="settings-item-actions">
-                        {canReorderCurrentTab && (
-                          <div className="category-order-controls">
-                            <button 
-                              type="button" 
-                              onClick={() => handleMoveItem(idx, -1)}
-                              disabled={idx === 0}
-                              className="btn-order-arrow"
-                              title="Mover arriba"
+                    </div>
+
+                    <div className="nav-config-controls">
+                      {isLocked ? (
+                        <span className="nav-locked-badge" title="Ajustes permanece siempre visible para evitar bloqueos">
+                          <Lock size={13} />
+                          <span>Siempre visible</span>
+                        </span>
+                      ) : (
+                        <div className="nav-vis-switches">
+                          <button
+                            type="button"
+                            className={`nav-vis-pill ${entry.visibleDesktop ? 'is-on' : 'is-off'}`}
+                            onClick={() => handleToggleNavVis(entry.id, 'visibleDesktop')}
+                            aria-pressed={entry.visibleDesktop}
+                          >
+                            <Monitor size={13} />
+                            <span>PC: {entry.visibleDesktop ? 'ON' : 'OFF'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`nav-vis-pill ${entry.visibleMobile ? 'is-on' : 'is-off'}`}
+                            onClick={() => handleToggleNavVis(entry.id, 'visibleMobile')}
+                            aria-pressed={entry.visibleMobile}
+                          >
+                            <Smartphone size={13} />
+                            <span>Móvil: {entry.visibleMobile ? 'ON' : 'OFF'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="category-order-controls">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveNavItem(idx, -1)}
+                          disabled={idx === 0}
+                          className="btn-order-arrow"
+                          title="Subir sección"
+                        >
+                          <ChevronUp size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMoveNavItem(idx, 1)}
+                          disabled={idx === navDraft.items.length - 1}
+                          className="btn-order-arrow"
+                          title="Bajar sección"
+                        >
+                          <ChevronDown size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Toggle sincronizar orden con Inicio */}
+            <div className="settings-toggle-row">
+              <div>
+                <strong>Replicar este orden en las tarjetas de Inicio (Home)</strong>
+                <p>Cuando está activo, el mosaico de acceso rápido de Inicio sigue exactamente el mismo orden superior.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={navDraft.syncHomeOrder}
+                className={`settings-switch ${navDraft.syncHomeOrder ? 'is-on' : ''}`}
+                onClick={() => setNavDraft(prev => ({ ...prev, syncHomeOrder: !prev.syncHomeOrder }))}
+              >
+                <span className="settings-switch-thumb" />
+              </button>
+            </div>
+
+            <div className="settings-card-footer">
+              <button
+                type="button"
+                className="settings-btn-primary"
+                onClick={handleSaveNavigation}
+                disabled={savingKey === 'navigation_config'}
+              >
+                {savingKey === 'navigation_config' ? <Loader2 size={16} className="settings-spin" /> : <Save size={16} />}
+                <span>Guardar Menú en Todos los Dispositivos</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═════════════════════════════════════════════════════════════
+          SECCIÓN 2: CATEGORÍAS Y CATÁLOGO (EXISTENTE 100% INTACTA)
+          ═════════════════════════════════════════════════════════════ */}
+      {activeSection === 'categories' && (
+        <div className="settings-panel-stack">
+          {catError ? (
+            <div className="settings-card">Error cargando categorías: {catError}</div>
+          ) : (
+            <div className="settings-card">
+              <div className="settings-card-head">
+                <div>
+                  <h2>Gestión de Categorías del Catálogo y TPV</h2>
+                  <p>Crea, renombra, elimina y ordena las categorías que alimentan TPV, Insumos y Elaboraciones.</p>
+                </div>
+              </div>
+
+              <div className="category-tabs-wrapper">
+                <div className="category-tabs">
+                  {CATEGORY_TABS.map(tab => {
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        className={`category-tab ${activeCatTab === tab.id ? 'active' : ''}`}
+                        onClick={() => { setActiveCatTab(tab.id); setEditingId(null); }}
+                      >
+                        <Icon size={15} />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {activeCatTab === 'subs' && (
+                <div className="settings-field settings-subfilter">
+                  <label>Filtrar por Categoría Padre</label>
+                  <select
+                    className="settings-input"
+                    value={selectedParentId}
+                    onChange={e => setSelectedParentId(e.target.value)}
+                  >
+                    <option value="">Todas las categorías</option>
+                    {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+              )}
+
+              <form onSubmit={handleAddCategory} className="settings-add-cat-form">
+                <input
+                  className="settings-input"
+                  placeholder={`Nueva ${activeCatTab === 'subs' ? 'subcategoría' : 'categoría'}...`}
+                  value={newItemName}
+                  onChange={e => setNewItemName(e.target.value)}
+                  disabled={isActionLoading}
+                />
+                <button
+                  className="settings-btn-primary"
+                  type="submit"
+                  disabled={isActionLoading || !newItemName.trim()}
+                >
+                  {isActionLoading ? <Loader2 className="settings-spin" size={18} /> : <Plus size={18} />}
+                  <span>Añadir</span>
+                </button>
+              </form>
+
+              {(catLoading || (activeCatTab === 'menu' && menuLoading && currentCatItems.length === 0)) ? (
+                <div className="settings-center-loader">
+                  <Loader2 className="settings-spin" size={34} />
+                </div>
+              ) : (
+                <div className="settings-list">
+                  {currentCatItems.map((item, idx) => (
+                    <div key={item.id || idx} className="settings-item">
+                      {editingId === item.id ? (
+                        <div className="settings-inline-edit">
+                          <input
+                            autoFocus
+                            className="settings-input"
+                            value={editValue}
+                            onChange={e => setEditValue(e.target.value)}
+                            onKeyDown={e => e.key === 'Enter' && handleUpdateCategory(item.id)}
+                          />
+                          <button type="button" onClick={() => handleUpdateCategory(item.id)} className="settings-action-btn check" title="Guardar">
+                            <Check size={18} />
+                          </button>
+                          <button type="button" onClick={() => setEditingId(null)} className="settings-action-btn cancel" title="Cancelar">
+                            <X size={18} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="settings-item-info">
+                            <span className="settings-item-name">{item.name || item.Name}</span>
+                            {activeCatTab === 'subs' && !selectedParentId && (
+                              <span className="settings-item-parent">
+                                · {categories.find(c => c.id === item.category_id)?.name || '...'}
+                              </span>
+                            )}
+                            {canReorderCatTab && (
+                              <span className="settings-order-badge">ORDEN: {idx + 1}</span>
+                            )}
+                          </div>
+                          <div className="settings-item-actions">
+                            {canReorderCatTab && (
+                              <div className="category-order-controls">
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveCategory(idx, -1)}
+                                  disabled={idx === 0}
+                                  className="btn-order-arrow"
+                                  title="Mover arriba"
+                                >
+                                  <ChevronUp size={16} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveCategory(idx, 1)}
+                                  disabled={idx === currentCatItems.length - 1}
+                                  className="btn-order-arrow"
+                                  title="Mover abajo"
+                                >
+                                  <ChevronDown size={16} />
+                                </button>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => { setEditingId(item.id); setEditValue(item.name || item.Name); }}
+                              className="settings-action-btn edit"
+                              title="Editar nombre"
                             >
-                              <ChevronUp size={16} />
+                              <Edit2 size={16} />
                             </button>
-                            <button 
-                              type="button" 
-                              onClick={() => handleMoveItem(idx, 1)}
-                              disabled={idx === currentItems.length - 1}
-                              className="btn-order-arrow"
-                              title="Mover abajo"
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete({ id: item.id, table: currentCatTab.table, name: item.name || item.Name })}
+                              className="settings-action-btn delete"
+                              title="Eliminar"
                             >
-                              <ChevronDown size={16} />
+                              <Trash2 size={16} />
                             </button>
                           </div>
-                        )}
-                        <button 
-                          type="button"
-                          onClick={() => { setEditingId(item.id); setEditValue(item.name || item.Name); }}
-                          className="settings-action-btn edit"
-                          title="Editar nombre"
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        <button 
-                          type="button"
-                          onClick={() => setConfirmDelete({ id: item.id, table: currentTab.table, name: item.name || item.Name })}
-                          className="settings-action-btn delete"
-                          title="Eliminar"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                  {currentCatItems.length === 0 && (
+                    <div className="settings-empty-note">No hay registros en esta categoría.</div>
                   )}
                 </div>
-              ))}
-              {currentItems.length === 0 && (
-                <div className="text-center py-8 text-slate-400 italic text-sm">No hay registros</div>
               )}
             </div>
           )}
         </div>
-      </div>
+      )}
 
+      {/* ═════════════════════════════════════════════════════════════
+          SECCIÓN 3: ESCANDALLOS Y RENTABILIDAD
+          ═════════════════════════════════════════════════════════════ */}
+      {activeSection === 'costing' && (
+        <form className="settings-panel-stack" onSubmit={handleSaveCosting}>
+          <div className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <h2>Escandallos, Mano de Obra y Rentabilidad</h2>
+                <p>
+                  Estos parámetros alimentan en tiempo real el cálculo de Factor Tiempo, PVP Recomendado y semáforo de margen en Bento&amp;Teishoku y Elaboraciones.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="settings-btn-secondary"
+                onClick={async () => {
+                  const res = await resetSetting('costing_config');
+                  if (res.success) showToast('Escandallos restaurados a valores base (6 €/h, 70%)');
+                }}
+              >
+                <RotateCcw size={15} />
+                <span>Restaurar</span>
+              </button>
+            </div>
+
+            <div className="settings-form-grid">
+              <div className="settings-field">
+                <label>Coste Hora de Cocina ({businessConfig?.currencySymbol || '€'}/h)</label>
+                <input
+                  type="number"
+                  step="0.10"
+                  min="0"
+                  max="500"
+                  className="settings-input"
+                  value={costingDraft.laborCostPerHour}
+                  onChange={e => setCostingDraft({ ...costingDraft, laborCostPerHour: e.target.value })}
+                />
+                <span className="settings-field-help">
+                  Equivale a <strong>{previewLaborPerMin} {businessConfig?.currencySymbol || '€'}/min</strong> en el Factor Tiempo de BentoMaker.
+                </span>
+              </div>
+
+              <div className="settings-field">
+                <label>Margen Objetivo por Defecto (%)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="10"
+                  max="95"
+                  className="settings-input"
+                  value={costingDraft.targetMarginPct}
+                  onChange={e => setCostingDraft({ ...costingDraft, targetMarginPct: e.target.value })}
+                />
+                <span className="settings-field-help">
+                  Ej.: con 3,00 € de coste total → PVP recomendado <strong>{previewExamplePvp} {businessConfig?.currencySymbol || '€'}</strong> (semáforo verde ≥ {previewTargetMargin}%).
+                </span>
+              </div>
+
+              <div className="settings-field">
+                <label>Tiempo de Elaboración Inicial (min)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="600"
+                  className="settings-input"
+                  value={costingDraft.defaultPrepTimeMin}
+                  onChange={e => setCostingDraft({ ...costingDraft, defaultPrepTimeMin: e.target.value })}
+                />
+                <span className="settings-field-help">Valor inicial en BentoMaker si el plato no tiene tiempo guardado.</span>
+              </div>
+
+              <div className="settings-field">
+                <label>Alerta de Coste Excesivo ({businessConfig?.currencySymbol || '€'})</label>
+                <input
+                  type="number"
+                  step="50"
+                  min="10"
+                  max="100000"
+                  className="settings-input"
+                  value={costingDraft.highCostWarningEur}
+                  onChange={e => setCostingDraft({ ...costingDraft, highCostWarningEur: e.target.value })}
+                />
+                <span className="settings-field-help">Aviso preventivo en Elaboraciones si el coste supera este importe.</span>
+              </div>
+            </div>
+
+            {/* Chips: Tramos rápidos de tiempo */}
+            <div className="settings-chips-block">
+              <label>Tramos rápidos de tiempo (minutos)</label>
+              <div className="settings-chips-list">
+                {(costingDraft.timePresets || []).map(mins => (
+                  <span key={mins} className="settings-chip">
+                    <Clock size={12} />
+                    <span>{mins} min</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTimePreset(mins)}
+                      aria-label={`Quitar ${mins} min`}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="settings-chip-adder">
+                <input
+                  type="number"
+                  min="1"
+                  max="600"
+                  className="settings-input"
+                  placeholder="Añadir minutos (ej. 90)"
+                  value={newTimePreset}
+                  onChange={e => setNewTimePreset(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddTimePreset();
+                    }
+                  }}
+                />
+                <button type="button" className="settings-btn-secondary" onClick={handleAddTimePreset}>
+                  <Plus size={15} /> Añadir tramo
+                </button>
+              </div>
+            </div>
+
+            {/* Chips: Presets de gramaje por ración */}
+            <div className="settings-chips-block">
+              <label>Presets rápidos de gramaje por ración en Carta (gramos)</label>
+              <div className="settings-chips-list">
+                {(costingDraft.servingWeightPresets || []).map(g => (
+                  <span key={g} className="settings-chip is-sky">
+                    <span>{g} g</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveWeightPreset(g)}
+                      aria-label={`Quitar ${g} g`}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="settings-chip-adder">
+                <input
+                  type="number"
+                  min="10"
+                  max="5000"
+                  step="5"
+                  className="settings-input"
+                  placeholder="Añadir gramos (ej. 250)"
+                  value={newWeightPreset}
+                  onChange={e => setNewWeightPreset(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddWeightPreset();
+                    }
+                  }}
+                />
+                <button type="button" className="settings-btn-secondary" onClick={handleAddWeightPreset}>
+                  <Plus size={15} /> Añadir gramaje
+                </button>
+              </div>
+            </div>
+
+            <div className="settings-card-footer">
+              <button type="submit" className="settings-btn-primary" disabled={savingKey === 'costing_config'}>
+                {savingKey === 'costing_config' ? <Loader2 size={16} className="settings-spin" /> : <Save size={16} />}
+                <span>Guardar Parámetros de Escandallos</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* ═════════════════════════════════════════════════════════════
+          SECCIÓN 4: NEGOCIO, TPV Y CARTA PÚBLICA
+          ═════════════════════════════════════════════════════════════ */}
+      {activeSection === 'business' && (
+        <form className="settings-panel-stack" onSubmit={handleSaveBusiness}>
+          <div className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <h2>Identidad del Negocio, TPV y Carta Pública</h2>
+                <p>Controla los datos de marca, fiscalidad de caja (IVA) y reglas de presentación de la carta digital.</p>
+              </div>
+              <button
+                type="button"
+                className="settings-btn-secondary"
+                onClick={async () => {
+                  const res = await resetSetting('business_config');
+                  if (res.success) showToast('Configuración de negocio restaurada');
+                }}
+              >
+                <RotateCcw size={15} />
+                <span>Restaurar</span>
+              </button>
+            </div>
+
+            <div className="settings-form-grid">
+              <div className="settings-field">
+                <label>Nombre Comercial</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.brandName}
+                  onChange={e => setBusinessDraft({ ...businessDraft, brandName: e.target.value })}
+                  placeholder="BaChan"
+                />
+              </div>
+
+              <div className="settings-field">
+                <label>Subtítulo / Eslogan (Carta Pública)</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.brandSubtitle}
+                  onChange={e => setBusinessDraft({ ...businessDraft, brandSubtitle: e.target.value })}
+                  placeholder="TRADICIÓN PRIVADA"
+                />
+              </div>
+
+              <div className="settings-field">
+                <label>Moneda</label>
+                <input
+                  className="settings-input"
+                  maxLength={4}
+                  value={businessDraft.currencySymbol}
+                  onChange={e => setBusinessDraft({ ...businessDraft, currencySymbol: e.target.value })}
+                  placeholder="€"
+                />
+              </div>
+
+              <div className="settings-field">
+                <label>% IVA Aplicado en TPV</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="50"
+                  className="settings-input"
+                  value={businessDraft.tpvTaxRatePct}
+                  onChange={e => setBusinessDraft({ ...businessDraft, tpvTaxRatePct: e.target.value })}
+                />
+                <span className="settings-field-help">Se usa para calcular el desglose de impuestos (`tax_amount`) en cada venta del TPV.</span>
+              </div>
+
+              <div className="settings-field">
+                <label>Canal por Defecto al Abrir TPV</label>
+                <select
+                  className="settings-input"
+                  value={businessDraft.tpvDefaultChannel}
+                  onChange={e => setBusinessDraft({ ...businessDraft, tpvDefaultChannel: e.target.value })}
+                >
+                  <option value="Delivery">Delivery</option>
+                  <option value="Recogida">Recogida</option>
+                  <option value="Mesa">Mesa</option>
+                </select>
+              </div>
+
+              <div className="settings-field">
+                <label>Contador Global de Tickets TPV</label>
+                <div className="settings-ticket-box">
+                  <span>
+                    Último ticket emitido: <strong>#{String(ticketNumber ?? 0).padStart(4, '0')}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="settings-btn-danger-outline"
+                    onClick={() => setConfirmResetTicket(true)}
+                  >
+                    Reiniciar a #0001
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-divider" />
+
+            <h3 className="settings-subhead">Opciones de Carta Pública</h3>
+
+            <div className="settings-toggle-row">
+              <div>
+                <strong>Mostrar iconos y filtro de alérgenos (UE 1169/2011)</strong>
+                <p>Permite al cliente filtrar platos por sus 14 alérgenos y ver las insignias en cada plato.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={businessDraft.publicShowAllergens}
+                className={`settings-switch ${businessDraft.publicShowAllergens ? 'is-on' : ''}`}
+                onClick={() => setBusinessDraft(prev => ({ ...prev, publicShowAllergens: !prev.publicShowAllergens }))}
+              >
+                <span className="settings-switch-thumb" />
+              </button>
+            </div>
+
+            <div className="settings-toggle-row">
+              <div>
+                <strong>Mostrar platos sin stock / agotados en carta</strong>
+                <p>Si está desactivado, los artículos marcados sin stock quedan ocultos al cliente.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={businessDraft.publicShowOutOfStock}
+                className={`settings-switch ${businessDraft.publicShowOutOfStock ? 'is-on' : ''}`}
+                onClick={() => setBusinessDraft(prev => ({ ...prev, publicShowOutOfStock: !prev.publicShowOutOfStock }))}
+              >
+                <span className="settings-switch-thumb" />
+              </button>
+            </div>
+
+            <div className="settings-form-grid settings-hours-grid">
+              <div className="settings-field">
+                <label>Turno Comidas (Inicio)</label>
+                <input
+                  type="time"
+                  className="settings-input"
+                  value={businessDraft.publicLunchStart}
+                  onChange={e => setBusinessDraft({ ...businessDraft, publicLunchStart: e.target.value })}
+                />
+              </div>
+              <div className="settings-field">
+                <label>Turno Comidas (Fin)</label>
+                <input
+                  type="time"
+                  className="settings-input"
+                  value={businessDraft.publicLunchEnd}
+                  onChange={e => setBusinessDraft({ ...businessDraft, publicLunchEnd: e.target.value })}
+                />
+              </div>
+              <div className="settings-field">
+                <label>Turno Cenas (Inicio)</label>
+                <input
+                  type="time"
+                  className="settings-input"
+                  value={businessDraft.publicDinnerStart}
+                  onChange={e => setBusinessDraft({ ...businessDraft, publicDinnerStart: e.target.value })}
+                />
+              </div>
+              <div className="settings-field">
+                <label>Turno Cenas (Fin)</label>
+                <input
+                  type="time"
+                  className="settings-input"
+                  value={businessDraft.publicDinnerEnd}
+                  onChange={e => setBusinessDraft({ ...businessDraft, publicDinnerEnd: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="settings-card-footer">
+              <button type="submit" className="settings-btn-primary" disabled={savingKey === 'business_config'}>
+                {savingKey === 'business_config' ? <Loader2 size={16} className="settings-spin" /> : <Save size={16} />}
+                <span>Guardar Configuración de Negocio</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* ═════════════════════════════════════════════════════════════
+          SECCIÓN 5: INVENTARIO, PROVEEDORES Y PREFERENCIAS UX
+          ═════════════════════════════════════════════════════════════ */}
+      {activeSection === 'operations_ux' && (
+        <form className="settings-panel-stack" onSubmit={handleSaveOpsUx}>
+          <div className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <h2>Reglas de Inventario, Proveedores y Preferencias UX</h2>
+                <p>Unifica alertas de stock mínimo, ventana de KPIs de proveedores y comportamiento de las listas.</p>
+              </div>
+              <button
+                type="button"
+                className="settings-btn-secondary"
+                onClick={async () => {
+                  const res = await resetSetting('operations_ux_config');
+                  if (res.success) showToast('Preferencias de inventario y UX restauradas');
+                }}
+              >
+                <RotateCcw size={15} />
+                <span>Restaurar</span>
+              </button>
+            </div>
+
+            <div className="settings-toggle-row">
+              <div>
+                <strong>Exigir stock mínimo &gt; 0 para alertas en Operaciones</strong>
+                <p>Evita falsas alarmas `REP` en insumos cuyo stock mínimo todavía está en 0 (criterio unificado con Proveedores).</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={opsDraft.requirePositiveMinStock}
+                className={`settings-switch ${opsDraft.requirePositiveMinStock ? 'is-on' : ''}`}
+                onClick={() => setOpsDraft(prev => ({ ...prev, requirePositiveMinStock: !prev.requirePositiveMinStock }))}
+              >
+                <span className="settings-switch-thumb" />
+              </button>
+            </div>
+
+            <div className="settings-form-grid">
+              <div className="settings-field">
+                <label>Ventana de Consumo KPI en Proveedores</label>
+                <select
+                  className="settings-input"
+                  value={opsDraft.providerKpiWindowDays}
+                  onChange={e => setOpsDraft({ ...opsDraft, providerKpiWindowDays: Number(e.target.value) })}
+                >
+                  <option value={15}>Últimos 15 días</option>
+                  <option value={30}>Últimos 30 días (Por defecto)</option>
+                  <option value={60}>Últimos 60 días</option>
+                  <option value={90}>Últimos 90 días</option>
+                </select>
+              </div>
+
+              <div className="settings-field">
+                <label>Umbral de Alerta por Subida de Precio (%)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="100"
+                  className="settings-input"
+                  value={opsDraft.priceIncreaseAlertPct}
+                  onChange={e => setOpsDraft({ ...opsDraft, priceIncreaseAlertPct: e.target.value })}
+                />
+                <span className="settings-field-help">Destaca con aviso rojo los proveedores con subida media ≥ {opsDraft.priceIncreaseAlertPct}%.</span>
+              </div>
+
+              <div className="settings-field">
+                <label>Ahorro Mínimo para Oportunidades (%)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="50"
+                  className="settings-input"
+                  value={opsDraft.savingsMinPct}
+                  onChange={e => setOpsDraft({ ...opsDraft, savingsMinPct: e.target.value })}
+                />
+                <span className="settings-field-help">Solo sugiere cambiar de proveedor si el ahorro supera este porcentaje.</span>
+              </div>
+
+              <div className="settings-field">
+                <label>Vista Inicial en Elaboraciones y Bento&amp;Teishoku</label>
+                <select
+                  className="settings-input"
+                  value={opsDraft.defaultListView}
+                  onChange={e => setOpsDraft({ ...opsDraft, defaultListView: e.target.value })}
+                >
+                  <option value="auto">Automático (Cuadrícula en PC / Lista en Móvil)</option>
+                  <option value="grid">Siempre Cuadrícula</option>
+                  <option value="list">Siempre Lista compacta</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="settings-toggle-row">
+              <div>
+                <strong>Confirmación de seguridad antes de eliminar registros</strong>
+                <p>Muestra un diálogo de confirmación antes de borrar recetas o elaboraciones.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={opsDraft.confirmBeforeDelete}
+                className={`settings-switch ${opsDraft.confirmBeforeDelete ? 'is-on' : ''}`}
+                onClick={() => setOpsDraft(prev => ({ ...prev, confirmBeforeDelete: !prev.confirmBeforeDelete }))}
+              >
+                <span className="settings-switch-thumb" />
+              </button>
+            </div>
+
+            <div className="settings-card-footer">
+              <button type="submit" className="settings-btn-primary" disabled={savingKey === 'operations_ux_config'}>
+                {savingKey === 'operations_ux_config' ? <Loader2 size={16} className="settings-spin" /> : <Save size={16} />}
+                <span>Guardar Preferencias</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* ═════════════════════════════════════════════════════════════
+          SECCIÓN 6: SALUD Y SINCRONIZACIÓN GOOGLE SHEETS
+          ═════════════════════════════════════════════════════════════ */}
+      {activeSection === 'sheets' && (
+        <div className="settings-panel-stack">
+          <div className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <h2>Centro de Salud — Google Sheets (“Bachan Escandallos”)</h2>
+                <p>
+                  Monitor en tiempo real de la cola Outbox (`sheets_sync_outbox`) y disparo seguro de resincronización vía RPC sin exponer secretos.
+                </p>
+              </div>
+              <div className="settings-head-actions">
+                <button
+                  type="button"
+                  className="settings-btn-secondary"
+                  onClick={fetchSheetsHealth}
+                  disabled={sheetsLoading}
+                >
+                  <RefreshCw size={15} className={sheetsLoading ? 'settings-spin' : ''} />
+                  <span>Actualizar</span>
+                </button>
+                <a
+                  href={sheetsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="settings-btn-primary"
+                >
+                  <ExternalLink size={15} />
+                  <span>Abrir Google Sheet</span>
+                </a>
+              </div>
+            </div>
+
+            {sheetsLoading && !sheetsHealth ? (
+              <div className="settings-center-loader">
+                <Loader2 className="settings-spin" size={34} />
+              </div>
+            ) : sheetsHealth ? (
+              <>
+                <div className={`sheets-status-banner ${sheetsHealth.enabled ? 'is-ok' : 'is-paused'}`}>
+                  <div className="sheets-status-left">
+                    {sheetsHealth.enabled ? <CheckCircle2 size={20} /> : <AlertTriangle size={20} />}
+                    <div>
+                      <strong>
+                        Motor de sincronización: {sheetsHealth.enabled ? 'ACTIVO' : 'PAUSADO'}
+                      </strong>
+                      <span>
+                        Última sincronización completada: {formatDateTime(sheetsHealth.last_processed_at)} • Último aviso worker: {formatDateTime(sheetsHealth.last_wakeup_at)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="sheets-kpi-grid">
+                  <div className="sheets-kpi-card is-done">
+                    <span className="sheets-kpi-label">Sincronizados</span>
+                    <strong>{sheetsHealth.done_count ?? 0}</strong>
+                  </div>
+                  <div className="sheets-kpi-card is-pending">
+                    <span className="sheets-kpi-label">Pendientes / Curso</span>
+                    <strong>{(sheetsHealth.pending_count ?? 0) + (sheetsHealth.processing_count ?? 0)}</strong>
+                  </div>
+                  <div className="sheets-kpi-card is-retry">
+                    <span className="sheets-kpi-label">En Reintento</span>
+                    <strong>{sheetsHealth.retry_count ?? 0}</strong>
+                  </div>
+                  <div className={`sheets-kpi-card ${(sheetsHealth.failed_count ?? 0) > 0 ? 'is-failed' : ''}`}>
+                    <span className="sheets-kpi-label">Fallidos</span>
+                    <strong>{sheetsHealth.failed_count ?? 0}</strong>
+                  </div>
+                </div>
+
+                <div className="sheets-actions-bar">
+                  <button
+                    type="button"
+                    className="settings-btn-primary"
+                    disabled={!!sheetsActionMode}
+                    onClick={() => handleTriggerSheetsSync('drain')}
+                  >
+                    {sheetsActionMode === 'drain' ? <Loader2 size={15} className="settings-spin" /> : <RefreshCw size={15} />}
+                    <span>Procesar cola ahora</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="settings-btn-secondary"
+                    disabled={!!sheetsActionMode}
+                    onClick={() => handleTriggerSheetsSync('retry_failed')}
+                  >
+                    {sheetsActionMode === 'retry_failed' ? <Loader2 size={15} className="settings-spin" /> : <RotateCcw size={15} />}
+                    <span>Reintentar fallidos</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="settings-btn-secondary"
+                    disabled={!!sheetsActionMode}
+                    onClick={() => handleTriggerSheetsSync('provider_kpis_sync')}
+                  >
+                    {sheetsActionMode === 'provider_kpis_sync' ? <Loader2 size={15} className="settings-spin" /> : <BarChart3 size={15} />}
+                    <span>Sincronizar KPIs Proveedores</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="settings-btn-danger-outline"
+                    disabled={!!sheetsActionMode}
+                    onClick={() => setConfirmFullSync(true)}
+                  >
+                    {sheetsActionMode === 'full_sync' ? <Loader2 size={15} className="settings-spin" /> : <FileSpreadsheet size={15} />}
+                    <span>Resincronización completa</span>
+                  </button>
+                </div>
+
+                {/* Lista de errores recientes si los hubiera */}
+                <div className="sheets-errors-section">
+                  <h3>Eventos recientes con error o reintento</h3>
+                  {Array.isArray(sheetsHealth.recent_errors) && sheetsHealth.recent_errors.length > 0 ? (
+                    <div className="sheets-errors-list">
+                      {sheetsHealth.recent_errors.map(err => (
+                        <div key={err.id} className="sheets-error-row">
+                          <div>
+                            <strong>{err.entity_type} · {err.operation}</strong>
+                            <p>{err.last_error || 'Error sin detalle'}</p>
+                          </div>
+                          <span className="sheets-error-meta">
+                            {err.status} (x{err.retry_count}) · {formatDateTime(err.updated_at)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="sheets-healthy-box">
+                      <CheckCircle2 size={18} />
+                      <span>Cola limpia: no hay errores ni eventos atascados en Google Sheets.</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="settings-empty-note">No se encontraron datos en `v_sheets_sync_health`.</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modales de confirmación */}
       <ConfirmationModal
         isOpen={!!confirmDelete}
         onClose={() => setConfirmDelete(null)}
-        onConfirm={handleDelete}
-        title={`¿Eliminar ${activeTab === 'subs' ? 'subcategoría' : 'categoría'}?`}
+        onConfirm={handleDeleteCategory}
+        title={`¿Eliminar ${activeCatTab === 'subs' ? 'subcategoría' : 'categoría'}?`}
         message={`¿Estás seguro de eliminar "${confirmDelete?.name}"? Esto podría desligar elementos asociados.`}
+      />
+
+      <ConfirmationModal
+        isOpen={confirmResetTicket}
+        onClose={() => setConfirmResetTicket(false)}
+        onConfirm={handleResetTicketCounter}
+        title="¿Reiniciar contador de tickets?"
+        message="El próximo ticket emitido en el TPV volverá a ser el #0001 en todos los dispositivos."
+        confirmText="REINICIAR"
+        cancelText="CANCELAR"
+      />
+
+      <ConfirmationModal
+        isOpen={confirmFullSync}
+        onClose={() => setConfirmFullSync(false)}
+        onConfirm={() => handleTriggerSheetsSync('full_sync')}
+        title="¿Lanzar resincronización completa?"
+        message="Reescribirá y reconciliará proveedores, insumos, sub-recetas y recetas en 'Bachan Escandallos'. Úsalo solo si notas desajustes en la hoja."
+        confirmText="RESINCRONIZAR"
+        cancelText="CANCELAR"
       />
     </div>
   );

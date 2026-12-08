@@ -1,14 +1,19 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ShoppingBag, ChevronLeft, Plus, Minus, X, Info, ShieldAlert } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
+import { useAppSettings } from '../hooks/useAppSettings';
 import { ALLERGENS, normalizeAllergenList } from '../lib/allergens';
 import { AllergenBadges, AllergenIcon } from './Common/AllergenBadges';
 
 export default function OrderingPortal() {
+  const { businessConfig } = useAppSettings();
   const [menu, setMenu] = useState([]);
   const [cart, setCart] = useState([]);
   const [loading, setLoading] = useState(true);
   const [excludedAllergens, setExcludedAllergens] = useState([]);
+
+  const showAllergens = businessConfig?.publicShowAllergens !== false;
+  const showOutOfStock = Boolean(businessConfig?.publicShowOutOfStock);
 
   const toggleExcludedAllergen = (id) => {
     setExcludedAllergens(prev =>
@@ -17,12 +22,21 @@ export default function OrderingPortal() {
   };
 
   const visibleMenu = useMemo(() => {
-    if (excludedAllergens.length === 0) return menu;
     return menu.filter(item => {
-      const itemAllergens = normalizeAllergenList(item.allergens);
-      return !excludedAllergens.some(ex => itemAllergens.includes(ex));
+      if (!showOutOfStock) {
+        const isOut =
+          item.in_stock === false ||
+          item.out_of_stock === true ||
+          (item.stock !== undefined && item.stock !== null && Number(item.stock) <= 0);
+        if (isOut) return false;
+      }
+      if (showAllergens && excludedAllergens.length > 0) {
+        const itemAllergens = normalizeAllergenList(item.allergens);
+        if (excludedAllergens.some(ex => itemAllergens.includes(ex))) return false;
+      }
+      return true;
     });
-  }, [menu, excludedAllergens]);
+  }, [menu, excludedAllergens, showAllergens, showOutOfStock]);
   
   // Modal / Form States
   const [showCartModal, setShowCartModal] = useState(false);
@@ -35,21 +49,33 @@ export default function OrderingPortal() {
     time: ''
   });
 
-  // Calculate available times
-  const timeSlots = [];
-  // 13:00 to 16:00
-  for (let h = 13; h < 16; h++) {
-    timeSlots.push(`${h}:00`);
-    timeSlots.push(`${h}:30`);
-  }
-  timeSlots.push(`16:00`);
-  // 20:00 to 23:30
-  for (let h = 20; h < 23; h++) {
-    timeSlots.push(`${h}:00`);
-    timeSlots.push(`${h}:30`);
-  }
-  timeSlots.push(`23:00`);
-  timeSlots.push(`23:30`);
+  // Calculate available times from global businessConfig
+  const timeSlots = useMemo(() => {
+    const buildSlots = (startStr, endStr) => {
+      const [sh, sm] = String(startStr || '13:00').split(':').map(Number);
+      const [eh, em] = String(endStr || '16:00').split(':').map(Number);
+      if (!Number.isFinite(sh) || !Number.isFinite(eh)) return [];
+      const out = [];
+      let cur = sh * 60 + (sm || 0);
+      const end = eh * 60 + (em || 0);
+      while (cur <= end && out.length < 32) {
+        const h = Math.floor(cur / 60);
+        const m = cur % 60;
+        out.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+        cur += 30;
+      }
+      return out;
+    };
+    return [
+      ...buildSlots(businessConfig?.publicLunchStart || '13:00', businessConfig?.publicLunchEnd || '16:00'),
+      ...buildSlots(businessConfig?.publicDinnerStart || '20:00', businessConfig?.publicDinnerEnd || '23:30'),
+    ];
+  }, [
+    businessConfig?.publicLunchStart,
+    businessConfig?.publicLunchEnd,
+    businessConfig?.publicDinnerStart,
+    businessConfig?.publicDinnerEnd,
+  ]);
 
   useEffect(() => {
     async function fetchMenu() {
@@ -137,10 +163,14 @@ export default function OrderingPortal() {
     <div style={{ backgroundColor: '#111', minHeight: '100vh', color: '#fff', paddingBottom: '80px', fontFamily: 'var(--font-base)' }}>
       {/* Header Estético con Filtro de Alérgenos (UE 1169/2011) */}
       <header style={{ padding: '20px 16px 16px', textAlign: 'center', borderBottom: '1px solid #333' }}>
-        <h1 style={{ fontFamily: 'var(--font-brand)', margin: 0, color: 'var(--color-crema)' }}>BaChan</h1>
-        <p style={{ margin: '5px 0 14px 0', opacity: 0.6, fontSize: '0.9em' }}>TRADICIÓN PRIVADA</p>
+        <h1 style={{ fontFamily: 'var(--font-brand)', margin: 0, color: 'var(--color-crema)' }}>
+          {businessConfig?.brandName || 'BaChan'}
+        </h1>
+        <p style={{ margin: '5px 0 14px 0', opacity: 0.6, fontSize: '0.9em' }}>
+          {businessConfig?.brandSubtitle || 'TRADICIÓN PRIVADA'}
+        </p>
 
-        <div style={{ maxWidth: '1000px', margin: '0 auto', textAlign: 'left' }}>
+        {showAllergens && <div style={{ maxWidth: '1000px', margin: '0 auto', textAlign: 'left' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 700 }}>
               <ShieldAlert size={14} color="#fbbf24" />
@@ -198,7 +228,7 @@ export default function OrderingPortal() {
               );
             })}
           </div>
-        </div>
+        </div>}
       </header>
 
       {/* Grid de Platos */}
@@ -245,7 +275,7 @@ export default function OrderingPortal() {
                   <p style={{ margin: '0 0 12px 0', color: '#888', fontSize: '0.9em', flex: 1, lineHeight: '1.5' }}>
                     {item.description || 'Sabor tradicional japonés en cada bocado.'}
                   </p>
-                  {Array.isArray(item.allergens) && item.allergens.length > 0 && (
+                  {showAllergens && Array.isArray(item.allergens) && item.allergens.length > 0 && (
                     <div style={{ marginBottom: '14px' }}>
                       <AllergenBadges allergens={item.allergens} size="sm" showLabels={false} maxVisible={10} darkTheme />
                     </div>

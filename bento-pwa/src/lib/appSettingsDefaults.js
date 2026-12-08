@@ -1,0 +1,336 @@
+/**
+ * Fuente única de verdad para el catálogo de navegación y los valores por defecto
+ * del Centro de Control de BaChan (public.app_settings).
+ */
+
+export const APP_SETTINGS_CACHE_KEY = 'bachan_app_settings_cache_v1';
+
+export const NAV_ITEMS_CATALOG = [
+  {
+    id: 'home',
+    path: '/',
+    label: 'Inicio',
+    mobileLabel: 'Inicio',
+    homeTitle: 'Inicio',
+    homeDesc: 'Panel principal',
+    iconName: 'LayoutGrid',
+    showInHome: false,
+    lockedVisible: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+  {
+    id: 'pos',
+    path: '/pos',
+    label: 'TPV',
+    mobileLabel: 'TPV',
+    homeTitle: 'TPV / Caja',
+    homeDesc: 'Cobro rápido y gestión de pedidos',
+    iconName: 'ShoppingBag',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+  {
+    id: 'customers',
+    path: '/customers',
+    label: 'Clientes',
+    mobileLabel: 'Clientes',
+    homeTitle: 'Ficha de Clientes',
+    homeDesc: 'Consumo, favoritos, cumpleaños y ofertas',
+    iconName: 'Users',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+  {
+    id: 'flyers',
+    path: '/flyers',
+    label: 'Flyers',
+    mobileLabel: 'Flyers',
+    homeTitle: 'Flyers & Menús',
+    homeDesc: 'Publicidad visual y menú semanal WhatsApp',
+    iconName: 'Palette',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+  {
+    id: 'bento-teishoku',
+    path: '/bento-teishoku',
+    label: 'Bento&Teishoku',
+    mobileLabel: 'Bento',
+    homeTitle: 'Bento&Teishoku',
+    homeDesc: 'Ensamblaje de bentos, teishoku y carta TPV',
+    iconName: 'UtensilsCrossed',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+  {
+    id: 'preparations',
+    path: '/preparations',
+    label: 'Elaboraciones',
+    mobileLabel: 'Elabs',
+    homeTitle: 'Elaboraciones',
+    homeDesc: 'Mise en place, recetas base y escandallos',
+    iconName: 'CookingPot',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+  {
+    id: 'ingredients',
+    path: '/ingredients',
+    label: 'Insumos',
+    mobileLabel: 'Insumos',
+    homeTitle: 'Insumos',
+    homeDesc: 'Control de stock y precios de mercado',
+    iconName: 'Carrot',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+  {
+    id: 'providers',
+    path: '/providers',
+    label: 'Proveedores',
+    mobileLabel: 'Prov',
+    homeTitle: 'Proveedores',
+    homeDesc: 'Gestión de contactos, precios y KPIs',
+    iconName: 'Truck',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+  {
+    id: 'operations',
+    path: '/operations',
+    label: 'Operaciones',
+    mobileLabel: 'Ops',
+    homeTitle: 'Operaciones',
+    homeDesc: 'Compras, Stock y Facturas',
+    iconName: 'ClipboardList',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: false,
+    defaultVisibleMobile: false,
+  },
+  {
+    id: 'analytics',
+    path: '/analytics',
+    label: 'Analítica',
+    mobileLabel: 'Datos',
+    homeTitle: 'Analítica',
+    homeDesc: 'Dashboard y análisis histórico',
+    iconName: 'BarChart3',
+    showInHome: true,
+    lockedVisible: false,
+    defaultVisibleDesktop: false,
+    defaultVisibleMobile: false,
+  },
+  {
+    id: 'settings',
+    path: '/settings',
+    label: 'Ajustes',
+    mobileLabel: 'Ajustes',
+    homeTitle: 'Ajustes',
+    homeDesc: 'Centro de control y configuración global',
+    iconName: 'Settings',
+    showInHome: true,
+    lockedVisible: true,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
+  },
+];
+
+export const NAV_CATALOG_MAP = Object.fromEntries(
+  NAV_ITEMS_CATALOG.map(item => [item.id, item])
+);
+
+export const DEFAULT_NAVIGATION_CONFIG = {
+  syncHomeOrder: true,
+  items: NAV_ITEMS_CATALOG.map(item => ({
+    id: item.id,
+    visibleDesktop: item.defaultVisibleDesktop,
+    visibleMobile: item.defaultVisibleMobile,
+  })),
+};
+
+export const DEFAULT_COSTING_CONFIG = {
+  laborCostPerHour: 6.0,
+  targetMarginPct: 70,
+  defaultPrepTimeMin: 15,
+  timePresets: [5, 10, 15, 20, 25, 30, 45, 60],
+  servingWeightPresets: [100, 150, 200],
+  highCostWarningEur: 1000,
+};
+
+export const DEFAULT_BUSINESS_CONFIG = {
+  brandName: 'BaChan',
+  brandSubtitle: 'TRADICIÓN PRIVADA',
+  currencySymbol: '€',
+  tpvTaxRatePct: 10,
+  tpvDefaultChannel: 'Delivery',
+  publicShowAllergens: true,
+  publicShowOutOfStock: false,
+  publicLunchStart: '13:00',
+  publicLunchEnd: '16:00',
+  publicDinnerStart: '20:00',
+  publicDinnerEnd: '23:30',
+};
+
+export const DEFAULT_OPERATIONS_UX_CONFIG = {
+  requirePositiveMinStock: true,
+  providerKpiWindowDays: 30,
+  priceIncreaseAlertPct: 5,
+  savingsMinPct: 1,
+  defaultListView: 'auto', // 'auto' | 'grid' | 'list'
+  confirmBeforeDelete: true,
+  landingRoute: '/',
+};
+
+export const DEFAULT_APP_SETTINGS = {
+  navigation_config: DEFAULT_NAVIGATION_CONFIG,
+  costing_config: DEFAULT_COSTING_CONFIG,
+  business_config: DEFAULT_BUSINESS_CONFIG,
+  operations_ux_config: DEFAULT_OPERATIONS_UX_CONFIG,
+};
+
+const clampNumber = (val, min, max, fallback) => {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(n, min), max);
+};
+
+const normalizeIntArray = (arr, min, max, fallback) => {
+  if (!Array.isArray(arr)) return fallback;
+  const clean = Array.from(
+    new Set(
+      arr
+        .map(v => Math.round(Number(v)))
+        .filter(v => Number.isFinite(v) && v >= min && v <= max)
+    )
+  ).sort((a, b) => a - b);
+  return clean.length > 0 ? clean : fallback;
+};
+
+export function normalizeNavigationConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawItems = Array.isArray(src.items) ? src.items : [];
+  const seen = new Set();
+  const normalized = [];
+
+  for (const entry of rawItems) {
+    const id = entry?.id;
+    const meta = NAV_CATALOG_MAP[id];
+    if (!meta || seen.has(id)) continue;
+    seen.add(id);
+    normalized.push({
+      id,
+      visibleDesktop: meta.lockedVisible ? true : Boolean(entry.visibleDesktop ?? meta.defaultVisibleDesktop),
+      visibleMobile: meta.lockedVisible ? true : Boolean(entry.visibleMobile ?? meta.defaultVisibleMobile),
+    });
+  }
+
+  // Anexar automáticamente cualquier nueva sección del catálogo que no estuviera guardada
+  for (const meta of NAV_ITEMS_CATALOG) {
+    if (seen.has(meta.id)) continue;
+    normalized.push({
+      id: meta.id,
+      visibleDesktop: meta.lockedVisible ? true : meta.defaultVisibleDesktop,
+      visibleMobile: meta.lockedVisible ? true : meta.defaultVisibleMobile,
+    });
+  }
+
+  return {
+    syncHomeOrder: src.syncHomeOrder !== undefined ? Boolean(src.syncHomeOrder) : true,
+    items: normalized,
+  };
+}
+
+export function normalizeCostingConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const timePresets = normalizeIntArray(src.timePresets, 1, 600, DEFAULT_COSTING_CONFIG.timePresets);
+  const servingWeightPresets = normalizeIntArray(src.servingWeightPresets, 10, 5000, DEFAULT_COSTING_CONFIG.servingWeightPresets);
+  return {
+    laborCostPerHour: clampNumber(src.laborCostPerHour, 0, 500, DEFAULT_COSTING_CONFIG.laborCostPerHour),
+    targetMarginPct: clampNumber(src.targetMarginPct, 10, 95, DEFAULT_COSTING_CONFIG.targetMarginPct),
+    defaultPrepTimeMin: clampNumber(src.defaultPrepTimeMin, 1, 600, DEFAULT_COSTING_CONFIG.defaultPrepTimeMin),
+    timePresets,
+    servingWeightPresets,
+    highCostWarningEur: clampNumber(src.highCostWarningEur, 10, 100000, DEFAULT_COSTING_CONFIG.highCostWarningEur),
+  };
+}
+
+export function normalizeBusinessConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const allowedChannels = ['Delivery', 'Recogida', 'Mesa'];
+  return {
+    brandName: typeof src.brandName === 'string' && src.brandName.trim() ? src.brandName.trim() : DEFAULT_BUSINESS_CONFIG.brandName,
+    brandSubtitle: typeof src.brandSubtitle === 'string' ? src.brandSubtitle.trim() : DEFAULT_BUSINESS_CONFIG.brandSubtitle,
+    currencySymbol: typeof src.currencySymbol === 'string' && src.currencySymbol.trim() ? src.currencySymbol.trim().slice(0, 4) : '€',
+    tpvTaxRatePct: clampNumber(src.tpvTaxRatePct, 0, 50, DEFAULT_BUSINESS_CONFIG.tpvTaxRatePct),
+    tpvDefaultChannel: allowedChannels.includes(src.tpvDefaultChannel) ? src.tpvDefaultChannel : DEFAULT_BUSINESS_CONFIG.tpvDefaultChannel,
+    publicShowAllergens: src.publicShowAllergens !== undefined ? Boolean(src.publicShowAllergens) : true,
+    publicShowOutOfStock: src.publicShowOutOfStock !== undefined ? Boolean(src.publicShowOutOfStock) : false,
+    publicLunchStart: typeof src.publicLunchStart === 'string' && src.publicLunchStart ? src.publicLunchStart : DEFAULT_BUSINESS_CONFIG.publicLunchStart,
+    publicLunchEnd: typeof src.publicLunchEnd === 'string' && src.publicLunchEnd ? src.publicLunchEnd : DEFAULT_BUSINESS_CONFIG.publicLunchEnd,
+    publicDinnerStart: typeof src.publicDinnerStart === 'string' && src.publicDinnerStart ? src.publicDinnerStart : DEFAULT_BUSINESS_CONFIG.publicDinnerStart,
+    publicDinnerEnd: typeof src.publicDinnerEnd === 'string' && src.publicDinnerEnd ? src.publicDinnerEnd : DEFAULT_BUSINESS_CONFIG.publicDinnerEnd,
+  };
+}
+
+export function normalizeOperationsUxConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const allowedViews = ['auto', 'grid', 'list'];
+  const allowedRoutes = ['/', '/pos', '/bento-teishoku', '/preparations', '/ingredients', '/providers', '/operations', '/analytics'];
+  return {
+    requirePositiveMinStock: src.requirePositiveMinStock !== undefined ? Boolean(src.requirePositiveMinStock) : true,
+    providerKpiWindowDays: clampNumber(src.providerKpiWindowDays, 7, 365, DEFAULT_OPERATIONS_UX_CONFIG.providerKpiWindowDays),
+    priceIncreaseAlertPct: clampNumber(src.priceIncreaseAlertPct, 0.5, 100, DEFAULT_OPERATIONS_UX_CONFIG.priceIncreaseAlertPct),
+    savingsMinPct: clampNumber(src.savingsMinPct, 0.5, 50, DEFAULT_OPERATIONS_UX_CONFIG.savingsMinPct),
+    defaultListView: allowedViews.includes(src.defaultListView) ? src.defaultListView : 'auto',
+    confirmBeforeDelete: src.confirmBeforeDelete !== undefined ? Boolean(src.confirmBeforeDelete) : true,
+    landingRoute: allowedRoutes.includes(src.landingRoute) ? src.landingRoute : '/',
+  };
+}
+
+export function normalizeAllAppSettings(rawMap = {}) {
+  return {
+    navigation_config: normalizeNavigationConfig(rawMap.navigation_config),
+    costing_config: normalizeCostingConfig(rawMap.costing_config),
+    business_config: normalizeBusinessConfig(rawMap.business_config),
+    operations_ux_config: normalizeOperationsUxConfig(rawMap.operations_ux_config),
+  };
+}
+
+export function getOrderedNavItems(navigationConfig) {
+  const norm = normalizeNavigationConfig(navigationConfig);
+  return norm.items
+    .map(entry => {
+      const meta = NAV_CATALOG_MAP[entry.id];
+      if (!meta) return null;
+      return {
+        ...meta,
+        visibleDesktop: meta.lockedVisible ? true : entry.visibleDesktop,
+        visibleMobile: meta.lockedVisible ? true : entry.visibleMobile,
+      };
+    })
+    .filter(Boolean);
+}
+
+export function getOrderedHomeItems(navigationConfig) {
+  const norm = normalizeNavigationConfig(navigationConfig);
+  if (!norm.syncHomeOrder) {
+    return NAV_ITEMS_CATALOG.filter(item => item.showInHome);
+  }
+  return getOrderedNavItems(norm).filter(item => item.showInHome);
+}

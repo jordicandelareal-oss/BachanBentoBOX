@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useProviders } from '../hooks/useProviders';
+import { useAppSettings } from '../hooks/useAppSettings';
 import {
   Truck, Phone, Mail, Package, AlertCircle, Loader2,
   ChevronDown, Search, Plus, X, Euro, CheckCircle2,
@@ -68,6 +69,11 @@ export default function Providers() {
     unlinkIngredientFromProvider,
     deleteProvider,
   } = useProviders();
+
+  const { operationsUxConfig } = useAppSettings();
+  const kpiWindowDays = Number(operationsUxConfig?.providerKpiWindowDays ?? 30);
+  const priceIncreaseAlertPct = Number(operationsUxConfig?.priceIncreaseAlertPct ?? 5);
+  const savingsMinPct = Number(operationsUxConfig?.savingsMinPct ?? 1);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedId, setSelectedId] = useState(null);
@@ -149,7 +155,10 @@ export default function Providers() {
       setDetailsLoading(true);
       setDetailsError(null);
     }
-    const res = await fetchProviderDetails(id);
+    const res = await fetchProviderDetails(id, {
+      windowDays: kpiWindowDays,
+      savingsMinPct,
+    });
     if (reqId !== requestSeqRef.current) return;
 
     if (res.success) {
@@ -171,7 +180,7 @@ export default function Providers() {
       setToast({ message: 'Error al cargar la ficha del proveedor', type: 'error' });
     }
     if (!silent) setDetailsLoading(false);
-  }, [fetchProviderDetails, hydrateDrafts]);
+  }, [fetchProviderDetails, hydrateDrafts, kpiWindowDays, savingsMinPct]);
 
   // Abrir/cerrar ficha del proveedor
   useEffect(() => {
@@ -844,7 +853,7 @@ export default function Providers() {
 
                         <div className="provider-accordion-summary-pills">
                           <span className="provider-pill is-info">
-                            Consumo 30d: {formatEur(kpis.restock_30d_cost)}
+                            Consumo {kpis.window_days || kpiWindowDays}d: {formatEur(kpis.restock_30d_cost)}
                           </span>
                           <span className={`provider-pill ${kpis.low_stock_count > 0 ? 'is-warn' : 'is-success'}`}>
                             Bajo mínimo: {kpis.low_stock_count}
@@ -853,14 +862,17 @@ export default function Providers() {
                             className={`provider-pill ${
                               kpis.price_changes_count === 0
                                 ? 'is-muted'
-                                : kpis.avg_price_variation_pct > 0
+                                : kpis.avg_price_variation_pct >= priceIncreaseAlertPct
                                   ? 'is-danger'
-                                  : kpis.avg_price_variation_pct < 0
-                                    ? 'is-success'
-                                    : 'is-muted'
+                                  : kpis.avg_price_variation_pct > 0
+                                    ? 'is-warn'
+                                    : kpis.avg_price_variation_pct < 0
+                                      ? 'is-success'
+                                      : 'is-muted'
                             }`}
                           >
                             Var. precio: {formatPct(kpis.avg_price_variation_pct)}
+                            {kpis.avg_price_variation_pct >= priceIncreaseAlertPct ? ' ⚠' : ''}
                           </span>
                         </div>
                       </button>
@@ -878,7 +890,7 @@ export default function Providers() {
                           {/* Tarjetas de métricas principales */}
                           <div className="provider-kpi-grid">
                             <div className="provider-kpi-card">
-                              <span className="provider-kpi-label">Consumo Reposición 30d</span>
+                              <span className="provider-kpi-label">Consumo Reposición {kpis.window_days || kpiWindowDays}d</span>
                               <strong className="provider-kpi-value">{formatEur(kpis.restock_30d_cost)}</strong>
                               <span className="provider-kpi-sub">
                                 {minOrderVal > 0

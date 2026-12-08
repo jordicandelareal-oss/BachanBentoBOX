@@ -1,6 +1,8 @@
 import { useState, useEffect, Component } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './hooks/useAuth'
+import { AppSettingsProvider } from './hooks/useAppSettings'
+import pkg from '../package.json'
 
 import Layout          from './components/Layout'
 import Home            from './pages/Home'
@@ -71,25 +73,14 @@ class ErrorBoundary extends Component {
 function App() {
   const [showSplash, setShowSplash] = useState(true);
 
-  // 🚨 AUTO VERSION SYNC & CACHE FLUSH (v2.15.8)
+  // 🚨 AUTO VERSION SYNC & CACHE FLUSH
   useEffect(() => {
-    const CURRENT_VERSION = '2.15.8';
+    const CURRENT_VERSION = pkg.version;
     const lastVersion = localStorage.getItem('bachan_app_version');
     
     if (lastVersion !== CURRENT_VERSION) {
       console.log(`🧹 BaChan version update: ${lastVersion} -> ${CURRENT_VERSION}`);
       localStorage.setItem('bachan_app_version', CURRENT_VERSION);
-      
-      // Clear old caches
-      if ('caches' in window) {
-        caches.keys().then((names) => {
-          names.forEach((name) => {
-            if (!name.includes('FINAL_V15')) {
-              caches.delete(name);
-            }
-          });
-        });
-      }
     }
   }, []);
 
@@ -100,32 +91,34 @@ function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<Navigate to="/" replace />} />
+        <AppSettingsProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<Navigate to="/" replace />} />
 
-            {/* Dashboard directo — sin SplashScreen, sin portal cliente */}
-            <Route path="/" element={<Layout />}>
-              <Route index element={<Home />} />
+              {/* Dashboard directo — sin SplashScreen, sin portal cliente */}
+              <Route path="/" element={<Layout />}>
+                <Route index element={<Home />} />
 
-              <Route element={<AdminRoute />}>
-                <Route path="pos"          element={<POS />} />
-                <Route path="ingredients"  element={<Ingredients />} />
-                <Route path="analytics"    element={<BusinessAnalytics />} />
-                <Route path="preparations"   element={<Preparations mode="elaboraciones" />} />
-                <Route path="bento-teishoku" element={<Preparations mode="bento_teishoku" />} />
-                <Route path="recipes"        element={<Recipes />} />
-                {/* Legacy: redirect /bento-maker → /bento-teishoku */}
-                <Route path="bento-maker"    element={<Navigate to="/bento-teishoku" replace />} />
-                <Route path="providers"    element={<Providers />} />
-                <Route path="operations"   element={<Operations />} />
-                <Route path="customers"    element={<Customers />} />
-                <Route path="flyers"       element={<Flyers />} />
-                <Route path="settings"     element={<CatalogSettings />} />
+                <Route element={<AdminRoute />}>
+                  <Route path="pos"          element={<POS />} />
+                  <Route path="ingredients"  element={<Ingredients />} />
+                  <Route path="analytics"    element={<BusinessAnalytics />} />
+                  <Route path="preparations"   element={<Preparations mode="elaboraciones" />} />
+                  <Route path="bento-teishoku" element={<Preparations mode="bento_teishoku" />} />
+                  <Route path="recipes"        element={<Recipes />} />
+                  {/* Legacy: redirect /bento-maker → /bento-teishoku */}
+                  <Route path="bento-maker"    element={<Navigate to="/bento-teishoku" replace />} />
+                  <Route path="providers"    element={<Providers />} />
+                  <Route path="operations"   element={<Operations />} />
+                  <Route path="customers"    element={<Customers />} />
+                  <Route path="flyers"       element={<Flyers />} />
+                  <Route path="settings"     element={<CatalogSettings />} />
+                </Route>
               </Route>
-            </Route>
-          </Routes>
-        </BrowserRouter>
+            </Routes>
+          </BrowserRouter>
+        </AppSettingsProvider>
       </AuthProvider>
     </ErrorBoundary>
   )

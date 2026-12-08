@@ -78,7 +78,7 @@ export function useProviders() {
     }
   }, [])
 
-  const fetchProviderDetails = useCallback(async (providerId) => {
+  const fetchProviderDetails = useCallback(async (providerId, { windowDays = 30, savingsMinPct = 1 } = {}) => {
     try {
       const [
         provRes,
@@ -126,7 +126,7 @@ export function useProviders() {
           `)
           .eq('provider_id', providerId)
           .order('created_at', { ascending: false })
-          .limit(20),
+          .limit(200),
         supabase
           .from('ingredients')
           .select('id, name, provider_id, provider, purchase_price, purchase_format, net_cost_per_unit, cost_per_unit, calculation_type')
@@ -166,6 +166,7 @@ export function useProviders() {
       const savingsMap = new Map()
       const normName = (s) => (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
+      const savingsFactor = 1 - Math.max(Number(savingsMinPct) || 0, 0) / 100
       for (const ing of linkedList) {
         const currentNet = Number(ing.net_cost_per_unit || ing.cost_per_unit || 0)
         if (currentNet <= 0) continue
@@ -173,7 +174,7 @@ export function useProviders() {
         for (const h of otherProviderHistory) {
           if (h.ingredient_id !== ing.id || !h.provider_id) continue
           const altNet = Number(h.new_net_cost || 0)
-          if (altNet > 0 && altNet < currentNet * 0.99) {
+          if (altNet > 0 && altNet < currentNet * savingsFactor) {
             const existing = savingsMap.get(ing.id)
             if (!existing || altNet < existing.alt_net_cost) {
               savingsMap.set(ing.id, {
@@ -195,7 +196,7 @@ export function useProviders() {
           if (other.id === ing.id || !other.provider_id || other.provider_id === providerId) continue
           if (normName(other.name) !== targetKey) continue
           const altNet = Number(other.net_cost_per_unit || other.cost_per_unit || 0)
-          if (altNet > 0 && altNet < currentNet * 0.99) {
+          if (altNet > 0 && altNet < currentNet * savingsFactor) {
             const existing = savingsMap.get(ing.id)
             if (!existing || altNet < existing.alt_net_cost) {
               savingsMap.set(ing.id, {
@@ -229,8 +230,17 @@ export function useProviders() {
 
       const availableToLink = allIngredients.filter(i => i.provider_id !== providerId)
 
+      const cleanWindowDays = Math.max(1, Math.round(Number(windowDays) || 30))
+      const windowCutoffMs = Date.now() - cleanWindowDays * 24 * 60 * 60 * 1000
+      const windowRestockCost = cleanWindowDays === 30
+        ? Number(kpiSummary?.restock_30d_cost || 0)
+        : restockLogs
+            .filter(l => l.created_at && new Date(l.created_at).getTime() >= windowCutoffMs)
+            .reduce((sum, l) => sum + Number(l.total_cost || 0), 0)
+
       const kpis = {
-        restock_30d_cost: Number(kpiSummary?.restock_30d_cost || 0),
+        window_days: cleanWindowDays,
+        restock_30d_cost: windowRestockCost,
         restock_month_cost: Number(kpiSummary?.restock_month_cost || 0),
         restock_total_cost: Number(kpiSummary?.restock_total_cost || 0),
         low_stock_count: lowStockIngredients.length,

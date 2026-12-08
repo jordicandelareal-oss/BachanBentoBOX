@@ -5,6 +5,7 @@ import { useIngredients } from '../hooks/useIngredients';
 import { useUnits } from '../hooks/useUnits';
 import { usePrepCategories } from '../hooks/usePrepCategories';
 import { useMenuCategories } from '../hooks/useMenuCategories';
+import { useAppSettings } from '../hooks/useAppSettings';
 import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, ChevronDown, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen } from 'lucide-react';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
@@ -32,12 +33,15 @@ const normalizeSearchText = (text) =>
     .toLowerCase()
     .trim();
 
-const getInitialViewMode = () => {
+const getInitialViewMode = (preferredDefault = 'auto') => {
   try {
     const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
     if (saved === 'grid' || saved === 'list') return saved;
   } catch {
     // ignore storage errors
+  }
+  if (preferredDefault === 'grid' || preferredDefault === 'list') {
+    return preferredDefault;
   }
   if (typeof window !== 'undefined' && window.innerWidth >= 768) {
     return 'grid';
@@ -162,10 +166,11 @@ export function Preparations({ mode = 'elaboraciones' }) {
   );
   const { categories: prepCats, reorderCategories: reorderPrepCategories } = usePrepCategories();
   const { categories: menuCats } = useMenuCategories();
+  const { operationsUxConfig } = useAppSettings();
   const [editingRecipe, setEditingRecipe] = useState(null);
   const [activeTabId, setActiveTabId] = useState(isBentoMode ? 'ALL' : null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [viewMode, setViewMode] = useState(getInitialViewMode);
+  const [viewMode, setViewMode] = useState(() => getInitialViewMode(operationsUxConfig?.defaultListView));
   const [orderModalOpen, setOrderModalOpen] = useState(false);
 
   const visibleCats = useMemo(() => {
@@ -281,6 +286,15 @@ export function Preparations({ mode = 'elaboraciones' }) {
 
     return recipes.filter(r => r.preparation_category_Id === activeTabId);
   }, [recipes, activeTabId, isBentoMode, isSearching, normalizedQuery]);
+
+  const handleRequestDelete = useCallback(async (id) => {
+    if (operationsUxConfig?.confirmBeforeDelete === false) {
+      const result = await deleteRecipe(id);
+      if (!result.success) alert('Error al eliminar: ' + result.error);
+      return;
+    }
+    setConfirmDelete(id);
+  }, [operationsUxConfig?.confirmBeforeDelete, deleteRecipe]);
 
   const handleDelete = useCallback(async () => {
     if (!confirmDelete) return;
@@ -632,7 +646,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
                         className="prep-delete-btn"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setConfirmDelete(recipe?.id);
+                          handleRequestDelete(recipe?.id);
                         }}
                         title="Eliminar elaboración"
                         aria-label={`Eliminar ${recipe?.name || 'elaboración'}`}
@@ -762,7 +776,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
                       className="prep-delete-btn"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setConfirmDelete(recipe?.id);
+                        handleRequestDelete(recipe?.id);
                       }}
                       title="Eliminar elaboración"
                       aria-label={`Eliminar ${recipe?.name || 'elaboración'}`}
@@ -868,6 +882,9 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   } = useBentoMaker(recipe, 'elaboracion');
   
   const initialCost = recipe?.cost_per_portion || 0;
+  const { costingConfig, businessConfig } = useAppSettings();
+  const targetMarginPct = Number(costingConfig?.targetMarginPct ?? 70);
+  const currency = businessConfig?.currencySymbol || '€';
 
   const { units } = useUnits();
   const { ingredients } = useIngredients();
@@ -1162,9 +1179,10 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
     if (!prepCategoryId) return alert("⚠️ Selecciona una categoría de Mise en Place.");
     if (items.length === 0) return alert("⚠️ Añade al menos un ingrediente a la receta.");
     
-    // Alerta de seguridad para costes excesivos (informativa, no bloqueante si el usuario confirma)
-    if (totals.costPerPortion > 1000) {
-      if (!window.confirm(`⚠️ El coste calculado es muy alto (${totals.costPerPortion.toFixed(2)}€). ¿Estás seguro de que las cantidades son correctas?`)) {
+    // Alerta de seguridad para costes excesivos (configurable en Ajustes)
+    const highCostLimit = Number(costingConfig?.highCostWarningEur ?? 1000);
+    if (totals.costPerPortion > highCostLimit) {
+      if (!window.confirm(`⚠️ El coste calculado es muy alto (${totals.costPerPortion.toFixed(2)}${currency}). ¿Estás seguro de que las cantidades son correctas?`)) {
         return;
       }
     }
@@ -1422,7 +1440,10 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                           />
                           <span className="prep-serving-gram-unit">g</span>
                         </div>
-                        {[100, 150, 200].map(preset => (
+                        {(Array.isArray(costingConfig?.servingWeightPresets) && costingConfig.servingWeightPresets.length > 0
+                          ? costingConfig.servingWeightPresets
+                          : [100, 150, 200]
+                        ).map(preset => (
                           <button
                             key={preset}
                             type="button"
@@ -1475,7 +1496,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                             className={`prep-serving-kpi-value ${
                               Number(salePrice) <= 0
                                 ? ''
-                                : totals.saleMargin >= 70
+                                : totals.saleMargin >= targetMarginPct
                                   ? 'accent'
                                   : totals.saleMargin > 0
                                     ? 'warn'

@@ -37,6 +37,7 @@ import { DndContext, closestCenter, KeyboardSensor, PointerSensor, TouchSensor, 
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useMenuCategories } from '../hooks/useMenuCategories';
+import { useAppSettings } from '../hooks/useAppSettings';
 
 class SmartTouchSensor extends TouchSensor {
   static activators = [
@@ -188,9 +189,12 @@ export default function POS() {
   const [pendingModifierProduct, setPendingModifierProduct] = useState(null);
   const [entryQuantity, setEntryQuantity] = useState('');
   
+  const { businessConfig } = useAppSettings();
+  const tpvTaxRatePct = Number(businessConfig?.tpvTaxRatePct ?? 10);
+
   // New Workflow States
   const [customerName, setCustomerName] = useState('');
-  const [tableId, setTableId] = useState('Delivery');
+  const [tableId, setTableId] = useState(() => businessConfig?.tpvDefaultChannel || 'Delivery');
   const [activeOrderId, setActiveOrderId] = useState(null);
   const [showOpenOrders, setShowOpenOrders] = useState(false);
   const [openOrdersList, setOpenOrdersList] = useState([]);
@@ -599,7 +603,7 @@ export default function POS() {
         table_id: tableId,
         ticket_number: ticketNumber,
         total: cartTotal,
-        tax_amount: cartTotal - (cartTotal / 1.10),
+        tax_amount: tpvTaxRatePct > 0 ? cartTotal - (cartTotal / (1 + tpvTaxRatePct / 100)) : 0,
         discount_amount: calculatedDiscount,
         discount_amount_input: discountValue,
         discount_type: discountType,

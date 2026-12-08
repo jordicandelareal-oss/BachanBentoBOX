@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
+import { useAppSettings } from '../hooks/useAppSettings';
 import { 
   PackageSearch, ShoppingCart, FileText, Plus, Search,
   TrendingUp, PackageMinus, ChevronDown, ChevronUp, 
@@ -86,7 +87,7 @@ function AlphabetSidebar({ scrollToLetter, presentLetters }) {
   );
 }
 
-function StockCard({ ingredient, updateIngredient }) {
+function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = true }) {
   const [minStock, setMinStock] = useState(ingredient.min_stock || 0);
   const [maxStock, setMaxStock] = useState(ingredient.max_stock || 0);
   const [stock, setStock]       = useState(ingredient.stock || 0);
@@ -105,7 +106,9 @@ function StockCard({ ingredient, updateIngredient }) {
     }
   };
 
-  const isLow        = stock <= minStock;
+  const numMin       = Number(minStock || 0);
+  const numStock     = Number(stock || 0);
+  const isLow        = requirePositiveMinStock ? (numMin > 0 && numStock <= numMin) : (numStock <= numMin);
   const unit         = ingredient.calculation_type === 'unidad' ? 'ud' : 'g';
   const providerName = ingredient.providers?.name || ingredient.provider || 'S/M';
   const categoryName = ingredient.category_name || ingredient.categories?.name || 'General';
@@ -188,6 +191,8 @@ function StockCard({ ingredient, updateIngredient }) {
 function StockTab() {
   const { ingredients, loading, updateIngredient } = useIngredients();
   const { providers } = useProviders();
+  const { operationsUxConfig } = useAppSettings();
+  const requirePositiveMinStock = operationsUxConfig?.requirePositiveMinStock !== false;
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('Todos');
   const [activeSubcategory, setActiveSubcategory] = useState('Todos');
@@ -341,7 +346,8 @@ function StockTab() {
                   >
                     <StockCard 
                       ingredient={ingredient} 
-                      updateIngredient={updateIngredient} 
+                      updateIngredient={updateIngredient}
+                      requirePositiveMinStock={requirePositiveMinStock}
                     />
                   </div>
                 );

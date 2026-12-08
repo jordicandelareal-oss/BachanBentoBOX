@@ -7,6 +7,7 @@ import AllergenSelector from '../Common/AllergenSelector';
 import { computeRecipeAllergens } from '../../lib/allergens';
 import { isBentoFamilyCategory, formatPrepTime } from '../../lib/cookingMeta';
 import useBentoMaker, { normalizeUnit } from '../../hooks/useBentoMaker';
+import { useAppSettings } from '../../hooks/useAppSettings';
 import { usePrepCategories } from '../../hooks/usePrepCategories';
 import { useMenuCategories } from '../../hooks/useMenuCategories';
 import { useIngredients } from '../../hooks/useIngredients';
@@ -77,8 +78,25 @@ export default function BentoMaker({ recipe = null, onClose }) {
   const toggleSection = (sectionKey) => {
     setOpenSections(prev => ({ ...prev, [sectionKey]: !prev[sectionKey] }));
   };
-  const prepTime = Number(prepTimeMinutes) > 0 ? Number(prepTimeMinutes) : 15;
+  const { costingConfig, businessConfig } = useAppSettings();
+  const laborCostPerHour = Number(costingConfig?.laborCostPerHour ?? 6);
+  const laborCostPerMin = laborCostPerHour / 60;
+  const targetMarginPct = Number(costingConfig?.targetMarginPct ?? 70);
+  const costDivisor = Math.max(1 - targetMarginPct / 100, 0.05);
+  const defaultPrepTimeMin = Number(costingConfig?.defaultPrepTimeMin ?? 15);
+  const currency = businessConfig?.currencySymbol || '€';
+
+  const prepTime = Number(prepTimeMinutes) > 0 ? Number(prepTimeMinutes) : defaultPrepTimeMin;
   const setPrepTime = (val) => setPrepTimeMinutes(val ? String(val) : '');
+  const timePresetOptions = useMemo(() => {
+    const base = Array.isArray(costingConfig?.timePresets) && costingConfig.timePresets.length > 0
+      ? costingConfig.timePresets
+      : [5, 10, 15, 20, 25, 30, 45, 60];
+    return Array.from(new Set([...base, prepTime])).sort((a, b) => a - b);
+  }, [costingConfig?.timePresets, prepTime]);
+  const laborCostEst = prepTime * laborCostPerMin;
+  const totalEstimatedCost = totals.totalCost + laborCostEst;
+  const recommendedPvp = totalEstimatedCost / costDivisor;
 
   const openNumPad = (field, label) => setNumPad({ field, label });
   const closeNumPad = () => setNumPad(null);
@@ -231,7 +249,7 @@ export default function BentoMaker({ recipe = null, onClose }) {
                     <DollarSign size={12} className="opacity-50" />
                   </div>
                   <div className="bento-analysis-value-large mt-1">
-                    {totals.totalCost.toFixed(2)}<span>€</span>
+                    {totals.totalCost.toFixed(2)}<span>{currency}</span>
                   </div>
                 </div>
 
@@ -245,18 +263,13 @@ export default function BentoMaker({ recipe = null, onClose }) {
                       className="bento-prep-time-select-horizontal text-[9px] font-bold"
                       style={{ padding: '2px 4px', minWidth: '60px', height: '18px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)', borderRadius: '6px', color: '#fff' }}
                     >
-                      <option value={5}>5 min</option>
-                      <option value={10}>10 min</option>
-                      <option value={15}>15 min</option>
-                      <option value={20}>20 min</option>
-                      <option value={25}>25 min</option>
-                      <option value={30}>30 min</option>
-                      <option value={45}>45 min</option>
-                      <option value={60}>60 min</option>
+                      {timePresetOptions.map(mins => (
+                        <option key={mins} value={mins}>{mins} min</option>
+                      ))}
                     </select>
                   </div>
                   <div className="bento-analysis-value-large mt-1 text-slate-300">
-                    {(prepTime * 0.10).toFixed(2)}<span>€</span>
+                    {laborCostEst.toFixed(2)}<span>{currency}</span>
                   </div>
                 </div>
 
@@ -267,7 +280,7 @@ export default function BentoMaker({ recipe = null, onClose }) {
                     <DollarSign size={12} className="opacity-50" />
                   </div>
                   <div className="bento-analysis-value-large mt-1 text-sky-400">
-                    {(totals.totalCost + (prepTime * 0.10)).toFixed(2)}<span>€</span>
+                    {totalEstimatedCost.toFixed(2)}<span>{currency}</span>
                   </div>
                 </div>
 
@@ -278,12 +291,12 @@ export default function BentoMaker({ recipe = null, onClose }) {
                     <span className="bento-info-icon cursor-pointer">
                       <Info size={12} className="text-emerald-400/80 hover:text-emerald-400 transition-colors" />
                       <span className="bento-tooltip-text">
-                        El PVP recomendado se calcula sumando el Costo de la Materia Prima y el Costo del Tiempo de Elaboración, aplicando el multiplicador necesario para garantizar nuestro objetivo de margen comercial del 70%.
+                        El PVP recomendado suma Materia Prima + Tiempo de Elaboración ({laborCostPerHour.toFixed(2)} {currency}/h), aplicando el margen objetivo configurado del {targetMarginPct}%.
                       </span>
                     </span>
                   </div>
                   <div className="bento-analysis-value-large mt-1 text-emerald-400">
-                    {((totals.totalCost + (prepTime * 0.10)) / 0.30).toFixed(2)}<span>€</span>
+                    {recommendedPvp.toFixed(2)}<span>{currency}</span>
                   </div>
                 </div>
 
@@ -294,14 +307,14 @@ export default function BentoMaker({ recipe = null, onClose }) {
                     <span className="bento-info-icon cursor-pointer">
                       <Info size={12} className="text-sky-400/80 hover:text-sky-400 transition-colors" />
                       <span className="bento-tooltip-text">
-                        Para BaChan, el éxito está en un margen del 70%. Ajusta tus precios o recetas para optimizar el beneficio.
+                        Objetivo actual configurado: {targetMarginPct}% de margen comercial. Puedes ajustarlo en Ajustes → Escandallos.
                       </span>
                     </span>
                   </div>
                   <div className="flex justify-between items-center mt-1">
                     <div className="bento-analysis-value-large">{totals.margin.toFixed(1)}<span>%</span></div>
-                    <div className={`margin-indicator-horizontal ${totals.margin >= 70 ? 'good' : 'warning'}`}>
-                      {totals.margin >= 70 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+                    <div className={`margin-indicator-horizontal ${totals.margin >= targetMarginPct ? 'good' : 'warning'}`}>
+                      {totals.margin >= targetMarginPct ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
                     </div>
                   </div>
                 </div>
