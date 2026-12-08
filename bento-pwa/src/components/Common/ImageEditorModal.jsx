@@ -1,4 +1,5 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Cropper from 'react-cropper';
 import 'cropperjs/dist/cropper.css';
 import { RotateCw, RotateCcw, Check, X, Sun, Contrast } from 'lucide-react';
@@ -15,6 +16,15 @@ export default function ImageEditorModal({ image, onSave, onCancel }) {
   const [brightness, setBrightness] = useState(0);
   const [contrast, setContrast] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
+
+  // Bloquear scroll del documento mientras el editor de foto está abierto
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   const rotateLeft = () => {
     const cropper = cropperRef.current?.cropper;
@@ -69,11 +79,11 @@ export default function ImageEditorModal({ image, onSave, onCancel }) {
     }
   };
 
-  return (
-    <div className="image-editor-backdrop fade-in">
+  const modalContent = (
+    <div className="image-editor-backdrop fade-in" role="dialog" aria-modal="true" aria-label="Editar Foto">
       <div className="image-editor-header">
         <h2 className="image-editor-title">Editar Foto</h2>
-        <button onClick={onCancel} className="p-2 opacity-60 hover:opacity-100">
+        <button type="button" onClick={onCancel} className="p-2 opacity-60 hover:opacity-100" aria-label="Cerrar editor">
           <X size={24} />
         </button>
       </div>
@@ -110,10 +120,10 @@ export default function ImageEditorModal({ image, onSave, onCancel }) {
 
         <div className="editor-controls">
           <div className="rotation-controls">
-            <button onClick={rotateLeft} className="rotate-btn">
+            <button type="button" onClick={rotateLeft} className="rotate-btn">
               <RotateCcw size={18} /> 90° Izq
             </button>
-            <button onClick={rotateRight} className="rotate-btn">
+            <button type="button" onClick={rotateRight} className="rotate-btn">
               <RotateCw size={18} /> 90° Der
             </button>
           </div>
@@ -155,12 +165,15 @@ export default function ImageEditorModal({ image, onSave, onCancel }) {
       </div>
 
       <div className="image-editor-footer">
-        <button onClick={onCancel} className="editor-btn-cancel">Cancelar</button>
-        <button onClick={handleApply} className="editor-btn-apply" disabled={isProcessing}>
+        <button type="button" onClick={onCancel} className="editor-btn-cancel">Cancelar</button>
+        <button type="button" onClick={handleApply} className="editor-btn-apply" disabled={isProcessing}>
           {!isProcessing && <Check size={20} />}
           <span>Aplicar y Subir</span>
         </button>
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalContent;
+  return createPortal(modalContent, document.body);
 }
