@@ -411,7 +411,15 @@ export default function BentoMaker({ recipe = null, onClose }) {
               </div>
             ) : (
               <div className="space-y-4">
-                {items.map(item => (
+                {items.map(item => {
+                  const normUnit = normalizeUnit(item.unit);
+                  const isWeight = normUnit === 'g' || normUnit === 'ml';
+                  const qty = parseFloat(item.quantity || 0) || 0;
+                  const unitCost = parseFloat(item.costPerUnit || 0) || 0;
+                  const lineTotal = isWeight ? (qty / 1000) * unitCost : qty * unitCost;
+                  const unitPriceSuffix = isWeight ? (normUnit === 'ml' ? 'L' : 'kg') : 'ud';
+
+                  return (
                   <div key={item._key} className="bento-component-row">
                     {/* Lado Izquierdo */}
                     <div className="bento-component-left">
@@ -441,10 +449,10 @@ export default function BentoMaker({ recipe = null, onClose }) {
                     <div className="bento-component-right">
                       <div className="bento-component-pricing text-right">
                         <div className="bento-component-total-price text-slate-900 font-extrabold text-sm">
-                          {((parseFloat(item.quantity || 0) * parseFloat(item.costPerUnit || 0))).toFixed(2)}€
+                          {lineTotal.toFixed(2)}€
                         </div>
                         <div className="bento-component-unit-price text-slate-400 text-[10px] font-semibold mt-0.5">
-                          {parseFloat(item.costPerUnit || 0).toFixed(4)}€/{item.unit || 'g'}
+                          {unitCost.toFixed(2)}€/{unitPriceSuffix}
                         </div>
                       </div>
                       <button 
@@ -456,7 +464,8 @@ export default function BentoMaker({ recipe = null, onClose }) {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
