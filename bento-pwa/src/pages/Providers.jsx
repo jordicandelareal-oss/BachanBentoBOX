@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useProviders } from '../hooks/useProviders';
 import {
@@ -73,6 +73,8 @@ export default function Providers() {
   const [selectedId, setSelectedId] = useState(null);
   const [details, setDetails] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState(null);
+  const requestSeqRef = useRef(0);
 
   // Acordeón independiente dentro del modal de ficha
   const [openSections, setOpenSections] = useState({
@@ -139,11 +141,20 @@ export default function Providers() {
     setPriceDrafts(drafts);
   }, []);
 
+  const closeToast = useCallback(() => setToast(null), []);
+
   const loadDetails = useCallback(async (id, { silent = false } = {}) => {
-    if (!silent) setDetailsLoading(true);
+    const reqId = ++requestSeqRef.current;
+    if (!silent) {
+      setDetailsLoading(true);
+      setDetailsError(null);
+    }
     const res = await fetchProviderDetails(id);
+    if (reqId !== requestSeqRef.current) return;
+
     if (res.success) {
       setDetails(res);
+      setDetailsError(null);
       setEditForm({
         name: res.provider.name || '',
         contact_person: res.provider.contact_person || '',
@@ -156,6 +167,7 @@ export default function Providers() {
       });
       hydrateDrafts(res.ingredients);
     } else {
+      setDetailsError(res.error || 'No se pudo cargar la ficha');
       setToast({ message: 'Error al cargar la ficha del proveedor', type: 'error' });
     }
     if (!silent) setDetailsLoading(false);
@@ -164,13 +176,18 @@ export default function Providers() {
   // Abrir/cerrar ficha del proveedor
   useEffect(() => {
     if (selectedId) {
+      setDetails(null);
+      setDetailsError(null);
       setOpenSections({ info: false, kpis: false, ingredients: true });
       setIngredientSearch('');
       setShowLinkPicker(false);
       setLinkSearch('');
       loadDetails(selectedId);
     } else {
+      requestSeqRef.current += 1;
       setDetails(null);
+      setDetailsError(null);
+      setDetailsLoading(false);
       setEditForm(null);
       setPriceDrafts({});
       setShowLinkPicker(false);
@@ -414,7 +431,7 @@ export default function Providers() {
 
   return (
     <div className="page-container fade-in providers-dashboard">
-      {toast && <Toast {...toast} onClose={() => setToast(null)} />}
+      {toast && <Toast {...toast} onClose={closeToast} />}
 
       <div className="page-header">
         <div>
@@ -622,6 +639,18 @@ export default function Providers() {
                 <div className="provider-modal-loading">
                   <Loader2 className="provider-spin" size={38} />
                   <p>Cargando ficha, precios y KPIs...</p>
+                </div>
+              ) : detailsError && !details ? (
+                <div className="provider-modal-loading">
+                  <AlertTriangle size={36} color="#e11d48" />
+                  <p>No se pudo cargar la ficha ({detailsError})</p>
+                  <button
+                    type="button"
+                    className="provider-save-btn"
+                    onClick={() => loadDetails(selectedId)}
+                  >
+                    Reintentar
+                  </button>
                 </div>
               ) : details ? (
                 <div className="provider-accordion-stack">

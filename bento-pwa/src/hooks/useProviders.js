@@ -9,10 +9,7 @@ export function useProviders() {
   const fetchProviders = useCallback(async () => {
     try {
       setLoading(true)
-      const [
-        { data: provData, error: provErr },
-        { data: kpiData }
-      ] = await Promise.all([
+      const [provRes, kpiRes] = await Promise.all([
         supabase
           .from('providers')
           .select(`
@@ -25,13 +22,13 @@ export function useProviders() {
           .select('*')
       ])
 
-      if (provErr) throw provErr
+      if (provRes.error) throw provRes.error
 
       const kpiByProviderId = Object.fromEntries(
-        (kpiData || []).map(k => [k.provider_id, k])
+        (kpiRes.data || []).map(k => [k.provider_id, k])
       )
 
-      const mapped = (provData || []).map(p => {
+      const mapped = (provRes.data || []).map(p => {
         const kpi = kpiByProviderId[p.id] || {}
         return {
           ...p,
@@ -56,7 +53,7 @@ export function useProviders() {
     fetchProviders()
   }, [fetchProviders])
 
-  async function addProvider(fields) {
+  const addProvider = useCallback(async (fields) => {
     try {
       const { data, error } = await supabase
         .from('providers')
@@ -79,18 +76,18 @@ export function useProviders() {
     } catch (err) {
       return { success: false, error: err.message }
     }
-  }
+  }, [])
 
-  async function fetchProviderDetails(providerId) {
+  const fetchProviderDetails = useCallback(async (providerId) => {
     try {
       const [
-        { data: provider, error: pError },
-        { data: ingredients, error: iError },
-        { data: kpiSummary },
-        { data: priceHistory },
-        { data: restockLogs },
-        { data: allIngredients },
-        { data: allProviders }
+        provRes,
+        ingRes,
+        kpiRes,
+        histRes,
+        restockRes,
+        allIngRes,
+        allProvRes
       ] = await Promise.all([
         supabase
           .from('providers')
@@ -139,12 +136,19 @@ export function useProviders() {
           .select('id, name')
       ])
 
-      if (pError) throw pError
-      if (iError) throw iError
+      if (provRes.error) throw provRes.error
+      if (ingRes.error) throw ingRes.error
 
-      const linkedList = ingredients || []
+      const provider = provRes.data
+      const linkedList = ingRes.data || []
+      const kpiSummary = kpiRes.data || null
+      const priceHistory = histRes.data || []
+      const restockLogs = restockRes.data || []
+      const allIngredients = allIngRes.data || []
+      const allProviders = allProvRes.data || []
+
       const linkedIds = linkedList.map(i => i.id)
-      const providerNameMap = Object.fromEntries((allProviders || []).map(pr => [pr.id, pr.name]))
+      const providerNameMap = Object.fromEntries(allProviders.map(pr => [pr.id, pr.name]))
 
       // Detectar oportunidades de ahorro: historial de otros proveedores o insumos equivalentes más baratos
       let otherProviderHistory = []
@@ -166,7 +170,6 @@ export function useProviders() {
         const currentNet = Number(ing.net_cost_per_unit || ing.cost_per_unit || 0)
         if (currentNet <= 0) continue
 
-        // 1. Comparar contra historial registrado de otros proveedores para este mismo insumo
         for (const h of otherProviderHistory) {
           if (h.ingredient_id !== ing.id || !h.provider_id) continue
           const altNet = Number(h.new_net_cost || 0)
@@ -187,9 +190,8 @@ export function useProviders() {
           }
         }
 
-        // 2. Comparar contra otros insumos activos con nombre equivalente en otro proveedor
         const targetKey = normName(ing.name)
-        for (const other of allIngredients || []) {
+        for (const other of allIngredients) {
           if (other.id === ing.id || !other.provider_id || other.provider_id === providerId) continue
           if (normName(other.name) !== targetKey) continue
           const altNet = Number(other.net_cost_per_unit || other.cost_per_unit || 0)
@@ -225,7 +227,7 @@ export function useProviders() {
           }
         })
 
-      const availableToLink = (allIngredients || []).filter(i => i.provider_id !== providerId)
+      const availableToLink = allIngredients.filter(i => i.provider_id !== providerId)
 
       const kpis = {
         restock_30d_cost: Number(kpiSummary?.restock_30d_cost || 0),
@@ -242,17 +244,17 @@ export function useProviders() {
         ingredients: linkedList,
         kpis,
         lowStockIngredients,
-        priceHistory: priceHistory || [],
-        restockLogs: restockLogs || [],
+        priceHistory,
+        restockLogs,
         savingsOpportunities: Array.from(savingsMap.values()).sort((a, b) => b.savings_pct - a.savings_pct),
         availableToLink,
       }
     } catch (err) {
       return { success: false, error: err.message }
     }
-  }
+  }, [])
 
-  async function updateProvider(providerId, fields) {
+  const updateProvider = useCallback(async (providerId, fields) => {
     try {
       const { data, error } = await supabase
         .from('providers')
@@ -267,9 +269,9 @@ export function useProviders() {
     } catch (err) {
       return { success: false, error: err.message }
     }
-  }
+  }, [])
 
-  async function updateIngredientPricing(ingredientId, { purchase_price, purchase_format }) {
+  const updateIngredientPricing = useCallback(async (ingredientId, { purchase_price, purchase_format }) => {
     try {
       const payload = {
         purchase_price: Number(purchase_price) || 0,
@@ -295,9 +297,9 @@ export function useProviders() {
     } catch (err) {
       return { success: false, error: err.message }
     }
-  }
+  }, [])
 
-  async function linkIngredientToProvider(ingredientId, providerId, providerName) {
+  const linkIngredientToProvider = useCallback(async (ingredientId, providerId, providerName) => {
     try {
       const { data, error } = await supabase
         .from('ingredients')
@@ -311,9 +313,9 @@ export function useProviders() {
     } catch (err) {
       return { success: false, error: err.message }
     }
-  }
+  }, [])
 
-  async function unlinkIngredientFromProvider(ingredientId) {
+  const unlinkIngredientFromProvider = useCallback(async (ingredientId) => {
     try {
       const { data, error } = await supabase
         .from('ingredients')
@@ -327,9 +329,9 @@ export function useProviders() {
     } catch (err) {
       return { success: false, error: err.message }
     }
-  }
+  }, [])
 
-  async function deleteProvider(providerId) {
+  const deleteProvider = useCallback(async (providerId) => {
     try {
       const { error } = await supabase
         .from('providers')
@@ -342,7 +344,7 @@ export function useProviders() {
     } catch (err) {
       return { success: false, error: err.message }
     }
-  }
+  }, [])
 
   return {
     providers,

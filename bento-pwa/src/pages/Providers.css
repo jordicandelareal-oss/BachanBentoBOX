@@ -332,6 +332,7 @@
 
 .provider-modal-card {
   width: min(960px, 95vw);
+  max-height: 90vh;
   max-height: 90dvh;
   background: #f8fafc;
   border-radius: 26px;
@@ -346,6 +347,7 @@
 @media (max-width: 639px) {
   .provider-modal-card {
     width: 96vw;
+    max-height: 92vh;
     max-height: 92dvh;
     border-radius: 22px;
   }
@@ -1517,6 +1519,7 @@
 .modal-content-styled {
   width: 100%;
   max-width: 540px;
+  max-height: 90vh;
   max-height: 90dvh;
   background: #ffffff;
   border-radius: 30px;
@@ -1530,6 +1533,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  max-height: 90vh;
   max-height: 90dvh;
 }
 
