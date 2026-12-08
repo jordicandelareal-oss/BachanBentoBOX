@@ -178,7 +178,9 @@ export const DEFAULT_BUSINESS_CONFIG = {
   brandSubtitle: 'TRADICIÓN PRIVADA',
   currencySymbol: '€',
   tpvTaxRatePct: 10,
-  tpvDefaultChannel: 'Delivery',
+  tpvDefaultChannel: 'Local',
+  seating_terrace: 12,
+  seating_interior: 20,
   publicShowAllergens: true,
   publicShowOutOfStock: false,
   publicLunchStart: '13:00',
@@ -281,13 +283,15 @@ export function normalizeCostingConfig(raw) {
 
 export function normalizeBusinessConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const allowedChannels = ['Delivery', 'Recogida', 'Mesa'];
+  const allowedChannels = ['Local', 'Take-Away', 'Delivery', 'Recogida', 'Mesa', 'Para Llevar'];
   return {
     brandName: typeof src.brandName === 'string' && src.brandName.trim() ? src.brandName.trim() : DEFAULT_BUSINESS_CONFIG.brandName,
     brandSubtitle: typeof src.brandSubtitle === 'string' ? src.brandSubtitle.trim() : DEFAULT_BUSINESS_CONFIG.brandSubtitle,
     currencySymbol: typeof src.currencySymbol === 'string' && src.currencySymbol.trim() ? src.currencySymbol.trim().slice(0, 4) : '€',
     tpvTaxRatePct: clampNumber(src.tpvTaxRatePct, 0, 50, DEFAULT_BUSINESS_CONFIG.tpvTaxRatePct),
     tpvDefaultChannel: allowedChannels.includes(src.tpvDefaultChannel) ? src.tpvDefaultChannel : DEFAULT_BUSINESS_CONFIG.tpvDefaultChannel,
+    seating_terrace: Math.round(clampNumber(src.seating_terrace, 0, 500, DEFAULT_BUSINESS_CONFIG.seating_terrace)),
+    seating_interior: Math.round(clampNumber(src.seating_interior, 0, 500, DEFAULT_BUSINESS_CONFIG.seating_interior)),
     publicShowAllergens: src.publicShowAllergens !== undefined ? Boolean(src.publicShowAllergens) : true,
     publicShowOutOfStock: src.publicShowOutOfStock !== undefined ? Boolean(src.publicShowOutOfStock) : false,
     publicLunchStart: typeof src.publicLunchStart === 'string' && src.publicLunchStart ? src.publicLunchStart : DEFAULT_BUSINESS_CONFIG.publicLunchStart,

@@ -866,6 +866,148 @@ async function syncIngredientEvent(
   });
 }
 
+async function syncFinancialControlSheet(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  batch: BatchCollector,
+  ts: string
+) {
+  const [fsRes, bizRes, histRes] = await Promise.all([
+    supabase.from("financial_settings").select("*").eq("id", 1).maybeSingle(),
+    supabase.from("app_settings").select("value").eq("key", "business_config").maybeSingle(),
+    supabase
+      .from("financial_model_history")
+      .select("changed_at, change_summary, previous_values, new_values, note")
+      .order("changed_at", { ascending: false })
+      .limit(20),
+  ]);
+
+  if (fsRes.error) throw fsRes.error;
+  const fs = fsRes.data;
+  if (!fs) return;
+
+  const biz = bizRes.data?.value || {};
+  const terrace = toNum(biz.seating_terrace, 12);
+  const interior = toNum(biz.seating_interior, 20);
+  const totalSeats = terrace + interior;
+
+  const fixedCosts = toNum(fs.monthly_fixed_costs, 3461.7);
+  const ownerSalary = toNum(fs.owner_target_net_salary, 1200);
+  const irpfPct = toNum(fs.irpf_provision_pct, 20);
+  const opDays = Math.max(1, Math.round(toNum(fs.operational_days_month, 22)));
+  const avgTicket = Math.max(0.01, toNum(fs.target_avg_ticket, 22.88));
+  const foodCostPct = toNum(fs.target_food_cost_pct, 28.65);
+  const extraPackPct = toNum(fs.extra_packaging_pct, 0);
+  const cardFeePct = toNum(fs.card_fee_pct, 1);
+  const deliveryCommPct = toNum(fs.delivery_commission_pct, 30);
+  const deliveryMixPct = toNum(fs.target_delivery_mix_pct, 0);
+
+  const effectiveDeliveryFeePct = (deliveryMixPct / 100) * deliveryCommPct;
+  const contribMarginPct = Math.max(5, 100 - foodCostPct - extraPackPct - cardFeePct - effectiveDeliveryFeePct);
+  const cmRatio = contribMarginPct / 100;
+
+  const opMonthlyEq = fixedCosts / cmRatio;
+  const opDailyEq = opMonthlyEq / opDays;
+  const opDailyMenus = opDailyEq / avgTicket;
+
+  // Para que tras IRPF queden ownerSalary netos o cubriendo Gastos Fijos + Sueldo Objetivo (según fórmula directa solicitada)
+  const vitalMonthlyEq = (fixedCosts + ownerSalary) / cmRatio;
+  const vitalDailyEq = vitalMonthlyEq / opDays;
+  const vitalDailyMenus = vitalDailyEq / avgTicket;
+
+  const opOccPct = totalSeats > 0 ? (opDailyMenus / totalSeats) * 100 : 0;
+  const vitalOccPct = totalSeats > 0 ? (vitalDailyMenus / totalSeats) * 100 : 0;
+
+  // Cabecera principal + Bloque A (A3:B16)
+  batch.raw.push({
+    range: "Control_Financiero!A1:F1",
+    values: [[
+      "CONTROL FINANCIERO — BaChan Bento Box (Local c/ De Perú)",
+      "",
+      "",
+      "Última sincronización:",
+      ts,
+      "",
+    ]],
+  });
+
+  batch.raw.push({
+    range: "Control_Financiero!A3:B16",
+    values: [
+      ["PARÁMETROS ACTIVOS DEL MODELO", "VALOR"],
+      ["Modelo Operativo Activo", cleanStr(fs.active_model || "M1")],
+      ["Escenario de Demanda", cleanStr(fs.active_scenario || "neutral").toUpperCase()],
+      ["Gastos Fijos Mensuales (€/mes)", `${fixedCosts.toFixed(2).replace(".", ",")} €`],
+      ["Sueldo Objetivo Ako (€/mes)", `${ownerSalary.toFixed(2).replace(".", ",")} €`],
+      ["Provisión IRPF (%)", `${irpfPct.toFixed(2).replace(".", ",")}%`],
+      ["Días Operativos / Mes", String(opDays)],
+      ["Aforo Total (Terraza + Interior)", `${totalSeats} plazas (${terrace} + ${interior})`],
+      ["Ticket Medio Objetivo (€)", `${avgTicket.toFixed(2).replace(".", ",")} €`],
+      ["Food Cost Objetivo (%)", `${foodCostPct.toFixed(2).replace(".", ",")}%`],
+      ["Packaging Extra (%)", `${extraPackPct.toFixed(2).replace(".", ",")}%`],
+      ["Comisión TPV / Tarjeta (%)", `${cardFeePct.toFixed(2).replace(".", ",")}%`],
+      ["Comisión Delivery (%) · Mix (%)", `${deliveryCommPct.toFixed(1).replace(".", ",")}% · Mix ${deliveryMixPct.toFixed(1).replace(".", ",")}%`],
+      ["Margen de Contribución Teórico (%)", `${contribMarginPct.toFixed(2).replace(".", ",")}%`],
+    ],
+  });
+
+  // Bloque B: Umbrales de Equilibrio Calculados (D3:F8)
+  batch.raw.push({
+    range: "Control_Financiero!D3:F8",
+    values: [
+      ["UMBRALES DE EQUILIBRIO CALCULADOS", "OPERATIVO (0 €)", `VITAL (+${ownerSalary.toFixed(0)} € Ako)`],
+      [
+        "Facturación Mensual Necesaria (€)",
+        `${opMonthlyEq.toFixed(2).replace(".", ",")} €`,
+        `${vitalMonthlyEq.toFixed(2).replace(".", ",")} €`,
+      ],
+      [
+        `Facturación Diaria (${opDays} días/mes)`,
+        `${opDailyEq.toFixed(2).replace(".", ",")} €`,
+        `${vitalDailyEq.toFixed(2).replace(".", ",")} €`,
+      ],
+      [
+        `Menús / Tickets Diarios (${avgTicket.toFixed(2).replace(".", ",")} €)`,
+        `${opDailyMenus.toFixed(1).replace(".", ",")} uds/día`,
+        `${vitalDailyMenus.toFixed(1).replace(".", ",")} uds/día`,
+      ],
+      [
+        `Ocupación Diaria sobre Aforo (${totalSeats} pl.)`,
+        `${opOccPct.toFixed(1).replace(".", ",")}%`,
+        `${vitalOccPct.toFixed(1).replace(".", ",")}%`,
+      ],
+      ["", "", ""],
+    ],
+  });
+
+  // Bloque C: Últimos 20 Cambios Registrados en el Modelo (A18:E39)
+  const historyRows: string[][] = [];
+  for (const h of histRes.data || []) {
+    const dt = h.changed_at
+      ? new Date(h.changed_at).toLocaleString("es-ES", { timeZone: "Europe/Madrid" })
+      : "";
+    historyRows.push([
+      dt,
+      cleanStr(h.change_summary),
+      h.previous_values ? JSON.stringify(h.previous_values) : "",
+      h.new_values ? JSON.stringify(h.new_values) : "",
+      cleanStr(h.note),
+    ]);
+  }
+  while (historyRows.length < 20) {
+    historyRows.push(["", "", "", "", ""]);
+  }
+
+  batch.raw.push({
+    range: "Control_Financiero!A18:E39",
+    values: [
+      ["HISTORIAL DE CAMBIOS DEL MODELO FINANCIERO (ÚLTIMOS 20)", "", "", "", ""],
+      ["Fecha / Hora", "Conceptos Modificados", "Valor Anterior", "Valor Nuevo", "Nota"],
+      ...historyRows,
+    ],
+  });
+}
+
 async function syncRecipeEvent(
   // deno-lint-ignore no-explicit-any
   supabase: any,
@@ -1425,6 +1567,21 @@ serve(async (req) => {
       );
     }
 
+    if (mode === "financial_control_sync") {
+      await syncFinancialControlSheet(supabase, batch, ts);
+      await transport.batchWrite(batch.raw, batch.userEntered);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "financial_control_sync",
+          transport: transport.kind,
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (mode === "full_sync") {
       // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), MRP (Insumos!AR1:AS2), Tipo de cocción (Recetas!AD4), Coste Ración Carta (Recetas!AE4) y KPIs Proveedores (Proveedores!N1:P1)
       batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
@@ -1462,6 +1619,7 @@ serve(async (req) => {
       for (const r of orderedRecs) {
         await syncRecipeEvent(supabase, index, batch, formulas, r.id, "UPSERT", ts);
       }
+      await syncFinancialControlSheet(supabase, batch, ts);
 
       await transport.batchWrite(batch.raw, batch.userEntered);
 
@@ -1502,6 +1660,8 @@ serve(async (req) => {
           await syncIngredientEvent(supabase, index, batch, formulas, job.entity_id, job.operation, ts);
         } else if (job.entity_type === "recipe") {
           await syncRecipeEvent(supabase, index, batch, formulas, job.entity_id, job.operation, ts);
+        } else if (job.entity_type === "financial") {
+          await syncFinancialControlSheet(supabase, batch, ts);
         }
         succeededIds.push(job.id);
       } catch (err) {

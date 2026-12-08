@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 
 import StockMrpPanel from '../components/Analytics/StockMrpPanel';
+import FinancialControlPanel from '../components/Analytics/FinancialControlPanel';
 import '../styles/Common.css';
 import './BusinessAnalytics.css';
 
@@ -48,7 +49,7 @@ export default function BusinessAnalytics() {
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeMainTab, setActiveMainTab] = useState('sales'); // 'sales' | 'mrp'
+  const [activeMainTab, setActiveMainTab] = useState('sales'); // 'sales' | 'financial' | 'mrp'
   const [period, setPeriod] = useState('today'); // today, 7d, 30d, all
   const [menuItems, setMenuItems] = useState([]);
   const [customerList, setCustomerList] = useState([]);
@@ -384,7 +385,7 @@ export default function BusinessAnalytics() {
         </div>
       </div>
 
-      {/* ── Main View Tabs: Ventas vs Previsión y Stock (MRP) ── */}
+      {/* ── Main View Tabs: Ventas vs Control Financiero vs Previsión MRP ── */}
       <div className="analytics-main-tabs" role="tablist">
         <button
           type="button"
@@ -399,6 +400,16 @@ export default function BusinessAnalytics() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeMainTab === 'financial'}
+          className={`analytics-main-tab ${activeMainTab === 'financial' ? 'active' : ''}`}
+          onClick={() => setActiveMainTab('financial')}
+        >
+          <Wallet size={16} />
+          <span>Control Financiero</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeMainTab === 'mrp'}
           className={`analytics-main-tab ${activeMainTab === 'mrp' ? 'active' : ''}`}
           onClick={() => setActiveMainTab('mrp')}
@@ -408,7 +419,9 @@ export default function BusinessAnalytics() {
         </button>
       </div>
 
-      {activeMainTab === 'mrp' ? (
+      {activeMainTab === 'financial' ? (
+        <FinancialControlPanel orders={orders} menuItems={menuItems} />
+      ) : activeMainTab === 'mrp' ? (
         <StockMrpPanel orders={orders} menuItems={menuItems} />
       ) : (
         <>

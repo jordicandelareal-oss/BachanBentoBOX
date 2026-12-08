@@ -1074,10 +1074,43 @@ export default function CatalogSettings() {
                   value={businessDraft.tpvDefaultChannel}
                   onChange={e => setBusinessDraft({ ...businessDraft, tpvDefaultChannel: e.target.value })}
                 >
+                  <option value="Local">Local</option>
+                  <option value="Take-Away">Take-Away</option>
                   <option value="Delivery">Delivery</option>
-                  <option value="Recogida">Recogida</option>
-                  <option value="Mesa">Mesa</option>
                 </select>
+              </div>
+
+              <div className="settings-field">
+                <label>Aforo del Local (Plazas para Control Financiero)</label>
+                <div className="settings-seating-row">
+                  <label className="settings-seating-box">
+                    <span>Terraza</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      className="settings-input"
+                      value={businessDraft.seating_terrace ?? 12}
+                      onChange={e => setBusinessDraft({ ...businessDraft, seating_terrace: e.target.value })}
+                    />
+                  </label>
+                  <label className="settings-seating-box">
+                    <span>Interior</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      className="settings-input"
+                      value={businessDraft.seating_interior ?? 20}
+                      onChange={e => setBusinessDraft({ ...businessDraft, seating_interior: e.target.value })}
+                    />
+                  </label>
+                  <div className="settings-seating-total">
+                    <span>Total</span>
+                    <strong>{(Number(businessDraft.seating_terrace || 0) + Number(businessDraft.seating_interior || 0))} pl.</strong>
+                  </div>
+                </div>
+                <span className="settings-field-help">Cualquier cambio en el aforo queda registrado en el historial financiero y sincronizado con Google Sheets.</span>
               </div>
 
               <div className="settings-field">

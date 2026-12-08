@@ -194,7 +194,7 @@ export default function POS() {
 
   // New Workflow States
   const [customerName, setCustomerName] = useState('');
-  const [tableId, setTableId] = useState(() => businessConfig?.tpvDefaultChannel || 'Delivery');
+  const [tableId, setTableId] = useState(() => businessConfig?.tpvDefaultChannel || 'Local');
   const [activeOrderId, setActiveOrderId] = useState(null);
   const [showOpenOrders, setShowOpenOrders] = useState(false);
   const [openOrdersList, setOpenOrdersList] = useState([]);
@@ -943,13 +943,14 @@ export default function POS() {
             <div className="pos-input-group">
                <label className="pos-label">Mesa / Zona</label>
                <select value={tableId} onChange={(e) => setTableId(e.target.value)} className="pos-select">
+                  <option value="Local">Local</option>
                   <option value="Barra">Barra</option>
                   <option value="Mesa 1">Mesa 1</option>
                   <option value="Mesa 2">Mesa 2</option>
                   <option value="Mesa 3">Mesa 3</option>
                   <option value="Terraza 1">Terraza 1</option>
-                  <option value="Para Llevar">Para Llevar</option>
-                  <option value="Delivery">Delivery</option>
+                  <option value="Take-Away">Take-Away (Para Llevar)</option>
+                  <option value="Delivery">Delivery (Plataforma)</option>
                </select>
             </div>
             <div className="pos-input-group pos-customer-search-group" style={{ flex: 2, position: 'relative' }}>
@@ -1293,7 +1294,43 @@ export default function POS() {
                     </div>
 
                     <h2 className="pos-modal-title" style={{ fontSize: '1.5rem', textAlign: 'center' }}>Cierre de Ticket</h2>
-                    <p className="pos-modal-subtitle" style={{ textAlign: 'center', marginBottom: '32px' }}>{customerName || 'Cliente General'}</p>
+                    <p className="pos-modal-subtitle" style={{ textAlign: 'center', marginBottom: '16px' }}>{customerName || 'Cliente General'}</p>
+
+                    {/* Selector rápido de canal para control de comisiones (Local / Take-Away / Delivery) */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '20px' }}>
+                      {[
+                        { id: 'Local', label: 'Local' },
+                        { id: 'Take-Away', label: 'Take-Away' },
+                        { id: 'Delivery', label: 'Delivery' },
+                      ].map(ch => {
+                        const isActive =
+                          ch.id === 'Delivery'
+                            ? String(tableId || '').toLowerCase().includes('delivery')
+                            : ch.id === 'Take-Away'
+                              ? ['take-away', 'para llevar', 'recogida'].includes(String(tableId || '').toLowerCase())
+                              : !String(tableId || '').toLowerCase().includes('delivery') &&
+                                !['take-away', 'para llevar', 'recogida'].includes(String(tableId || '').toLowerCase());
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => setTableId(ch.id)}
+                            style={{
+                              padding: '10px 8px',
+                              borderRadius: '12px',
+                              border: isActive ? '2px solid #0f172a' : '1.5px solid #e2e8f0',
+                              background: isActive ? '#0f172a' : '#f8fafc',
+                              color: isActive ? '#ffffff' : '#475569',
+                              fontWeight: 800,
+                              fontSize: '0.82rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {ch.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                     
                     <div className="pos-payment-grid">
                        <button onClick={() => handleSaveOrder('charge', 'cash')} disabled={isProcessing} className="pos-payment-btn cash"><Banknote size={40}/> Efectivo</button>
