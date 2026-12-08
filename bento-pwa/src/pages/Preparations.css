@@ -1367,19 +1367,9 @@
    Lista enriquecida + Cuadrícula visual con fotos reales
    ========================================== */
 .prep-page {
+  width: 100%;
+  max-width: 100%;
   transition: max-width 0.25s ease;
-}
-
-@media (min-width: 768px) {
-  .prep-page {
-    max-width: 960px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .prep-page {
-    max-width: 1120px;
-  }
 }
 
 .prep-page-header {
@@ -1501,6 +1491,13 @@
 @media (min-width: 960px) {
   .prep-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .prep-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 18px;
   }
 }
@@ -1705,9 +1702,16 @@
 
 /* ── MODO LISTA ENRIQUECIDA CON MINIATURA PROTAGONISTA ─────────── */
 .prep-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 12px;
+}
+
+@media (min-width: 1200px) {
+  .prep-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
 }
 
 .prep-list-card {

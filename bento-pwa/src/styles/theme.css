@@ -54,31 +54,48 @@ body {
 
 .container {
   width: 100%;
-  max-width: 600px; /* Mobile centric max-width */
+  max-width: 100%;
   margin: 0 auto;
-  padding: 0 16px; /* Standard 16px lateral margins */
-  transition: max-width 0.3s ease;
+  padding: 0 12px;
+  transition: max-width 0.25s ease;
 }
 
-@media (min-width: 1024px) {
-  .container {
-    max-width: 1000px; /* Wider for desktop dashboards */
-  }
-}
-
-/* Expansión acotada únicamente para fichas técnicas de Elaboraciones y Bentos */
 @media (min-width: 768px) {
-  .container:has(.recipe-editor-wide) {
+  .container {
     width: 96%;
     max-width: 1160px;
+    padding: 0 16px;
   }
 }
 
 @media (min-width: 1200px) {
-  .container:has(.recipe-editor-wide) {
+  .container {
     width: 96%;
     max-width: 1480px;
+    padding: 0 20px;
   }
+}
+
+/* Excepción TPV: máximo aprovechamiento (edge-to-edge en móvil/iPad vertical, 1600px en horizontal/desktop) */
+.container:has(.pos-app) {
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+}
+
+@media (min-width: 900px) {
+  .container:has(.pos-app) {
+    width: 98%;
+    max-width: 1600px;
+    padding: 0 12px;
+  }
+}
+
+/* Excepción Inicio: permite banda superior Navy a sangre completa */
+.container:has(.home-root) {
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
 }
 
 .nav-header {
@@ -118,21 +135,39 @@ body {
 .desktop-nav {
   display: flex;
   align-items: center;
-  gap: clamp(10px, 1.3vw, 18px);
+  gap: clamp(10px, 1.3vw, 20px);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.desktop-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .nav-link {
   text-decoration: none;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.68);
   font-size: 0.85rem;
   font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.2s;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) and (max-width: 1023px) {
+  .desktop-nav {
+    gap: 10px;
+  }
+  .nav-link {
+    font-size: 0.78rem;
+  }
+}
+
+@media (min-width: 1200px) {
   .nav-header .container {
-    max-width: 1200px;
+    width: 96%;
+    max-width: 1480px;
   }
 }
 
@@ -206,13 +241,31 @@ body {
 
 .main-content {
   flex: 1;
-  padding: 24px 0;
-  padding-top: calc(24px + 100px); /* Reserve space for fixed header (desktop approx 100px) */
+  padding: 16px 0 32px;
+  padding-top: calc(16px + 68px); /* Reserve space for fixed desktop header (65px) */
+}
+
+.main-content:has(.home-root) {
+  padding-top: 64px;
+  padding-bottom: 0;
+}
+
+.main-content:has(.pos-app) {
+  padding-top: 66px;
+  padding-bottom: 0;
 }
 
 @media (max-width: 767px) {
   .main-content {
-    padding-top: calc(24px + 90px); /* Mobile header is slightly shorter */
+    padding-top: calc(14px + 94px); /* Mobile 2-row header */
     padding-bottom: 24px;
+  }
+  .main-content:has(.home-root) {
+    padding-top: 94px;
+    padding-bottom: 0;
+  }
+  .main-content:has(.pos-app) {
+    padding-top: 94px;
+    padding-bottom: 0;
   }
 }

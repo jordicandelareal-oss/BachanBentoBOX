@@ -856,7 +856,7 @@ export default function BusinessAnalytics() {
                   </div>
 
                   {/* Nombre y Teléfono */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+                  <div className="analytics-modal-grid-2 mb-3">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">Nombre / Alias del Cliente:</label>
                       <input
@@ -974,12 +974,12 @@ export default function BusinessAnalytics() {
                 </div>
 
                 {/* 2. Método de Pago y Canal */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="analytics-modal-grid-2">
                   <div className="ticket-edit-card-section">
                     <label className="block text-xs font-black uppercase tracking-wider text-slate-800 mb-2 flex items-center gap-1.5">
                       <CreditCard size={14} className="text-indigo-600" /> Método de Pago
                     </label>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="analytics-payment-grid-3">
                       {[
                         { id: 'bizum', label: 'Bizum', color: '#1d4ed8', bg: '#eff6ff' },
                         { id: 'cash', label: 'Efectivo', color: '#15803d', bg: '#f0fdf4' },

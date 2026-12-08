@@ -214,11 +214,11 @@ export default function Providers() {
 
       {/* Grid de Tarjetas */}
       {loading && providers.length === 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="providers-grid">
           {[1,2,3,4,5,6].map(i => <div key={i} className="skeleton-card h-48 bg-slate-100 rounded-3xl animate-pulse" />)}
         </div>
       ) : filteredProviders.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="providers-grid">
           {filteredProviders.map(p => (
             <div 
               key={p.id} 
@@ -595,7 +595,7 @@ export default function Providers() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="providers-form-grid-2">
                   <div className="form-group">
                     <label>Persona de Contacto</label>
                     <input 
@@ -637,7 +637,7 @@ export default function Providers() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="providers-form-grid-2">
                   <div className="form-group">
                     <label>Sitio Web</label>
                     <input 

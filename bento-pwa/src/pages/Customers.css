@@ -207,6 +207,19 @@
   gap: 14px;
 }
 
+@media (min-width: 1024px) {
+  .customers-controls {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+  }
+  .customers-search-bar {
+    max-width: 420px;
+    flex: 1;
+  }
+}
+
 .customers-search-bar {
   position: relative;
   width: 100%;
@@ -275,7 +288,7 @@
 /* ── Customer Cards Grid ──────────────────────────────────────────────────── */
 .customers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
   gap: 18px;
 }
 

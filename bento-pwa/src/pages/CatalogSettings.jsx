@@ -141,7 +141,7 @@ export default function CatalogSettings() {
   const currentItems = getItems();
 
   return (
-    <div className="page-container fade-in">
+    <div className="page-container catalog-settings-page fade-in">
       <div className="page-header">
         <div>
           <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-slate-400 hover:text-slate-900 font-bold transition-colors mb-2">

@@ -16,7 +16,7 @@ export default function Operations() {
   const [activeTab, setActiveTab] = useState('stock');
 
   return (
-    <div className="page-container fade-in md:!max-w-none md:px-8">
+    <div className="page-container fade-in">
       <div className="page-header flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
         <div>
           <h1 className="page-title">Gestión de Operaciones</h1>
@@ -246,8 +246,8 @@ function StockTab() {
   return (
     <div className="insumos-container w-full">
       {/* Buscador y Filtro Proveedor */}
-      <div className="flex flex-col md:flex-row gap-4 mb-6">
-        <div className="search-wrapper flex-1">
+      <div className="responsive-toolbar-row">
+        <div className="search-wrapper">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} style={{ left: '16px', top: '50%', position: 'absolute', transform: 'translateY(-50%)' }} />
           <input 
             type="text" 
@@ -258,7 +258,7 @@ function StockTab() {
           />
         </div>
 
-        <div className="provider-filter-wrapper md:w-64">
+        <div className="provider-filter-wrapper">
           <div className="provider-filter-premium">
             <select 
               value={activeProvider}
@@ -322,25 +322,28 @@ function StockTab() {
 
         <section className="card-grid-container w-full">
           {loading && !ingredients.length ? (
-            <div className="insumos-grid">
+            <div className="operations-stock-grid">
               {[1, 2, 3, 4, 5].map(i => (
                 <div key={i} className="h-24 bg-slate-800 rounded-xl animate-pulse border border-slate-700" />
               ))}
             </div>
           ) : (
-            <div className="insumos-grid">
+            <div className="operations-stock-grid">
               {filteredIngredients.map((ingredient, idx) => {
                 const firstLetter = (ingredient.name || "")[0]?.toUpperCase() || "#";
                 const isFirstOfLetter = idx === 0 || (filteredIngredients[idx - 1].name || "")[0]?.toUpperCase() !== firstLetter;
                 
                 return (
-                  <React.Fragment key={ingredient.id}>
-                    {isFirstOfLetter && <div id={`letter-${firstLetter}`} className="sr-only"></div>}
+                  <div
+                    key={ingredient.id}
+                    id={isFirstOfLetter ? `letter-${firstLetter}` : undefined}
+                    style={{ minWidth: 0 }}
+                  >
                     <StockCard 
                       ingredient={ingredient} 
                       updateIngredient={updateIngredient} 
                     />
-                  </React.Fragment>
+                  </div>
                 );
               })}
 
@@ -584,9 +587,11 @@ function ComprasTab() {
               {shoppingList.length} {shoppingList.length === 1 ? 'Proveedor' : 'Proveedores'}
             </span>
           </div>
-          {shoppingList.map(([provider, items]) => (
-            <ProviderPurchaseCard key={provider} provider={provider} items={items} />
-          ))}
+          <div className="operations-purchases-grid">
+            {shoppingList.map(([provider, items]) => (
+              <ProviderPurchaseCard key={provider} provider={provider} items={items} />
+            ))}
+          </div>
         </div>
       )}
     </div>

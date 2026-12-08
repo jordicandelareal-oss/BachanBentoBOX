@@ -158,8 +158,8 @@
   width: 100%;
   max-width: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
+  grid-template-columns: minmax(460px, 1.15fr) minmax(380px, 0.85fr);
+  gap: 24px;
   align-items: start;
   box-sizing: border-box;
 }
@@ -584,7 +584,7 @@
   max-width: 100%;
   box-sizing: border-box;
   position: sticky;
-  top: 90px;
+  top: 82px;
   display: flex;
   flex-direction: column;
   gap: 14px;

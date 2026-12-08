@@ -96,7 +96,7 @@
    ─────────────────────────────────────────────────────────────── */
 .insumos-container .alphabet-sidebar {
   position: sticky;
-  top: 90px;
+  top: 100px;
   align-self: flex-start;
   z-index: 999;
   width: 22px;
@@ -106,6 +106,14 @@
   height: fit-content;
   background: transparent;
   padding: 8px 0;
+}
+
+@media (min-width: 768px) {
+  .insumos-container .alphabet-sidebar {
+    top: 76px;
+    width: 26px;
+    min-width: 26px;
+  }
 }
 
 .insumos-container .alphabet-letter {
@@ -143,13 +151,28 @@
 .insumos-container .card-grid-container {
   flex: 1;
   min-width: 0;
-  padding: 0 12px 80px 6px;
+  padding: 0 0 80px 8px;
 }
 
 .insumos-container .insumos-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .insumos-container .insumos-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+}
+
+@media (min-width: 1320px) {
+  .insumos-container .insumos-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 14px;
+  }
 }
 
 /* ─── Ingredient Row (Mobile-First Compact) ──────────────────────
@@ -328,6 +351,12 @@
   overflow-y: auto;
   box-shadow: 0 40px 100px -20px rgba(15, 23, 42, 0.3);
   animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 768px) {
+  .modal-card {
+    max-width: 720px;
+  }
 }
 
 .modal-header {

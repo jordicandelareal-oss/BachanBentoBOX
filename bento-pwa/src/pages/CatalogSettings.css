@@ -1,3 +1,8 @@
+.catalog-settings-page {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
 .catalog-content {
   margin-top: 24px;
 }

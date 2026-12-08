@@ -3,7 +3,7 @@
 .pos-app {
   display: flex !important;
   flex-direction: row !important;
-  height: 100vh !important;
+  height: calc(100dvh - 70px) !important;
   overflow: hidden !important;
   width: 100% !important;
   background-color: #f1f5f9;
@@ -11,29 +11,30 @@
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
-@media (min-width: 1025px) {
+@media (min-width: 900px) {
   .pos-app {
-    height: 820px !important;
-    max-height: 92vh !important;
-    width: 96% !important;
+    height: calc(100dvh - 82px) !important;
+    max-height: 920px !important;
+    width: 100% !important;
     max-width: 1600px !important;
-    margin: 4vh auto !important;
-    border-radius: 24px;
+    margin: 8px auto !important;
+    border-radius: 22px;
     box-shadow: 0 20px 60px -15px rgba(0, 0, 0, 0.15);
     border: 1px solid #e2e8f0;
   }
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-app {
     flex-direction: column !important;
+    height: calc(100dvh - 94px) !important;
   }
 }
 
 /* 1. LEFT SIDE: CATALOG */
 .pos-catalog-container {
-  width: 70%;
-  flex: 1; /* Absorbe el espacio si el sidebar topa con max-width */
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   background-color: white;
@@ -44,7 +45,7 @@
   box-sizing: border-box;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-catalog-container {
     width: 100% !important;
     flex: 1 !important;
@@ -63,9 +64,9 @@
   border-bottom: 1px solid #e2e8f0;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-header-top {
-    display: none !important; /* Hide redundant inner logo on mobile, saves precious screen space */
+    display: none !important; /* Hide redundant inner logo on mobile/portrait tablet, saves screen space */
   }
 }
 
@@ -222,7 +223,7 @@
   display: none !important;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-open-orders-desktop {
     display: none !important;
   }
@@ -296,26 +297,39 @@
 
 .pos-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  grid-template-rows: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: auto;
   gap: 12px;
   width: 100%;
-  min-height: 600px;
 }
 
-@media (max-width: 1024px) {
+@media (min-width: 1440px) {
   .pos-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
-    grid-template-rows: auto !important;
-    min-height: calc(100vh - 160px);
-    overflow-y: visible;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px;
   }
 }
 
-@media (max-width: 640px) {
+@media (min-width: 900px) and (max-width: 1199px) {
   .pos-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 899px) {
+  .pos-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding-bottom: 84px;
+  }
+}
+
+@media (max-width: 639px) {
+  .pos-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    padding-bottom: 40px;
+    padding-bottom: 84px;
   }
 }
 
@@ -413,8 +427,8 @@
 
 /* 2. RIGHT SIDE: TICKET */
 .pos-sidebar {
-  flex: 0 0 30%;
-  width: 30%;
+  flex: 0 0 clamp(330px, 28vw, 430px);
+  width: clamp(330px, 28vw, 430px);
   max-width: 450px;
   height: 100%;
   max-height: 100%;
@@ -429,13 +443,14 @@
   overflow: hidden;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-sidebar {
     position: fixed;
     right: 0;
-    top: 120px;
+    top: 94px;
     bottom: 0;
     width: 100%;
+    max-width: 100%;
     z-index: 1000;
     transform: translateX(100%);
     visibility: hidden;
@@ -718,7 +733,7 @@
   box-sizing: border-box;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-sidebar-footer {
     position: relative !important;
     padding: 12px 16px 24px !important;
@@ -813,7 +828,7 @@
   display: none !important;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-btn-volver {
     display: flex !important;
     flex: none;
@@ -927,7 +942,7 @@
   display: none;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-sidebar-close-mobile {
     display: flex;
     position: absolute;
@@ -1264,7 +1279,7 @@
   to { transform: scale(1); opacity: 1; }
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 899px) {
   .pos-floating-cart-btn {
     display: flex;
   }

@@ -6,6 +6,47 @@
     padding-bottom: 120px;
 }
 
+.providers-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    width: 100%;
+}
+
+@media (min-width: 768px) {
+    .providers-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px;
+    }
+}
+
+@media (min-width: 1100px) {
+    .providers-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px;
+    }
+}
+
+@media (min-width: 1400px) {
+    .providers-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 20px;
+    }
+}
+
+.providers-form-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+}
+
+@media (min-width: 640px) {
+    .providers-form-grid-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+}
+
 /* ─── Grid de Tarjetas ────────────────────────────────────────── */
 .provider-card-premium {
     background: white;
@@ -110,10 +151,10 @@
 
 .drawer-content {
     width: 100%;
-    max-width: 550px;
+    max-width: 600px;
     background: white;
-    height: calc(100% - 100px);
-    margin-top: 100px;
+    height: calc(100% - 66px);
+    margin-top: 66px;
     box-shadow: -20px 0 25px -5px rgba(0, 0, 0, 0.1);
     display: flex;
     flex-direction: column;
@@ -236,7 +277,13 @@
 .info-grid {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 16px;
+    gap: 14px;
+}
+
+@media (min-width: 640px) {
+    .info-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .info-item {

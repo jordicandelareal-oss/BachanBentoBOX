@@ -10,17 +10,17 @@
 /* HEADER SECTION */
 .header-navy {
   background-color: var(--color-navy);
-  padding: 60px 0; /* More space for a bigger logo */
+  padding: 36px 0;
   display: flex;
   justify-content: center;
   align-items: center;
   width: 100%;
-  min-height: 280px; /* Increased back slightly */
+  min-height: 210px;
 }
 
 .seal-logo-wrapper {
   width: auto;
-  height: 180px; /* Larger logo on desktop */
+  height: 150px;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -46,7 +46,7 @@
 /* BODY SECTION */
 .body-paper {
   flex: 1;
-  padding: 40px 16px;
+  padding: 28px 14px 110px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -56,19 +56,38 @@
 
 .home-menu-container {
   width: 100%;
-  max-width: 500px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px; /* Tighter gap for better flow */
-  margin-bottom: 60px;
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin-bottom: 40px;
+}
+
+@media (min-width: 768px) {
+  .body-paper {
+    padding: 36px 24px 120px;
+  }
+  .home-menu-container {
+    width: 96%;
+    max-width: 1160px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
 }
 
 @media (min-width: 1024px) {
   .home-menu-container {
-    max-width: 1000px; /* Wider for 3 columns */
-    display: grid;
-    grid-template-columns: repeat(3, 1fr); /* Force 3 columns for symmetry */
-    gap: 24px;
+    max-width: 1240px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .home-menu-container {
+    max-width: 1440px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 20px;
   }
 }
 

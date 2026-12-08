@@ -904,8 +904,8 @@ export default function Ingredients() {
         </div>
       )}
 
-      <div className="flex flex-col md:flex-row gap-4 mb-6">
-        <div className="search-wrapper flex-1">
+      <div className="responsive-toolbar-row">
+        <div className="search-wrapper">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" style={{ left: '16px', top: '50%', position: 'absolute', transform: 'translateY(-50%)' }} size={18} />
           <input 
             type="text" 
@@ -916,7 +916,7 @@ export default function Ingredients() {
           />
         </div>
 
-        <div className="provider-filter-wrapper md:w-64">
+        <div className="provider-filter-wrapper">
           <div className="provider-filter-premium">
             <select 
               value={activeProvider}
