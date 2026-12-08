@@ -46,8 +46,9 @@ export default function SequentialSelector({ ingredients, recipes, onSelect, onC
         
         const { data, error } = await supabase
           .from(table)
-          .select(`id, ${nameField}`)
-          .order(nameField);
+          .select(`id, ${nameField}, sort_order`)
+          .order('sort_order', { ascending: true })
+          .order(nameField, { ascending: true });
 
         if (error) throw error;
         

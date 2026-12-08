@@ -5,10 +5,11 @@ import { useIngredients } from '../hooks/useIngredients';
 import { useUnits } from '../hooks/useUnits';
 import { usePrepCategories } from '../hooks/usePrepCategories';
 import { useMenuCategories } from '../hooks/useMenuCategories';
-import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, LayoutGrid, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff } from 'lucide-react';
+import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, LayoutGrid, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown } from 'lucide-react';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
+import CategoryOrderModal from '../components/Common/CategoryOrderModal';
 import Lightbox from '../components/Common/Lightbox';
 import NumPad from '../components/Common/NumPad';
 import BentoMaker from '../components/BentoMaker/BentoMaker';
@@ -27,11 +28,12 @@ const normalizeSearchText = (text) =>
 
 export function Preparations() {
   const { recipes, loading, deleteRecipe, fetchRecipes, togglePublish } = useRecipes(['elaboracion', 'bento']);
-  const { categories: prepCats } = usePrepCategories();
+  const { categories: prepCats, reorderCategories: reorderPrepCategories } = usePrepCategories();
   const { categories: menuCats } = useMenuCategories();
   const [editingRecipe, setEditingRecipe] = useState(null);
   const [activeTabId, setActiveTabId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [lightbox, setLightbox] = useState({ isOpen: false, imageUrl: '', title: '' });
   // publishAction: { id, price, cost, name, menuCategoryId }
@@ -186,7 +188,16 @@ export function Preparations() {
           <h1 className="page-title">Elaboraciones</h1>
           <p className="page-subtitle">Gestiona la mise en place, recetas base y precios de venta (TPV)</p>
         </div>
-        <div className="flex gap-4 items-center">
+        <div className="flex gap-3 items-center">
+          <button
+            type="button"
+            className="btn-reorder-categories"
+            onClick={() => setOrderModalOpen(true)}
+            title="Ordenar categorías de elaboraciones"
+          >
+            <ArrowUpDown size={18} />
+            <span>Ordenar</span>
+          </button>
           <button className="btn-icon-main" onClick={() => handleOpenEditor()}>
             <Plus size={24} />
           </button>
@@ -388,6 +399,17 @@ export function Preparations() {
         imageUrl={lightbox.imageUrl}
         title={lightbox.title}
         onClose={() => setLightbox({ ...lightbox, isOpen: false })}
+      />
+
+      {/* ── Modal Ordenar Categorías de Elaboraciones ─────────────── */}
+      <CategoryOrderModal
+        isOpen={orderModalOpen}
+        title="Ordenar Categorías de Elaboraciones"
+        subtitle="Arrastra o usa las flechas para fijar el orden de pestañas y desplegables"
+        items={prepCats}
+        labelField="Name"
+        onClose={() => setOrderModalOpen(false)}
+        onSave={reorderPrepCategories}
       />
 
       {/* ── PVP / TPV Modal ───────────────────────────────────────── */}

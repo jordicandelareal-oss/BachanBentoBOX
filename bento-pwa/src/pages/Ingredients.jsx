@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useIngredients } from '../hooks/useIngredients';
 import { useUnits } from '../hooks/useUnits';
 import { supabase } from '../lib/supabaseClient';
-import { Carrot, Search, Plus, AlertCircle, Loader2, ChevronRight, X, Save, Trash2, Camera, Scan, Image as ImageIcon, RotateCcw, Sparkles, Scale, Package, Store, LayoutGrid, CheckCircle2 } from 'lucide-react';
+import { Carrot, Search, Plus, AlertCircle, Loader2, ChevronRight, X, Save, Trash2, Camera, Scan, Image as ImageIcon, RotateCcw, Sparkles, Scale, Package, Store, LayoutGrid, CheckCircle2, ArrowUpDown } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
+import CategoryOrderModal from '../components/Common/CategoryOrderModal';
+import { useIngredientCategories } from '../hooks/useIngredientCategories';
 import NumPad from '../components/Common/NumPad';
 import { compressImage, uploadImage, blobToBase64 } from '../lib/imageUtils';
 import { processCommand } from '../lib/geminiClient';
@@ -81,7 +83,7 @@ function AlphabetSidebar({ scrollToLetter, presentLetters }) {
 function IngredientModal({ ingredient, onClose, onSave, loading }) {
   const { units } = useUnits();
   const { providers, addProvider } = useProviders();
-  const [categories, setCategories] = useState([]);
+  const { categories } = useIngredientCategories();
   const [subcategories, setSubcategories] = useState([]);
   const [numPad, setNumPad] = useState(null); // { field, label, value }
   const [showAddProvider, setShowAddProvider] = useState(false);
@@ -116,24 +118,16 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
   const [scanStep, setScanStep] = useState(0); // 0: Idle, 1: Front, 2: Table, 3: Barcode
 
 
-  // Fetch ingredient categories (not preparation_categories)
-  useEffect(() => {
-    async function load() {
-      const { data } = await supabase.from('categories').select('id, name').order('name');
-      setCategories(data || []);
-    }
-    load();
-  }, []);
-
-  // Fetch subcategories when category changes
+  // Fetch subcategories when category changes (ordered by sort_order, name)
   useEffect(() => {
     if (!form.category_id) { setSubcategories([]); return; }
     async function load() {
       const { data } = await supabase
         .from('subcategories')
-        .select('id, name')
+        .select('id, name, sort_order')
         .eq('category_id', form.category_id)
-        .order('name');
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
       setSubcategories(data || []);
     }
     load();
@@ -726,27 +720,19 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
 export default function Ingredients() {
   const { ingredients, loading, error, updateIngredient, addIngredient, deleteIngredient, togglePublish } = useIngredients();
   const { providers } = useProviders();
+  const { categories, reorderCategories: reorderIngredientCategories } = useIngredientCategories();
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('Todos');
   const [activeSubcategory, setActiveSubcategory] = useState('Todos');
   const [activeProvider, setActiveProvider] = useState('Todos');
   const [selectedIds, setSelectedIds] = useState([]);
   const [showShoppingList, setShowShoppingList] = useState(false);
-  const [categories, setCategories] = useState([]);
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [subcategories, setSubcategories] = useState([]);
   const [modal, setModal] = useState(null); // null | { ingredient, isNew }
   const [confirmDelete, setConfirmDelete] = useState(null); // null | ingredientId
   const [saving, setSaving] = useState(false);
   const [publishAction, setPublishAction] = useState(null);
-
-  // Fetch all categories for filter
-  useEffect(() => {
-    async function load() {
-      const { data } = await supabase.from('categories').select('id, name').order('name');
-      setCategories(data || []);
-    }
-    load();
-  }, []);
 
   // Fetch subcategories when activeCategory changes
   useEffect(() => {
@@ -758,9 +744,10 @@ export default function Ingredients() {
     async function load() {
       const { data } = await supabase
         .from('subcategories')
-        .select('id, name')
+        .select('id, name, sort_order')
         .eq('category_id', activeCategory)
-        .order('name');
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
       setSubcategories(data || []);
       setActiveSubcategory('Todos');
     }
@@ -848,7 +835,16 @@ export default function Ingredients() {
           <h1 className="page-title">Insumos</h1>
           <p className="page-subtitle">Gestiona tus ingredientes y precios base de compra</p>
         </div>
-        <div className="flex gap-4 items-center">
+        <div className="flex gap-3 items-center">
+          <button
+            type="button"
+            className="btn-reorder-categories"
+            onClick={() => setOrderModalOpen(true)}
+            title="Ordenar categorías de insumos"
+          >
+            <ArrowUpDown size={18} />
+            <span>Ordenar</span>
+          </button>
           <button onClick={() => window.location.href='/'} className="btn-dashboard">
             <LayoutGrid size={18}/>
             <span>Inicio</span>
@@ -1084,6 +1080,16 @@ export default function Ingredients() {
           }}
         />
       )}
+
+      <CategoryOrderModal
+        isOpen={orderModalOpen}
+        title="Ordenar Categorías de Insumos"
+        subtitle="Arrastra o usa las flechas para fijar el orden de pestañas y desplegables"
+        items={categories}
+        labelField="name"
+        onClose={() => setOrderModalOpen(false)}
+        onSave={reorderIngredientCategories}
+      />
 
       <ConfirmationModal
         isOpen={!!confirmDelete}

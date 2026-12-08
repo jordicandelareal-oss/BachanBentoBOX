@@ -197,7 +197,11 @@ function StockTab() {
 
   useEffect(() => {
     async function load() {
-      const { data } = await supabase.from('categories').select('id, name').order('name');
+      const { data } = await supabase
+        .from('categories')
+        .select('id, name, sort_order')
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
       setCategories(data || []);
     }
     load();
@@ -212,9 +216,10 @@ function StockTab() {
     async function load() {
       const { data } = await supabase
         .from('subcategories')
-        .select('id, name')
+        .select('id, name, sort_order')
         .eq('category_id', activeCategory)
-        .order('name');
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
       setSubcategories(data || []);
       setActiveSubcategory('Todos');
     }

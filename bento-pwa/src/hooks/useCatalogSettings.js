@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabaseClient';
 
+const sortByOrder = (nameField) => (a, b) => {
+  const diff = (Number(a?.sort_order) || 0) - (Number(b?.sort_order) || 0);
+  if (diff !== 0) return diff;
+  return (a?.[nameField] || '').localeCompare(b?.[nameField] || '', 'es', { sensitivity: 'base' });
+};
+
 export function useCatalogSettings() {
   const [categories, setCategories] = useState([]);
   const [subcategories, setSubcategories] = useState([]);
@@ -11,18 +17,18 @@ export function useCatalogSettings() {
   const fetchData = useCallback(async () => {
     try {
       const [cats, subs, preps] = await Promise.all([
-        supabase.from('categories').select('*').order('name'),
-        supabase.from('subcategories').select('*').order('name'),
-        supabase.from('preparation_categories').select('*').order('Name')
+        supabase.from('categories').select('*').order('sort_order', { ascending: true }).order('name', { ascending: true }),
+        supabase.from('subcategories').select('*').order('sort_order', { ascending: true }).order('name', { ascending: true }),
+        supabase.from('preparation_categories').select('*').order('sort_order', { ascending: true }).order('Name', { ascending: true })
       ]);
 
       if (cats.error) throw cats.error;
       if (subs.error) throw subs.error;
       if (preps.error) throw preps.error;
 
-      setCategories(cats.data || []);
-      setSubcategories(subs.data || []);
-      setPrepCategories(preps.data || []);
+      setCategories([...(cats.data || [])].sort(sortByOrder('name')));
+      setSubcategories([...(subs.data || [])].sort(sortByOrder('name')));
+      setPrepCategories([...(preps.data || [])].sort(sortByOrder('Name')));
     } catch (err) {
       console.error('Error fetching catalog data:', err);
       setError(err.message);
@@ -54,7 +60,18 @@ export function useCatalogSettings() {
   }, [fetchData]);
 
   const addItem = async (table, item) => {
-    const { error } = await supabase.from(table).insert([item]);
+    let nextOrder = 1;
+    if (table === 'categories') {
+      nextOrder = categories.length > 0 ? Math.max(...categories.map(c => Number(c.sort_order) || 0)) + 1 : 1;
+    } else if (table === 'preparation_categories') {
+      nextOrder = prepCategories.length > 0 ? Math.max(...prepCategories.map(c => Number(c.sort_order) || 0)) + 1 : 1;
+    } else if (table === 'subcategories') {
+      const siblings = subcategories.filter(s => s.category_id === item.category_id);
+      nextOrder = siblings.length > 0 ? Math.max(...siblings.map(s => Number(s.sort_order) || 0)) + 1 : 1;
+    }
+
+    const payload = { sort_order: nextOrder, ...item };
+    const { error } = await supabase.from(table).insert([payload]);
     if (error) console.error(`Error adding to ${table}:`, error);
     return { success: !error, error };
   };
@@ -71,6 +88,45 @@ export function useCatalogSettings() {
     return { success: !error, error };
   };
 
+  const reorderItems = async (table, newOrderList) => {
+    if (!Array.isArray(newOrderList) || newOrderList.length === 0) {
+      return { success: false };
+    }
+
+    const updatedList = newOrderList.map((item, idx) => ({
+      ...item,
+      sort_order: idx + 1
+    }));
+
+    // 1. Actualización optimista inmediata
+    if (table === 'categories') {
+      setCategories(updatedList);
+    } else if (table === 'preparation_categories') {
+      setPrepCategories(updatedList);
+    } else if (table === 'subcategories') {
+      const updatedMap = new Map(updatedList.map(item => [item.id, item]));
+      setSubcategories(prev =>
+        prev.map(s => updatedMap.get(s.id) || s).sort(sortByOrder('name'))
+      );
+    }
+
+    // 2. Persistencia en lote en Supabase
+    try {
+      const results = await Promise.all(
+        updatedList.map((item) =>
+          supabase.from(table).update({ sort_order: item.sort_order }).eq('id', item.id)
+        )
+      );
+      const firstError = results.find(r => r.error)?.error;
+      if (firstError) throw firstError;
+      return { success: true, data: updatedList };
+    } catch (err) {
+      console.error(`Error reordering ${table}:`, err);
+      await fetchData();
+      return { success: false, error: err.message };
+    }
+  };
+
   return { 
     categories, 
     subcategories, 
@@ -79,7 +135,8 @@ export function useCatalogSettings() {
     error, 
     addItem, 
     updateItem, 
-    deleteItem, 
+    deleteItem,
+    reorderItems,
     refresh: fetchData 
   };
 }

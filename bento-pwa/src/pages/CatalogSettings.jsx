@@ -23,7 +23,7 @@ const TABS = [
 export default function CatalogSettings() {
   const { 
     categories, subcategories, prepCategories, 
-    loading, error, addItem, updateItem, deleteItem 
+    loading, error, addItem, updateItem, deleteItem, reorderItems 
   } = useCatalogSettings();
   
   const {
@@ -112,18 +112,28 @@ export default function CatalogSettings() {
     setIsActionLoading(false);
   };
 
-  const handleMoveMenuCategory = async (index, direction) => {
-    if (activeTab !== 'menu') return;
-    const cats = [...(menuCategories || [])];
-    const newIndex = index + direction;
-    if (newIndex < 0 || newIndex >= cats.length) return;
-    
-    // Swap positions
-    const itemToMove = cats[index];
-    cats.splice(index, 1);
-    cats.splice(newIndex, 0, itemToMove);
+  const canReorderCurrentTab =
+    activeTab === 'menu' ||
+    activeTab === 'cats' ||
+    activeTab === 'preps' ||
+    (activeTab === 'subs' && !!selectedParentId);
 
-    await reorderMenuCategories(cats);
+  const handleMoveItem = async (index, direction) => {
+    if (!canReorderCurrentTab) return;
+    const list = [...getItems()];
+    const newIndex = index + direction;
+    if (newIndex < 0 || newIndex >= list.length) return;
+
+    // Swap positions
+    const itemToMove = list[index];
+    list.splice(index, 1);
+    list.splice(newIndex, 0, itemToMove);
+
+    if (activeTab === 'menu') {
+      await reorderMenuCategories(list);
+    } else {
+      await reorderItems(currentTab.table, list);
+    }
   };
 
   if (error) return <div className="page-container">Error: {error}</div>;
@@ -220,18 +230,18 @@ export default function CatalogSettings() {
                             · {categories.find(c => c.id === item.category_id)?.name || '...'}
                           </span>
                         )}
-                        {activeTab === 'menu' && (
+                        {canReorderCurrentTab && (
                           <span className="settings-order-badge">
                             ORDEN: {idx + 1}
                           </span>
                         )}
                       </div>
                       <div className="settings-item-actions">
-                        {activeTab === 'menu' && (
+                        {canReorderCurrentTab && (
                           <div className="category-order-controls">
                             <button 
                               type="button" 
-                              onClick={() => handleMoveMenuCategory(idx, -1)}
+                              onClick={() => handleMoveItem(idx, -1)}
                               disabled={idx === 0}
                               className="btn-order-arrow"
                               title="Mover arriba"
@@ -240,7 +250,7 @@ export default function CatalogSettings() {
                             </button>
                             <button 
                               type="button" 
-                              onClick={() => handleMoveMenuCategory(idx, 1)}
+                              onClick={() => handleMoveItem(idx, 1)}
                               disabled={idx === currentItems.length - 1}
                               className="btn-order-arrow"
                               title="Mover abajo"
