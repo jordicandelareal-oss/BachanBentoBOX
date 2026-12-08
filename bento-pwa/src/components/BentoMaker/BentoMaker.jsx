@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Package, Plus, Save, ChevronRight, ChevronDown, LayoutGrid, Trash2, TrendingUp, TrendingDown, DollarSign, Target, Info, Carrot, CookingPot, CheckCircle2, Loader2, Clock, Calculator } from 'lucide-react';
 import PhotoSelector from '../Common/PhotoSelector';
 import SequentialSelector from '../Common/SequentialSelector';
 import NumPad from '../Common/NumPad';
+import AllergenSelector from '../Common/AllergenSelector';
+import { computeRecipeAllergens } from '../../lib/allergens';
 import useBentoMaker, { normalizeUnit } from '../../hooks/useBentoMaker';
 import { usePrepCategories } from '../../hooks/usePrepCategories';
 import { useMenuCategories } from '../../hooks/useMenuCategories';
@@ -22,7 +24,9 @@ export default function BentoMaker({ recipe = null, onClose }) {
     items, addItem, updateItemQuantity, removeItem,
     totals, saveBento, loadRecipeItems, initialCost,
     imageUrl, setImageUrl,
-    menuCategoryId, setMenuCategoryId
+    menuCategoryId, setMenuCategoryId,
+    allergensAdded, setAllergensAdded,
+    allergensRemoved, setAllergensRemoved
   } = useBentoMaker(recipe, 'bento');
   
   const { categories: prepCats } = usePrepCategories();
@@ -33,6 +37,24 @@ export default function BentoMaker({ recipe = null, onClose }) {
   const [showSelector, setShowSelector] = useState(false);
   const { ingredients } = useIngredients();
   const { recipes } = useRecipes('elaboracion');
+  const ingredientsById = useMemo(
+    () => Object.fromEntries((ingredients || []).map(i => [i.id, i])),
+    [ingredients]
+  );
+  const recipesById = useMemo(
+    () => Object.fromEntries((recipes || []).map(r => [r.id, r])),
+    [recipes]
+  );
+  const liveAllergens = useMemo(
+    () => computeRecipeAllergens({
+      items,
+      ingredientsById,
+      recipesById,
+      added: allergensAdded,
+      removed: allergensRemoved,
+    }),
+    [items, ingredientsById, recipesById, allergensAdded, allergensRemoved]
+  );
   const [numPad, setNumPad] = useState(null); // { field: 'salePrice' | 'portions' | itemKey, label: string }
   const [isCatDropdownOpen, setIsCatDropdownOpen] = useState(false);
   const [prepTime, setPrepTime] = useState(15);
@@ -98,7 +120,8 @@ export default function BentoMaker({ recipe = null, onClose }) {
       costPerUnit: baseCost,
       unit: normalized,
       quantity: '',
-      category_name: item.category_name || item.preparation_category || 'General'
+      category_name: item.category_name || item.preparation_category || 'General',
+      allergens: Array.isArray(item.allergens) ? item.allergens : []
     });
     setShowSelector(false);
   };
@@ -254,6 +277,21 @@ export default function BentoMaker({ recipe = null, onClose }) {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* ALÉRGENOS DEL BENTO (HERENCIA AUTOMÁTICA + AJUSTE MANUAL) */}
+      <div className="mb-6">
+        <AllergenSelector
+          mode="recipe"
+          inherited={liveAllergens.inherited}
+          added={allergensAdded}
+          removed={allergensRemoved}
+          origins={liveAllergens.origins}
+          onChangeOverrides={({ added, removed }) => {
+            setAllergensAdded(added);
+            setAllergensRemoved(removed);
+          }}
+        />
       </div>
 
       <div className="bento-split-layout">

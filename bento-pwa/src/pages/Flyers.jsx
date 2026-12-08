@@ -45,8 +45,11 @@ import {
   CheckCircle2, 
   HelpCircle, 
   ExternalLink,
-  Save
+  Save,
+  ShieldAlert
 } from 'lucide-react';
+import { AllergenBadges, AllergenLegend } from '../components/Common/AllergenBadges';
+import { normalizeAllergenList } from '../lib/allergens';
 import './Flyers.css';
 
 // ── Sakura Authentic Japanese Cherry Blossom Corner Component ─────────────────
@@ -291,6 +294,26 @@ export default function Flyers() {
   const currentTheme = FLYER_THEMES.find(t => t.id === selectedThemeId) || FLYER_THEMES[0];
   const activeLogo = customLogoUrl || currentTheme.logo;
 
+  const resolveDishAllergens = (dish) => {
+    if (Array.isArray(dish?.allergens)) {
+      return normalizeAllergenList(dish.allergens);
+    }
+    const matched = menuItems.find(
+      m =>
+        (dish?.menuItemId && m.id === dish.menuItemId) ||
+        (m.name || '').trim().toLowerCase() === (dish?.name || '').trim().toLowerCase()
+    );
+    return normalizeAllergenList(matched?.allergens || matched?.recipe?.allergens || []);
+  };
+
+  const flyerActiveAllergens = useMemo(() => {
+    const all = [];
+    for (const d of weeklyData.dishes || []) {
+      all.push(...resolveDishAllergens(d));
+    }
+    return normalizeAllergenList(all);
+  }, [weeklyData.dishes, menuItems]);
+
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(''), 3500);
@@ -413,7 +436,8 @@ export default function Flyers() {
           price: formattedPrice,
           imageUrl: resolvedImg,
           description: dishDesc,
-          badge: dishBadge
+          badge: dishBadge,
+          allergens: normalizeAllergenList(item.allergens || item.recipe?.allergens || [])
         };
         setWeeklyData(prev => ({ ...prev, dishes: [...prev.dishes, newDish] }));
         showToast(`🍱 ${item.name} añadido a la carta desde el TPV (${formattedPrice})`);
@@ -429,7 +453,8 @@ export default function Flyers() {
           price: formattedPrice,
           imageUrl: resolvedImg,
           description: dishDesc,
-          badge: dishBadge
+          badge: dishBadge,
+          allergens: normalizeAllergenList(item.allergens || item.recipe?.allergens || [])
         };
         setWeeklyData(prev => ({ ...prev, dishes: updated }));
         showToast(`🍱 ${item.name} asignado desde el TPV (${formattedPrice})`);
@@ -824,6 +849,33 @@ export default function Flyers() {
                   placeholder="Ej: En Bachan Bentobox, ¡haz tu pedido hoy! Deliciosos. Tradicionales. Hechos a mano."
                 />
               </div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  marginTop: '4px',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  background: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  cursor: 'pointer',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  color: '#0f172a',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <ShieldAlert size={14} color="#b45309" />
+                  Mostrar iconos y leyenda de alérgenos (UE 1169/2011)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={weeklyData.showAllergens !== false}
+                  onChange={e => setWeeklyData({ ...weeklyData, showAllergens: e.target.checked })}
+                />
+              </label>
             </div>
           </div>
 
@@ -1421,6 +1473,8 @@ export default function Flyers() {
                       <div className="poster-dishes-column" style={{ gap: dynamicDishesGap }}>
                         {weeklyData.dishes.map((dish, i) => {
                           const dishImg = resolveDishImage(dish, menuItems);
+                          const dishAllergens = resolveDishAllergens(dish);
+                          const isDarkFlyer = currentTheme.bg === '#0c1c2e' || currentTheme.bg === '#0f172a';
 
                           return (
                             <div 
@@ -1446,7 +1500,7 @@ export default function Flyers() {
                                 />
                               </div>
 
-                              {/* Nombre y Descripción */}
+                              {/* Nombre, Descripción e Iconos de Alérgenos */}
                               <div className="dish-info-middle">
                                 <h4 
                                   className="dish-title-text"
@@ -1460,6 +1514,16 @@ export default function Flyers() {
                                 >
                                   {dish.description}
                                 </p>
+                                {weeklyData.showAllergens !== false && dishAllergens.length > 0 && (
+                                  <div className="poster-dish-allergens">
+                                    <AllergenBadges
+                                      allergens={dishAllergens}
+                                      size="xs"
+                                      maxVisible={8}
+                                      darkTheme={isDarkFlyer}
+                                    />
+                                  </div>
+                                )}
                               </div>
 
                               {/* Precio y Pastilla de Sabor */}
@@ -1486,6 +1550,18 @@ export default function Flyers() {
                           );
                         })}
                       </div>
+
+                      {/* ── LEYENDA COMPACTA DE ALÉRGENOS DE LA CARTA ───────────── */}
+                      {weeklyData.showAllergens !== false && flyerActiveAllergens.length > 0 && (
+                        <div className="poster-allergen-legend-wrap">
+                          <AllergenLegend
+                            allergenIds={flyerActiveAllergens}
+                            compact
+                            darkTheme={currentTheme.bg === '#0c1c2e' || currentTheme.bg === '#0f172a'}
+                            title="Alérgenos presentes:"
+                          />
+                        </div>
+                      )}
 
                       {/* ── NOTA DE CONDICIONES / COLECTIVO ─────────────────────── */}
                       {weeklyData.promoCallout && (
@@ -1586,6 +1662,11 @@ export default function Flyers() {
                           {Number(item.price || 0).toFixed(2)}€
                         </span>
                         <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Precio TPV</span>
+                        {Array.isArray(item.allergens) && item.allergens.length > 0 && (
+                          <div style={{ marginTop: '4px' }}>
+                            <AllergenBadges allergens={item.allergens} size="xs" maxVisible={5} />
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

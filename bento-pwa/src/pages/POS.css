@@ -1310,3 +1310,191 @@
   }
 }
 
+/* ==========================================
+   ALÉRGENOS EN CABECERA TPV Y TARJETAS
+   ========================================== */
+.pos-allergen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.pos-allergen-btn:hover {
+  border-color: #0c1c2e;
+  color: #0c1c2e;
+  background: #f8fafc;
+}
+
+.pos-allergen-btn.active {
+  background: #0c1c2e;
+  border-color: #0c1c2e;
+  color: #fefcf5;
+}
+
+.pos-allergen-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 640px) {
+  .pos-allergen-btn span:not(.pos-allergen-count) {
+    display: none;
+  }
+  .pos-allergen-btn {
+    padding: 0 9px;
+    height: 36px;
+  }
+}
+
+.pos-allergen-bar {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #fefcf5;
+  border: 1px solid #e2e8f0;
+}
+
+.pos-allergen-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.pos-allergen-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #334155;
+}
+
+.pos-allergen-bar-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pos-allergen-link {
+  background: none;
+  border: none;
+  color: #0284c7;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.pos-allergen-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pos-allergen-pills {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.pos-allergen-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.pos-allergen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.pos-allergen-pill:hover {
+  border-color: var(--al-border, #cbd5e1);
+  background: var(--al-bg, #f8fafc);
+  color: var(--al-color, #0c1c2e);
+}
+
+.pos-allergen-pill.selected {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.25);
+}
+
+.pos-card-allergens {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 12;
+  background: rgba(12, 28, 46, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  padding: 3px 4px;
+  border-radius: 999px;
+  max-width: calc(100% - 44px);
+}
+
+.pos-card.allergen-conflict {
+  opacity: 0.42;
+  filter: grayscale(0.55);
+  border: 2px solid #ef4444;
+}
+
+.pos-card-conflict-tag {
+  position: absolute;
+  top: 34px;
+  right: 6px;
+  z-index: 14;
+  background: rgba(220, 38, 38, 0.92);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+

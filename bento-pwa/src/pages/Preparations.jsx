@@ -12,6 +12,9 @@ import ConfirmationModal from '../components/Common/ConfirmationModal';
 import CategoryOrderModal from '../components/Common/CategoryOrderModal';
 import Lightbox from '../components/Common/Lightbox';
 import NumPad from '../components/Common/NumPad';
+import AllergenSelector from '../components/Common/AllergenSelector';
+import { AllergenBadges } from '../components/Common/AllergenBadges';
+import { computeRecipeAllergens } from '../lib/allergens';
 import BentoMaker from '../components/BentoMaker/BentoMaker';
 import { compressImage, uploadImage } from '../lib/imageUtils';
 import '../styles/Common.css';
@@ -472,6 +475,11 @@ export function Preparations() {
                       RINDE: {yieldText}
                       {(recipe?.platos_estimados > 0) && ` · 🍽️ ${recipe?.platos_estimados} platos`}
                     </p>
+                    {Array.isArray(recipe?.allergens) && recipe.allergens.length > 0 && (
+                      <div style={{ marginTop: '6px' }}>
+                        <AllergenBadges allergens={recipe.allergens} size="xs" maxVisible={6} />
+                      </div>
+                    )}
                   </div>
 
                   <div className="prep-card-footer" onClick={(e) => e.stopPropagation()}>
@@ -552,6 +560,11 @@ export function Preparations() {
                       RINDE: {yieldText}
                       {(recipe?.platos_estimados > 0) && ` · 🍽️ ${recipe?.platos_estimados} platos`}
                     </p>
+                    {Array.isArray(recipe?.allergens) && recipe.allergens.length > 0 && (
+                      <div style={{ marginTop: '4px' }}>
+                        <AllergenBadges allergens={recipe.allergens} size="xs" maxVisible={6} />
+                      </div>
+                    )}
                     <div className="prep-list-pills-mobile" onClick={(e) => e.stopPropagation()}>
                       <span className="financial-pill">
                         <span className="pill-label">C:</span>
@@ -698,6 +711,8 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
     adjustmentPercent, setAdjustmentPercent,
     totals, saveBento, loadRecipeItems,
     imageUrl, setImageUrl,
+    allergensAdded, setAllergensAdded,
+    allergensRemoved, setAllergensRemoved,
     setItems
   } = useBentoMaker(recipe, 'elaboracion');
   
@@ -706,6 +721,25 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   const { units } = useUnits();
   const { ingredients } = useIngredients();
   const { recipes } = useRecipes('elaboracion');
+
+  const ingredientsById = useMemo(
+    () => Object.fromEntries((ingredients || []).map(i => [i.id, i])),
+    [ingredients]
+  );
+  const recipesById = useMemo(
+    () => Object.fromEntries((recipes || []).map(r => [r.id, r])),
+    [recipes]
+  );
+  const liveAllergens = useMemo(
+    () => computeRecipeAllergens({
+      items,
+      ingredientsById,
+      recipesById,
+      added: allergensAdded,
+      removed: allergensRemoved,
+    }),
+    [items, ingredientsById, recipesById, allergensAdded, allergensRemoved]
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [showSelector, setShowSelector] = useState(false);
   const [internalSearch, setInternalSearch] = useState('');
@@ -909,7 +943,8 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
       costPerUnit: baseCost,
       unit: normalized,
       quantity: '',
-      category_name: item.category_name || item.preparation_category || 'General'
+      category_name: item.category_name || item.preparation_category || 'General',
+      allergens: Array.isArray(item.allergens) ? item.allergens : []
     });
     setShowSelector(false);
   };
@@ -1158,6 +1193,21 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
               </div>
             </div>
           )}
+
+          {/* ALÉRGENOS DE LA ELABORACIÓN (HERENCIA + AJUSTE MANUAL) */}
+          <div className="mb-6">
+            <AllergenSelector
+              mode="recipe"
+              inherited={liveAllergens.inherited}
+              added={allergensAdded}
+              removed={allergensRemoved}
+              origins={liveAllergens.origins}
+              onChangeOverrides={({ added, removed }) => {
+                setAllergensAdded(added);
+                setAllergensRemoved(removed);
+              }}
+            />
+          </div>
 
           {/* PLATOS SUGERIDOS - PREMIUM STYLE ON RIGHT */}
           <div className="form-group mb-6">

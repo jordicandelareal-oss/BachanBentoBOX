@@ -27,6 +27,12 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
   const [netYield, setNetYield] = useState(initialRecipe?.net_yield || null)
   const [platosEstimados, setPlatosEstimados] = useState(initialRecipe?.platos_estimados || 0)
   const [imageUrl, setImageUrl] = useState(initialRecipe?.image_url || '')
+  const [allergensAdded, setAllergensAdded] = useState(
+    Array.isArray(initialRecipe?.allergens_added) ? initialRecipe.allergens_added : []
+  )
+  const [allergensRemoved, setAllergensRemoved] = useState(
+    Array.isArray(initialRecipe?.allergens_removed) ? initialRecipe.allergens_removed : []
+  )
   
   // Items can be ingredients or sub-recipes
   // { id, type: 'ingredient'|'recipe', name, costPerUnit, quantity, unit }
@@ -116,7 +122,9 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
       net_yield: yieldScenario === 'weight' ? totals.finalNetYield : null,
       cost_per_portion: totals.costPerPortion,
       platos_estimados: platosEstimados,
-      image_url: imageUrl || null
+      image_url: imageUrl || null,
+      allergens_added: Array.isArray(allergensAdded) ? allergensAdded : [],
+      allergens_removed: Array.isArray(allergensRemoved) ? allergensRemoved : []
     };
 
     // Merge extraData while explicitly protecting the case-sensitive category ID
@@ -226,12 +234,12 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
         quantity,
         ingredient:ingredients(
           id, name, purchase_price, net_cost_per_unit, cost_per_unit, unit_id, purchase_format,
-          waste_percentage,
+          waste_percentage, allergens,
           units:unit_id(name)
         ),
         child_recipe:recipes!recipe_ingredients_child_recipe_id_fkey(
           id, name, portions, "Unid_Id", unit:units!Unid_Id(name),
-          yield_scenario, cost_per_portion
+          yield_scenario, cost_per_portion, allergens
         )
       `)
       .eq('recipe_id', recipeId)
@@ -270,7 +278,8 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
         name: item.name,
         costPerUnit: baseCost,
         unit: normalizedUnit,
-        quantity: ri.quantity
+        quantity: ri.quantity,
+        allergens: Array.isArray(item.allergens) ? item.allergens : []
       }
     })
     setItems(loadedItems)
@@ -283,6 +292,8 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
       setPlatosEstimados(initialRecipe.platos_estimados || 0);
       setImageUrl(initialRecipe.image_url || '');
       setMenuCategoryId(initialRecipe.menu_category_id || '');
+      setAllergensAdded(Array.isArray(initialRecipe.allergens_added) ? initialRecipe.allergens_added : []);
+      setAllergensRemoved(Array.isArray(initialRecipe.allergens_removed) ? initialRecipe.allergens_removed : []);
       // Ensure we store the cost from the database for comparison
       setInitialCost(initialRecipe.cost_per_portion || 0)
     }
@@ -304,6 +315,8 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
     netYield, setNetYield,
     platosEstimados, setPlatosEstimados,
     imageUrl, setImageUrl,
+    allergensAdded, setAllergensAdded,
+    allergensRemoved, setAllergensRemoved,
     saveBento,
     loadRecipeItems,
     setItems

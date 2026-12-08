@@ -2,9 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { useIngredients } from '../hooks/useIngredients';
 import { useUnits } from '../hooks/useUnits';
 import { supabase } from '../lib/supabaseClient';
-import { Carrot, Search, Plus, AlertCircle, Loader2, ChevronRight, X, Save, Trash2, Camera, Scan, Image as ImageIcon, RotateCcw, Sparkles, Scale, Package, Store, LayoutGrid, CheckCircle2, ArrowUpDown } from 'lucide-react';
+import { Carrot, Search, Plus, AlertCircle, Loader2, ChevronRight, X, Save, Trash2, Camera, Scan, Image as ImageIcon, RotateCcw, Sparkles, Scale, Package, Store, LayoutGrid, CheckCircle2, ArrowUpDown, ShieldAlert } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import CategoryOrderModal from '../components/Common/CategoryOrderModal';
+import AllergenSelector from '../components/Common/AllergenSelector';
+import { AllergenBadges } from '../components/Common/AllergenBadges';
 import { useIngredientCategories } from '../hooks/useIngredientCategories';
 import NumPad from '../components/Common/NumPad';
 import { compressImage, uploadImage, blobToBase64 } from '../lib/imageUtils';
@@ -111,6 +113,8 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
     is_published: ingredient.is_published || false,
     sale_price: ingredient.sale_price || 0,
     provider_product_code: ingredient.provider_product_code || '',
+    allergens: Array.isArray(ingredient.allergens) ? ingredient.allergens : [],
+    allergens_reviewed: isNew ? true : Boolean(ingredient.allergens_reviewed),
   });
 
   const [scanning, setScanning] = useState(false);
@@ -245,6 +249,8 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
       is_published: form.is_published || false,
       sale_price: form.sale_price !== '' ? parseFloat(form.sale_price) : 0,
       provider_product_code: form.provider_product_code || null,
+      allergens: Array.isArray(form.allergens) ? form.allergens : [],
+      allergens_reviewed: Boolean(form.allergens_reviewed),
     };
 
     console.log('Formulario enviado', payload);
@@ -666,6 +672,17 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
             )}
           </div>
 
+          {/* Selector de Alérgenos (UE 1169/2011) */}
+          <div className="mt-6">
+            <AllergenSelector
+              mode="ingredient"
+              value={form.allergens}
+              onChange={(next) => setForm(f => ({ ...f, allergens: next, allergens_reviewed: true }))}
+              reviewed={form.allergens_reviewed}
+              onToggleReviewed={(val) => set('allergens_reviewed', val)}
+            />
+          </div>
+
           {/* Fila 4: PVP y Estado Tienda (v2.0.0) */}
           <div className="mt-6 p-4 bg-sky-50 rounded-2xl border border-sky-100">
             <div className="flex justify-between items-center mb-3">
@@ -725,6 +742,7 @@ export default function Ingredients() {
   const [activeCategory, setActiveCategory] = useState('Todos');
   const [activeSubcategory, setActiveSubcategory] = useState('Todos');
   const [activeProvider, setActiveProvider] = useState('Todos');
+  const [onlyPendingAllergens, setOnlyPendingAllergens] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [showShoppingList, setShowShoppingList] = useState(false);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
@@ -754,12 +772,15 @@ export default function Ingredients() {
     load();
   }, [activeCategory]);
 
+  const pendingAllergensCount = ingredients.filter(ing => ing.allergens_reviewed === false).length;
+
   const filteredIngredients = ingredients.filter(ing => {
     const matchesSearch = ing.name.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = activeCategory === 'Todos' || ing.category_id === activeCategory;
     const matchesSubcategory = activeSubcategory === 'Todos' || ing.subcategory_id === activeSubcategory;
     const matchesProvider = activeProvider === 'Todos' || ing.provider_id === activeProvider;
-    return matchesSearch && matchesCategory && matchesSubcategory && matchesProvider;
+    const matchesPending = !onlyPendingAllergens || ing.allergens_reviewed === false;
+    return matchesSearch && matchesCategory && matchesSubcategory && matchesProvider && matchesPending;
   });
 
   const presentLetters = [...new Set(filteredIngredients.map(ing => (ing.name || "")[0]?.toUpperCase()))].filter(Boolean);
@@ -913,11 +934,23 @@ export default function Ingredients() {
       <div className="category-tabs-wrapper">
         <div className="category-tabs">
           <button 
-            className={`category-tab ${activeCategory === 'Todos' ? 'active' : ''}`}
-            onClick={() => setActiveCategory('Todos')}
+            className={`category-tab ${activeCategory === 'Todos' && !onlyPendingAllergens ? 'active' : ''}`}
+            onClick={() => { setActiveCategory('Todos'); setOnlyPendingAllergens(false); }}
           >
             Todos
           </button>
+          {pendingAllergensCount > 0 && (
+            <button
+              type="button"
+              className={`category-tab ${onlyPendingAllergens ? 'active' : ''}`}
+              style={!onlyPendingAllergens ? { borderColor: '#fcd34d', background: '#fffbeb', color: '#b45309' } : undefined}
+              onClick={() => setOnlyPendingAllergens(prev => !prev)}
+              title="Insumos comerciales pendientes de confirmar etiqueta de alérgenos"
+            >
+              <ShieldAlert size={14} />
+              Revisar alérgenos ({pendingAllergensCount})
+            </button>
+          )}
           {categories.map(cat => (
             <button 
               key={cat.id} 
@@ -1002,11 +1035,34 @@ export default function Ingredients() {
 
                     <div className="card-info-center">
                       <h3 className="card-name-bold">{ingredient.name}</h3>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <p className="card-subtext">
                           {ingredient.category_name || 'General'} · {ingredient.brand || 'S/M'}
                         </p>
+                        {ingredient.allergens_reviewed === false && (
+                          <span
+                            style={{
+                              fontSize: '9px',
+                              fontWeight: 800,
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.04em',
+                              padding: '2px 6px',
+                              borderRadius: '999px',
+                              background: '#fffbeb',
+                              border: '1px solid #fcd34d',
+                              color: '#b45309',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            Revisar etiqueta
+                          </span>
+                        )}
                       </div>
+                      {Array.isArray(ingredient.allergens) && ingredient.allergens.length > 0 && (
+                        <div style={{ marginTop: '4px' }}>
+                          <AllergenBadges allergens={ingredient.allergens} size="xs" maxVisible={6} />
+                        </div>
+                      )}
                     </div>
                     
                     <div className="card-price-right">

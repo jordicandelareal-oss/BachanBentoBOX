@@ -1340,3 +1340,15 @@
     transform: scale(1) translateY(0);
   }
 }
+
+/* Alérgenos en tarjetas y leyenda del Flyer */
+.poster-dish-allergens {
+  margin-top: 4px;
+}
+
+.poster-allergen-legend-wrap {
+  width: 100%;
+  margin-top: 2px;
+  position: relative;
+  z-index: 2;
+}

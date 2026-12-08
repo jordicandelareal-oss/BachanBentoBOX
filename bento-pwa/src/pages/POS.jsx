@@ -26,9 +26,12 @@ import {
   Crown,
   Cake,
   AlertTriangle,
-  UserCheck
+  UserCheck,
+  ShieldAlert
 } from 'lucide-react';
 import { getCustomers, checkBirthdayStatus } from '../lib/customerService';
+import { ALLERGENS, ALLERGEN_MAP, matchCustomerAllergens, normalizeAllergenList } from '../lib/allergens';
+import { AllergenBadges, AllergenIcon, AllergenLegend } from '../components/Common/AllergenBadges';
 
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, TouchSensor, MouseSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -224,6 +227,20 @@ export default function POS() {
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [showMobileCart, setShowMobileCart] = useState(false);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
+  const [showAllergenPanel, setShowAllergenPanel] = useState(false);
+  const [excludedAllergens, setExcludedAllergens] = useState([]);
+  const [showAllergenLegend, setShowAllergenLegend] = useState(false);
+
+  const toggleExcludedAllergen = (id) => {
+    setExcludedAllergens(prev =>
+      prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]
+    );
+  };
+
+  const customerAllergenIds = useMemo(
+    () => matchCustomerAllergens(selectedCustomerObj?.allergens || ''),
+    [selectedCustomerObj]
+  );
 
   // Delivery / Envío
   const [deliveryCost, setDeliveryCost] = useState(3.00);
@@ -697,6 +714,18 @@ export default function POS() {
                 <h1 className="pos-logo-text">BaChan <span className="pos-logo-accent">POS</span></h1>
              </div>
              <div className="pos-header-actions">
+                <button
+                  type="button"
+                  onClick={() => setShowAllergenPanel(prev => !prev)}
+                  className={`pos-allergen-btn ${showAllergenPanel || excludedAllergens.length > 0 ? 'active' : ''}`}
+                  title="Filtrar platos por alérgenos y ver leyenda (UE 1169/2011)"
+                >
+                   <ShieldAlert size={16} />
+                   <span>Alérgenos</span>
+                   {excludedAllergens.length > 0 && (
+                     <span className="pos-allergen-count">{excludedAllergens.length}</span>
+                   )}
+                </button>
                 <button 
                   onClick={handleOpenOrdersClick} 
                   className={`pos-open-orders-btn pos-open-orders-desktop ${openOrdersList.length > 0 ? 'has-orders' : ''}`}
@@ -737,6 +766,67 @@ export default function POS() {
                 {openOrdersList.length > 0 && <div className="pos-order-count-badge">{openOrdersList.length}</div>}
              </button>
           </nav>
+
+          {/* CABECERA DE ALÉRGENOS (FILTRO DE EXCLUSIÓN + LEYENDA UE 1169/2011) */}
+          {(showAllergenPanel || excludedAllergens.length > 0) && (
+            <div className="pos-allergen-bar">
+              <div className="pos-allergen-bar-top">
+                <span className="pos-allergen-bar-label">
+                  <ShieldAlert size={13} />
+                  {excludedAllergens.length > 0
+                    ? `Evitando (${excludedAllergens.length}): los platos incompatibles se atenúan`
+                    : 'Pulsa alérgenos para marcar intolerancias del cliente:'}
+                </span>
+                <div className="pos-allergen-bar-controls">
+                  <button
+                    type="button"
+                    className="pos-allergen-link"
+                    onClick={() => setShowAllergenLegend(prev => !prev)}
+                  >
+                    {showAllergenLegend ? 'Ocultar leyenda' : 'Ver leyenda'}
+                  </button>
+                  {excludedAllergens.length > 0 && (
+                    <button
+                      type="button"
+                      className="pos-allergen-clear"
+                      onClick={() => setExcludedAllergens([])}
+                    >
+                      <X size={12} /> Limpiar
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="pos-allergen-pills">
+                {ALLERGENS.map(al => {
+                  const isExcluded = excludedAllergens.includes(al.id);
+                  return (
+                    <button
+                      key={al.id}
+                      type="button"
+                      onClick={() => toggleExcludedAllergen(al.id)}
+                      className={`pos-allergen-pill ${isExcluded ? 'selected' : ''}`}
+                      style={{
+                        '--al-color': al.color,
+                        '--al-bg': al.bg,
+                        '--al-border': al.border,
+                      }}
+                      title={`Excluir platos con ${al.label}`}
+                    >
+                      <AllergenIcon id={al.id} size={13} />
+                      <span>{al.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {showAllergenLegend && (
+                <div style={{ marginTop: '8px' }}>
+                  <AllergenLegend compact title="Los 14 alérgenos oficiales (Reglamento UE 1169/2011)" />
+                </div>
+              )}
+            </div>
+          )}
         </header>
 
         {/* GRID DE PRODUCTOS */}
@@ -759,38 +849,62 @@ export default function POS() {
                           {p.isEmpty ? (
                             <div className="pos-card-empty" />
                           ) : (
-                            <div className="pos-card">
-                               {/* Foto del Producto */}
-                               {p.image_url ? (
-                                  <img 
-                                     src={p.image_url}
-                                     alt={p.name}
-                                     className="pos-card-img"
-                                  />
-                               ) : (
-                                  <div className="pos-card-placeholder">
-                                    {p.name.split(' ').slice(0,2).join('\n')}
-                                  </div>
-                               )}
+                            (() => {
+                              const productAllergens = normalizeAllergenList(p.allergens);
+                              const conflictIds = excludedAllergens.filter(a => productAllergens.includes(a));
+                              const hasConflict = conflictIds.length > 0;
+                              return (
+                                <div className={`pos-card ${hasConflict ? 'allergen-conflict' : ''}`}>
+                                   {/* Foto del Producto */}
+                                   {p.image_url ? (
+                                      <img 
+                                         src={p.image_url}
+                                         alt={p.name}
+                                         className="pos-card-img"
+                                      />
+                                   ) : (
+                                      <div className="pos-card-placeholder">
+                                        {p.name.split(' ').slice(0,2).join('\n')}
+                                      </div>
+                                   )}
 
-                               {/* Overlay de Info */}
-                               <div className="pos-card-overlay">
-                                  <div className="pos-card-name">{p.name}</div>
-                                  <div className="pos-card-price">{(Number(p.price) || 0).toFixed(2)}€</div>
-                               </div>
+                                   {/* Iconos de alérgenos en cabecera de tarjeta */}
+                                   {productAllergens.length > 0 && (
+                                     <div className="pos-card-allergens" onClick={(e) => e.stopPropagation()}>
+                                       <AllergenBadges allergens={productAllergens} size="xs" maxVisible={4} darkTheme />
+                                     </div>
+                                   )}
 
-                               {/* Botón Añadir */}
-                               <button 
-                                  onClick={(e) => { 
-                                     e.stopPropagation(); 
-                                     e.preventDefault(); 
-                                     addToCart(p); 
-                                  }}
-                                  className="pos-card-add-btn"
-                               >
-                                  <Plus size={20} strokeWidth={3} />
-                               </button>
-                            </div>
+                                   {/* Aviso de incompatibilidad con filtro activo */}
+                                   {hasConflict && (
+                                     <div
+                                       className="pos-card-conflict-tag"
+                                       title={`Contiene: ${conflictIds.map(id => ALLERGEN_MAP[id]?.label || id).join(', ')}`}
+                                     >
+                                       ⚠️ {conflictIds.map(id => ALLERGEN_MAP[id]?.shortLabel || id).join(' · ')}
+                                     </div>
+                                   )}
+
+                                   {/* Overlay de Info */}
+                                   <div className="pos-card-overlay">
+                                      <div className="pos-card-name">{p.name}</div>
+                                      <div className="pos-card-price">{(Number(p.price) || 0).toFixed(2)}€</div>
+                                   </div>
+
+                                   {/* Botón Añadir */}
+                                   <button 
+                                      onClick={(e) => { 
+                                         e.stopPropagation(); 
+                                         e.preventDefault(); 
+                                         addToCart(p); 
+                                      }}
+                                      className="pos-card-add-btn"
+                                   >
+                                      <Plus size={20} strokeWidth={3} />
+                                   </button>
+                                </div>
+                              );
+                            })()
                           )}
                         </SortableProduct>
                       ))}
@@ -1007,8 +1121,31 @@ export default function POS() {
                      )}
                    </div>
                    {selectedCustomerObj.allergens && (
-                     <div style={{ fontSize: '10px', color: '#ef4444', fontWeight: 'bold' }}>
-                       ⚠️ Alérgenos: {selectedCustomerObj.allergens}
+                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                       <div style={{ fontSize: '10px', color: '#ef4444', fontWeight: 'bold' }}>
+                         ⚠️ Alérgenos: {selectedCustomerObj.allergens}
+                       </div>
+                       {customerAllergenIds.length > 0 && (
+                         <button
+                           type="button"
+                           onClick={() => {
+                             setExcludedAllergens(customerAllergenIds);
+                             setShowAllergenPanel(true);
+                           }}
+                           style={{
+                             fontSize: '9px',
+                             fontWeight: 800,
+                             padding: '2px 7px',
+                             borderRadius: '999px',
+                             border: '1px solid #fca5a5',
+                             background: '#fef2f2',
+                             color: '#b91c1c',
+                             cursor: 'pointer'
+                           }}
+                         >
+                           Filtrar carta
+                         </button>
+                       )}
                      </div>
                    )}
                  </div>

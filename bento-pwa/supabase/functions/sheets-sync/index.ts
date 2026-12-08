@@ -1,0 +1,1062 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+/**
+ * BaChan Bento Box — Edge Function: sheets-sync
+ * Soporta dos adaptadores de transporte sin cambiar la cola Outbox ni el mapeo:
+ *  - Opción 3B (Activa si existe APPS_SCRIPT_WEBHOOK_URL): Puente Google Apps Script `doPost`
+ *    (0 dependencias GCP, no caduca nunca, LockService nativo).
+ *  - Opción C  (Fallback si existe GOOGLE_SERVICE_ACCOUNT_JSON): Google Sheets API v4 directa.
+ *
+ * Reglas estrictas garantizadas:
+ *  1. NUNCA sobrescribe columnas con fórmulas protegidas en UPDATE:
+ *     - Proveedores!J (COUNTIF)
+ *     - Subrecetas_Ref!G (€/gr o €/ud)
+ *     - Insumos!K,L (purchase_price €/kg, €/gr)
+ *     - Recetas!F,I,J,K,L,M (VLOOKUP, Gramaje Bruto/Total, Unidad, Costo Unitario/Ración)
+ *  2. NUNCA ejecuta deleteRow() en Recetas (protege la tabla paralela O:W frente a B:M).
+ *  3. Ajusta el separador de fórmulas según el transporte:
+ *     - Apps Script setValues() exige sintaxis US-EN (comas `,`)
+ *     - Sheets API v4 USER_ENTERED en locale es_ES exige punto y coma (`;`)
+ *  4. Envía números como floats JSON nativos y teléfonos/IDs en modo RAW para evitar #ERROR!.
+ *  5. Maneja yield_scenario='weight' (D=net_yield/1000, G=quantity/D) y fija Recetas!H=0.
+ *  6. Propaga renombrados de proveedores hacia Insumos!N automáticamente.
+ */
+
+const SPREADSHEET_ID =
+  Deno.env.get("GOOGLE_SPREADSHEET_ID") ||
+  "1-P9oLFL0a0I12yaMKeq4sY7uOzj49p8F7BWyKBXbITM";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const SHEETS_SYNC_SECRET = Deno.env.get("SHEETS_SYNC_SECRET") || "";
+
+// Transporte Opción 3B (Apps Script doPost)
+const APPS_SCRIPT_WEBHOOK_URL = Deno.env.get("APPS_SCRIPT_WEBHOOK_URL") || "";
+const APPS_SCRIPT_SECRET = Deno.env.get("APPS_SCRIPT_SECRET") || SHEETS_SYNC_SECRET;
+
+// Transporte Opción C (Google Sheets API v4 Service Account, opcional)
+const GOOGLE_SERVICE_ACCOUNT_JSON = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON") || "";
+
+const SHEETS_API_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-sync-secret",
+};
+
+// ─── Utilidades de fecha y formato ───────────────────────────────────────────
+
+function nowMadridTimestamp(): string {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Madrid",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  })
+    .format(new Date())
+    .replace("T", " ");
+}
+
+function toISODate(ts: string | null | undefined): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Madrid",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+function cleanStr(val: unknown): string {
+  return typeof val === "string" ? val.trim() : "";
+}
+
+function toNum(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+const ALLERGEN_LABELS_ES: Record<string, string> = {
+  gluten: "Gluten",
+  crustaceans: "Crustáceos",
+  eggs: "Huevos",
+  fish: "Pescado",
+  peanuts: "Cacahuetes",
+  soy: "Soja",
+  milk: "Lácteos",
+  tree_nuts: "Frutos de cáscara",
+  celery: "Apio",
+  mustard: "Mostaza",
+  sesame: "Sésamo",
+  sulphites: "Sulfitos",
+  lupin: "Altramuces",
+  molluscs: "Moluscos",
+};
+
+function formatAllergensES(val: unknown): string {
+  if (!Array.isArray(val) || val.length === 0) return "";
+  return val
+    .map((code) => ALLERGEN_LABELS_ES[String(code).toLowerCase().trim()] || String(code))
+    .filter((s) => s.length > 0)
+    .join(", ");
+}
+
+// ─── Interfaz de Transporte (Apps Script vs Google Sheets API v4) ────────────
+
+interface ValueRange {
+  range: string;
+  values: (string | number | boolean | null)[][];
+}
+
+interface SheetsTransport {
+  kind: "apps_script" | "sheets_api_v4";
+  formulaSep: "," | ";";
+  batchGet(ranges: string[]): Promise<Record<string, string[][]>>;
+  batchWrite(raw: ValueRange[], userEntered: ValueRange[]): Promise<void>;
+  ping?(): Promise<Record<string, unknown>>;
+}
+
+// --- Adaptador 3B: Google Apps Script Web App (`doPost`) ---
+
+async function callAppsScript(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const res = await fetch(APPS_SCRIPT_WEBHOOK_URL, {
+    method: "POST",
+    redirect: "follow",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, secret: APPS_SCRIPT_SECRET }),
+  });
+
+  const text = await res.text();
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    const snippet = text.slice(0, 220).replace(/\s+/g, " ");
+    throw new Error(
+      `Apps Script devolvió respuesta no-JSON (HTTP ${res.status}). Verifica que el despliegue Web App tenga acceso "Cualquier usuario". Inicio: ${snippet}`
+    );
+  }
+
+  if (!res.ok || json.ok === false) {
+    throw new Error(`Apps Script error (HTTP ${res.status}): ${json.error || JSON.stringify(json)}`);
+  }
+  return json;
+}
+
+function createAppsScriptTransport(): SheetsTransport {
+  return {
+    kind: "apps_script",
+    formulaSep: ";", // Apps Script setValues() parsea fórmulas con el locale del libro (es_ES -> ';')
+    async ping() {
+      return await callAppsScript({ action: "ping" });
+    },
+    async batchGet(ranges: string[]) {
+      const json = await callAppsScript({ action: "batchGet", ranges });
+      return (json.ranges || {}) as Record<string, string[][]>;
+    },
+    async batchWrite(raw: ValueRange[], userEntered: ValueRange[]) {
+      if (!raw.length && !userEntered.length) return;
+      await callAppsScript({ action: "batchUpdate", raw, userEntered });
+    },
+  };
+}
+
+// --- Adaptador C: Google Sheets API v4 (Service Account JWT RS256) ---
+
+function base64UrlEncode(input: Uint8Array | string): string {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const b64 = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s+/g, "");
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+let cachedToken: { token: string; expiresAt: number } | null = null;
+
+async function getGoogleAccessToken(): Promise<string> {
+  if (cachedToken && Date.now() < cachedToken.expiresAt - 60_000) {
+    return cachedToken.token;
+  }
+  const creds = JSON.parse(GOOGLE_SERVICE_ACCOUNT_JSON);
+  const clientEmail: string = creds.client_email;
+  const privateKeyPem: string = creds.private_key;
+  const tokenUri: string = creds.token_uri || "https://oauth2.googleapis.com/token";
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = base64UrlEncode(
+    JSON.stringify({
+      iss: clientEmail,
+      scope: "https://www.googleapis.com/auth/spreadsheets",
+      aud: tokenUri,
+      iat: nowSec,
+      exp: nowSec + 3600,
+    })
+  );
+
+  const signingInput = `${header}.${claim}`;
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToArrayBuffer(privateKeyPem),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    new TextEncoder().encode(signingInput)
+  );
+  const jwt = `${signingInput}.${base64UrlEncode(new Uint8Array(sigBuf))}`;
+
+  const res = await fetch(tokenUri, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.access_token) {
+    throw new Error(`Google OAuth2 error (${res.status}): ${JSON.stringify(data)}`);
+  }
+  cachedToken = {
+    token: data.access_token,
+    expiresAt: Date.now() + (data.expires_in || 3600) * 1000,
+  };
+  return data.access_token;
+}
+
+async function createSheetsApiTransport(): Promise<SheetsTransport> {
+  const token = await getGoogleAccessToken();
+
+  const writeMode = async (data: ValueRange[], valueInputOption: "RAW" | "USER_ENTERED") => {
+    if (!data.length) return;
+    const res = await fetch(`${SHEETS_API_BASE}/values:batchUpdate`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ valueInputOption, data }),
+    });
+    if (!res.ok) {
+      throw new Error(`Sheets batchUpdate (${valueInputOption}) error (${res.status}): ${await res.text()}`);
+    }
+  };
+
+  return {
+    kind: "sheets_api_v4",
+    formulaSep: ";", // Sheets API v4 USER_ENTERED con locale es_ES usa punto y coma
+    async batchGet(ranges: string[]) {
+      const params = new URLSearchParams();
+      for (const r of ranges) params.append("ranges", r);
+      params.set("valueRenderOption", "UNFORMATTED_VALUE");
+      const res = await fetch(`${SHEETS_API_BASE}/values:batchGet?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(`Sheets batchGet error (${res.status}): ${JSON.stringify(json)}`);
+      const out: Record<string, string[][]> = {};
+      for (let i = 0; i < ranges.length; i++) {
+        const vr = json.valueRanges?.[i];
+        out[ranges[i]] = (vr?.values || []).map((row: unknown[]) =>
+          row.map((c) => (c === null || c === undefined ? "" : String(c)))
+        );
+      }
+      return out;
+    },
+    async batchWrite(raw: ValueRange[], userEntered: ValueRange[]) {
+      await writeMode(raw, "RAW");
+      await writeMode(userEntered, "USER_ENTERED");
+    },
+  };
+}
+
+async function resolveTransport(): Promise<SheetsTransport> {
+  if (APPS_SCRIPT_WEBHOOK_URL) {
+    return createAppsScriptTransport();
+  }
+  if (GOOGLE_SERVICE_ACCOUNT_JSON) {
+    return await createSheetsApiTransport();
+  }
+  throw new Error(
+    "Falta configurar APPS_SCRIPT_WEBHOOK_URL (Opción 3B) o GOOGLE_SERVICE_ACCOUNT_JSON (Opción C) en Supabase Secrets."
+  );
+}
+
+// ─── Fórmulas dinámicas adaptadas al separador del transporte ────────────────
+
+function makeFormulas(sep: "," | ";") {
+  const s = sep;
+  return {
+    providerCount: (r: number) => `=IF(B${r}=""${s}""${s}COUNTIF(Insumos!$N$3:$N${s}B${r}))`,
+    subrecetaPerGram: (r: number) => `=IF(E${r}=""${s}""${s}IF(F${r}="Unidad"${s}E${r}${s}E${r}/1000))`,
+    insumoK: (r: number) => `=IF(P${r}<>""${s}P${r}${s}IF(ISBLANK(A${r})${s}""${s}MIN(E${r}:J${r})))`,
+    insumoL: (r: number) => `=IF(K${r}=""${s}""${s}IF(M${r}="Unidad"${s}K${r}${s}K${r}/1000))`,
+    recetaF: (r: number) =>
+      `=IF(E${r}=""${s}""${s}IFERROR(VLOOKUP(E${r}${s}Insumos!$A$3:$D${s}4${s}FALSE)${s}IFERROR(VLOOKUP(E${r}${s}Subrecetas_Ref!$B$2:$C${s}2${s}FALSE)${s}"Sin asignar")))`,
+    recetaI: (r: number) => `=IF(E${r}=""${s}""${s}G${r}/(1-IF(H${r}=""${s}0${s}H${r})))`,
+    recetaJ: (r: number) => `=IF(E${r}=""${s}""${s}I${r}*D${r})`,
+    recetaK: (r: number) =>
+      `=IF(E${r}=""${s}""${s}IFERROR(IF(VLOOKUP(E${r}${s}Insumos!$A$3:$M${s}13${s}FALSE)=""${s}"Gr"${s}VLOOKUP(E${r}${s}Insumos!$A$3:$M${s}13${s}FALSE))${s}IFERROR(VLOOKUP(E${r}${s}Subrecetas_Ref!$B$2:$F${s}5${s}FALSE)${s}"Gr")))`,
+    recetaL: (r: number) =>
+      `=IF(E${r}=""${s}""${s}IFERROR(J${r}*VLOOKUP(E${r}${s}Insumos!$A$3:$L${s}12${s}FALSE)${s}IFERROR(J${r}*VLOOKUP(E${r}${s}Subrecetas_Ref!$B$2:$G${s}6${s}FALSE)${s}0)))`,
+    recetaM: (r: number) => `=IF(E${r}=""${s}""${s}IFERROR(L${r}/D${r}${s}0))`,
+  };
+}
+
+const LEGACY_PROVIDER_COL: Record<string, string> = {
+  "carniceria samir": "E",
+  "el cairo": "E",
+  "star cash&carry": "F",
+  "cash&carry": "F",
+  "chino centro": "G",
+  "chino cash&carry": "H",
+  "supermercado chino": "H",
+  "mercadona": "I",
+  "makro": "J",
+};
+
+// ─── Estado de índices en memoria ────────────────────────────────────────────
+
+interface SheetIndex {
+  providersById: Map<string, number>;
+  freeProviderRows: number[];
+  nextProviderRow: number;
+  insumosById: Map<string, number>;
+  freeInsumoRows: number[];
+  insumoProviderByRow: Map<number, string>;
+  nextInsumoRow: number;
+  subrecetasById: Map<string, number>;
+  freeSubrecetaRows: number[];
+  nextSubrecetaRow: number;
+  recetaLinesByRecipeId: Map<string, number[]>;
+  freeRecetaLineRows: number[];
+  nextRecetaLineRow: number;
+  recetaHeadersByRecipeId: Map<string, number>;
+  freeRecetaHeaderRows: number[];
+  nextRecetaHeaderRow: number;
+}
+
+async function loadSheetIndex(transport: SheetsTransport): Promise<SheetIndex> {
+  const ranges = [
+    "Proveedores!A2:A200",
+    "Insumos!U3:U1000",
+    "Insumos!N3:N1000",
+    "Subrecetas_Ref!A2:A300",
+    "Recetas!X5:Z1600",
+    "Recetas!AA5:AA1600",
+  ];
+  const data = await transport.batchGet(ranges);
+
+  const providersById = new Map<string, number>();
+  const freeProviderRows: number[] = [];
+  let maxProvRow = 1;
+  (data[ranges[0]] || []).forEach((row, idx) => {
+    const r = idx + 2;
+    const id = cleanStr(row[0]);
+    if (id) {
+      providersById.set(id, r);
+      maxProvRow = Math.max(maxProvRow, r);
+    }
+  });
+  for (let r = 2; r < maxProvRow; r++) {
+    if (![...providersById.values()].includes(r)) freeProviderRows.push(r);
+  }
+
+  const insumosById = new Map<string, number>();
+  const freeInsumoRows: number[] = [];
+  const usedInsumoRows = new Set<number>();
+  let maxInsRow = 2;
+  (data[ranges[1]] || []).forEach((row, idx) => {
+    const r = idx + 3;
+    const id = cleanStr(row[0]);
+    if (id) {
+      insumosById.set(id, r);
+      usedInsumoRows.add(r);
+      maxInsRow = Math.max(maxInsRow, r);
+    }
+  });
+  for (let r = 3; r < maxInsRow; r++) {
+    if (!usedInsumoRows.has(r)) freeInsumoRows.push(r);
+  }
+
+  const insumoProviderByRow = new Map<number, string>();
+  (data[ranges[2]] || []).forEach((row, idx) => {
+    const r = idx + 3;
+    const p = cleanStr(row[0]);
+    if (p) insumoProviderByRow.set(r, p);
+  });
+
+  const subrecetasById = new Map<string, number>();
+  const freeSubrecetaRows: number[] = [];
+  const usedSubRows = new Set<number>();
+  let maxSubRow = 1;
+  (data[ranges[3]] || []).forEach((row, idx) => {
+    const r = idx + 2;
+    const id = cleanStr(row[0]);
+    if (id) {
+      subrecetasById.set(id, r);
+      usedSubRows.add(r);
+      maxSubRow = Math.max(maxSubRow, r);
+    }
+  });
+  for (let r = 2; r < maxSubRow; r++) {
+    if (!usedSubRows.has(r)) freeSubrecetaRows.push(r);
+  }
+
+  const recetaLinesByRecipeId = new Map<string, number[]>();
+  const freeRecetaLineRows: number[] = [];
+  const usedLineRows = new Set<number>();
+  let maxLineRow = 4;
+  (data[ranges[4]] || []).forEach((row, idx) => {
+    const r = idx + 5;
+    const rid = cleanStr(row[0]);
+    const status = cleanStr(row[2]);
+    if (rid && status !== "ELIMINADO") {
+      const list = recetaLinesByRecipeId.get(rid) || [];
+      list.push(r);
+      recetaLinesByRecipeId.set(rid, list);
+      usedLineRows.add(r);
+      maxLineRow = Math.max(maxLineRow, r);
+    }
+  });
+  for (let r = 5; r < maxLineRow; r++) {
+    if (!usedLineRows.has(r)) freeRecetaLineRows.push(r);
+  }
+
+  const recetaHeadersByRecipeId = new Map<string, number>();
+  const freeRecetaHeaderRows: number[] = [];
+  const usedHeaderRows = new Set<number>();
+  let maxHeaderRow = 4;
+  (data[ranges[5]] || []).forEach((row, idx) => {
+    const r = idx + 5;
+    const rid = cleanStr(row[0]);
+    if (rid) {
+      recetaHeadersByRecipeId.set(rid, r);
+      usedHeaderRows.add(r);
+      maxHeaderRow = Math.max(maxHeaderRow, r);
+    }
+  });
+  for (let r = 5; r < maxHeaderRow; r++) {
+    if (!usedHeaderRows.has(r)) freeRecetaHeaderRows.push(r);
+  }
+
+  return {
+    providersById,
+    freeProviderRows,
+    nextProviderRow: maxProvRow + 1,
+    insumosById,
+    freeInsumoRows,
+    insumoProviderByRow,
+    nextInsumoRow: maxInsRow + 1,
+    subrecetasById,
+    freeSubrecetaRows,
+    nextSubrecetaRow: maxSubRow + 1,
+    recetaLinesByRecipeId,
+    freeRecetaLineRows,
+    nextRecetaLineRow: maxLineRow + 1,
+    recetaHeadersByRecipeId,
+    freeRecetaHeaderRows,
+    nextRecetaHeaderRow: maxHeaderRow + 1,
+  };
+}
+
+// ─── Procesadores por entidad ────────────────────────────────────────────────
+
+interface BatchCollector {
+  raw: ValueRange[];
+  userEntered: ValueRange[];
+}
+
+async function syncProviderEvent(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  index: SheetIndex,
+  batch: BatchCollector,
+  formulas: ReturnType<typeof makeFormulas>,
+  entityId: string,
+  operation: string,
+  meta: Record<string, unknown>,
+  ts: string
+) {
+  const existingRow = index.providersById.get(entityId);
+
+  const clearProviderRow = (r: number) => {
+    // Borrado visual limpio: vaciar A:I y K:M preservando fórmula protegida en J
+    batch.raw.push({ range: `Proveedores!A${r}:I${r}`, values: [["", "", "", "", "", "", "", "", ""]] });
+    batch.raw.push({ range: `Proveedores!K${r}:M${r}`, values: [["", "", ""]] });
+    index.providersById.delete(entityId);
+    index.freeProviderRows.push(r);
+  };
+
+  if (operation === "DELETE") {
+    if (existingRow) clearProviderRow(existingRow);
+    return;
+  }
+
+  const { data: p, error } = await supabase.from("providers").select("*").eq("id", entityId).maybeSingle();
+  if (error) throw error;
+  if (!p) {
+    if (existingRow) clearProviderRow(existingRow);
+    return;
+  }
+
+  const isNew = !existingRow;
+  const row = existingRow || index.freeProviderRows.shift() || index.nextProviderRow++;
+  index.providersById.set(entityId, row);
+
+  const name = cleanStr(p.name);
+  const prevName = cleanStr(meta?.previous_name);
+
+  batch.raw.push({
+    range: `Proveedores!A${row}:G${row}`,
+    values: [[
+      p.id,
+      name,
+      cleanStr(p.contact_person),
+      cleanStr(p.phone),
+      cleanStr(p.email),
+      cleanStr(p.address),
+      cleanStr(p.website),
+    ]],
+  });
+  batch.userEntered.push({ range: `Proveedores!H${row}:H${row}`, values: [[toNum(p.min_order, 0)]] });
+  batch.raw.push({ range: `Proveedores!I${row}:I${row}`, values: [[cleanStr(p.contact_info)]] });
+  if (isNew) {
+    batch.userEntered.push({ range: `Proveedores!J${row}:J${row}`, values: [[formulas.providerCount(row)]] });
+  }
+  batch.raw.push({ range: `Proveedores!K${row}:K${row}`, values: [["ACTIVO"]] });
+  batch.userEntered.push({ range: `Proveedores!L${row}:L${row}`, values: [[toISODate(p.created_at)]] });
+  batch.raw.push({ range: `Proveedores!M${row}:M${row}`, values: [[ts]] });
+
+  // Propagar renombrado del proveedor hacia Insumos!N
+  if (prevName && name && prevName.toLowerCase() !== name.toLowerCase()) {
+    for (const [insRow, currentProv] of index.insumoProviderByRow.entries()) {
+      if (currentProv.toLowerCase() === prevName.toLowerCase()) {
+        batch.raw.push({ range: `Insumos!N${insRow}:N${insRow}`, values: [[name]] });
+        index.insumoProviderByRow.set(insRow, name);
+      }
+    }
+  }
+}
+
+async function syncIngredientEvent(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  index: SheetIndex,
+  batch: BatchCollector,
+  formulas: ReturnType<typeof makeFormulas>,
+  entityId: string,
+  operation: string,
+  ts: string
+) {
+  const existingRow = index.insumosById.get(entityId);
+
+  const clearInsumoRow = (r: number) => {
+    // Borrado visual limpio: vaciar A:J y M:W preservando fórmulas protegidas en K:L
+    batch.raw.push({ range: `Insumos!A${r}:J${r}`, values: [["", "", "", "", "", "", "", "", "", ""]] });
+    batch.raw.push({ range: `Insumos!M${r}:W${r}`, values: [["", "", "", "", "", "", "", "", "", "", ""]] });
+    index.insumosById.delete(entityId);
+    index.insumoProviderByRow.delete(r);
+    index.freeInsumoRows.push(r);
+  };
+
+  if (operation === "DELETE") {
+    if (existingRow) clearInsumoRow(existingRow);
+    return;
+  }
+
+  const { data: ing, error } = await supabase
+    .from("ingredients")
+    .select(`*, categories:category_id(name), subcategories:subcategory_id(name), providers:provider_id(name)`)
+    .eq("id", entityId)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!ing) {
+    if (existingRow) clearInsumoRow(existingRow);
+    return;
+  }
+
+  const isNew = !existingRow;
+  const row = existingRow || index.freeInsumoRows.shift() || index.nextInsumoRow++;
+  index.insumosById.set(entityId, row);
+
+  const name = cleanStr(ing.name);
+  const categoryName = cleanStr(ing.categories?.name);
+  const subcategoryName = cleanStr(ing.subcategories?.name);
+  const provObj = Array.isArray(ing.providers) ? ing.providers[0] : ing.providers;
+  const providerName = cleanStr(provObj?.name || (ing.provider !== "null" ? ing.provider : ""));
+  const sheetUnit = ing.calculation_type === "unidad" ? "Unidad" : "Gr";
+  const netCost = toNum(ing.net_cost_per_unit ?? ing.cost_per_unit, 0);
+  const purchaseFormat = toNum(ing.purchase_format, 0);
+  const purchasePrice = toNum(ing.purchase_price, 0);
+  const wasteDecimal = toNum(ing.waste_percentage, 0) / 100;
+  const stock = toNum(ing.stock, 0);
+  const lastUpdated = toISODate(ing.last_updated || ing.created_at);
+
+  batch.raw.push({ range: `Insumos!A${row}:C${row}`, values: [[name, categoryName, subcategoryName]] });
+
+  if (isNew) {
+    batch.raw.push({ range: `Insumos!D${row}:D${row}`, values: [["Sin asignar"]] });
+    batch.userEntered.push({
+      range: `Insumos!K${row}:L${row}`,
+      values: [[formulas.insumoK(row), formulas.insumoL(row)]],
+    });
+  }
+
+  const legacyCol = LEGACY_PROVIDER_COL[providerName.toLowerCase()];
+  if (legacyCol && netCost > 0) {
+    batch.userEntered.push({ range: `Insumos!${legacyCol}${row}:${legacyCol}${row}`, values: [[netCost]] });
+  }
+
+  batch.raw.push({ range: `Insumos!M${row}:N${row}`, values: [[sheetUnit, providerName]] });
+  index.insumoProviderByRow.set(row, providerName);
+
+  batch.userEntered.push({
+    range: `Insumos!O${row}:T${row}`,
+    values: [[lastUpdated, netCost, purchaseFormat, purchasePrice, wasteDecimal, stock]],
+  });
+  batch.raw.push({
+    range: `Insumos!U${row}:W${row}`,
+    values: [[ing.id, `ACTIVO | ${ts}`, formatAllergensES(ing.allergens)]],
+  });
+}
+
+async function syncRecipeEvent(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  index: SheetIndex,
+  batch: BatchCollector,
+  formulas: ReturnType<typeof makeFormulas>,
+  entityId: string,
+  operation: string,
+  ts: string
+) {
+  const existingLineRows = index.recetaLinesByRecipeId.get(entityId) || [];
+  const existingHeaderRow = index.recetaHeadersByRecipeId.get(entityId);
+  const existingSubRow = index.subrecetasById.get(entityId);
+
+  const clearLineRow = (r: number) => {
+    batch.raw.push({ range: `Recetas!B${r}:E${r}`, values: [["", "", "", ""]] });
+    batch.raw.push({ range: `Recetas!G${r}:H${r}`, values: [["", ""]] });
+    batch.raw.push({ range: `Recetas!X${r}:Z${r}`, values: [["", "", ""]] });
+    index.freeRecetaLineRows.push(r);
+  };
+
+  const clearHeaderRow = (r: number) => {
+    // Borrado visual limpio de O:W y AA:AC sin usar deleteRow() (no desplaza B:M)
+    batch.raw.push({ range: `Recetas!O${r}:W${r}`, values: [["", "", "", "", "", "", "", "", ""]] });
+    batch.raw.push({ range: `Recetas!AA${r}:AC${r}`, values: [["", "", ""]] });
+    index.recetaHeadersByRecipeId.delete(entityId);
+    index.freeRecetaHeaderRows.push(r);
+  };
+
+  const clearSubRow = (r: number) => {
+    batch.raw.push({ range: `Subrecetas_Ref!A${r}:F${r}`, values: [["", "", "", "", "", ""]] });
+    batch.raw.push({ range: `Subrecetas_Ref!H${r}:I${r}`, values: [["", ""]] });
+    index.subrecetasById.delete(entityId);
+    index.freeSubrecetaRows.push(r);
+  };
+
+  if (operation === "DELETE") {
+    for (const r of existingLineRows) clearLineRow(r);
+    index.recetaLinesByRecipeId.delete(entityId);
+    if (existingHeaderRow) clearHeaderRow(existingHeaderRow);
+    if (existingSubRow) clearSubRow(existingSubRow);
+    return;
+  }
+
+  const { data: rec, error: recErr } = await supabase
+    .from("recipes")
+    .select(`*, prep_cat:preparation_categories!preparation_category_Id("Name"), menu_cat:menu_categories!menu_category_id(name)`)
+    .eq("id", entityId)
+    .maybeSingle();
+
+  if (recErr) throw recErr;
+  if (!rec) {
+    for (const r of existingLineRows) clearLineRow(r);
+    index.recetaLinesByRecipeId.delete(entityId);
+    if (existingHeaderRow) clearHeaderRow(existingHeaderRow);
+    if (existingSubRow) clearSubRow(existingSubRow);
+    return;
+  }
+
+  const { data: riRows, error: riErr } = await supabase
+    .from("recipe_ingredients")
+    .select(`id, quantity, ingredient_id, child_recipe_id, ingredient:ingredients(id, name), child_recipe:recipes!recipe_ingredients_child_recipe_id_fkey(id, name)`)
+    .eq("recipe_id", entityId)
+    .order("created_at", { ascending: true });
+
+  if (riErr) throw riErr;
+
+  const recipeName = cleanStr(rec.name);
+  const categoryName = cleanStr(
+    rec.prep_cat?.Name || rec.menu_cat?.name || (rec.recipe_type === "bento" ? "Bentos" : "Elaboraciones")
+  );
+  const yieldScenario = rec.yield_scenario === "weight" ? "weight" : "units";
+  const costPerPortion = toNum(rec.cost_per_portion, 0);
+  const salePrice = toNum(rec.sale_price, 0);
+  const allergensText = formatAllergensES(rec.allergens);
+
+  if (rec.recipe_type === "elaboracion") {
+    const isNewSub = !existingSubRow;
+    const subRow = existingSubRow || index.freeSubrecetaRows.shift() || index.nextSubrecetaRow++;
+    index.subrecetasById.set(entityId, subRow);
+    const subUnit = yieldScenario === "weight" ? "Gr" : "Unidad";
+
+    batch.raw.push({ range: `Subrecetas_Ref!A${subRow}:D${subRow}`, values: [[rec.id, recipeName, categoryName, yieldScenario]] });
+    batch.userEntered.push({ range: `Subrecetas_Ref!E${subRow}:E${subRow}`, values: [[costPerPortion]] });
+    batch.raw.push({ range: `Subrecetas_Ref!F${subRow}:F${subRow}`, values: [[subUnit]] });
+    if (isNewSub) {
+      batch.userEntered.push({ range: `Subrecetas_Ref!G${subRow}:G${subRow}`, values: [[formulas.subrecetaPerGram(subRow)]] });
+    }
+    batch.raw.push({ range: `Subrecetas_Ref!H${subRow}:I${subRow}`, values: [[ts, allergensText]] });
+  }
+
+  const isNewHeader = !existingHeaderRow;
+  const hRow = existingHeaderRow || index.freeRecetaHeaderRows.shift() || index.nextRecetaHeaderRow++;
+  index.recetaHeadersByRecipeId.set(entityId, hRow);
+
+  batch.raw.push({ range: `Recetas!O${hRow}:P${hRow}`, values: [[recipeName, categoryName]] });
+  batch.userEntered.push({ range: `Recetas!Q${hRow}:Q${hRow}`, values: [[salePrice]] });
+  if (isNewHeader) {
+    batch.raw.push({ range: `Recetas!R${hRow}:W${hRow}`, values: [[allergensText, cleanStr(rec.image_url), cleanStr(rec.notes), "", "", ""]] });
+  } else {
+    batch.raw.push({ range: `Recetas!R${hRow}:R${hRow}`, values: [[allergensText]] });
+    if (cleanStr(rec.image_url)) {
+      batch.raw.push({ range: `Recetas!S${hRow}:S${hRow}`, values: [[cleanStr(rec.image_url)]] });
+    }
+    if (cleanStr(rec.notes)) {
+      batch.raw.push({ range: `Recetas!T${hRow}:T${hRow}`, values: [[cleanStr(rec.notes)]] });
+    }
+  }
+  batch.raw.push({
+    range: `Recetas!AA${hRow}:AC${hRow}`,
+    values: [[rec.id, `${costPerPortion.toFixed(4)} (${yieldScenario})`, ts]],
+  });
+
+  const baseRations =
+    yieldScenario === "weight"
+      ? toNum(rec.net_yield, 0) > 0
+        ? toNum(rec.net_yield) / 1000
+        : 1
+      : toNum(rec.portions, 0) > 0
+      ? toNum(rec.portions)
+      : 1;
+
+  // deno-lint-ignore no-explicit-any
+  const activeLines = (riRows || []).filter((ri: any) => cleanStr(ri.ingredient?.name || ri.child_recipe?.name).length > 0);
+
+  const targetRows: number[] = [];
+  for (let i = 0; i < activeLines.length; i++) {
+    if (i < existingLineRows.length) {
+      targetRows.push(existingLineRows[i]);
+    } else if (index.freeRecetaLineRows.length > 0) {
+      targetRows.push(index.freeRecetaLineRows.shift()!);
+    } else {
+      targetRows.push(index.nextRecetaLineRow++);
+    }
+  }
+
+  for (let i = activeLines.length; i < existingLineRows.length; i++) {
+    clearLineRow(existingLineRows[i]);
+  }
+
+  for (let i = 0; i < activeLines.length; i++) {
+    // deno-lint-ignore no-explicit-any
+    const ri: any = activeLines[i];
+    const r = targetRows[i];
+    const isSub = Boolean(ri.child_recipe_id && !ri.ingredient_id);
+    const itemName = cleanStr(isSub ? ri.child_recipe?.name : ri.ingredient?.name);
+    const lineKey = isSub ? `sub:${ri.child_recipe_id}` : `ing:${ri.ingredient_id}`;
+    const qtyPerPortion = toNum(ri.quantity, 0) / baseRations;
+
+    batch.raw.push({ range: `Recetas!B${r}:C${r}`, values: [[recipeName, categoryName]] });
+    batch.userEntered.push({ range: `Recetas!D${r}:D${r}`, values: [[baseRations]] });
+    batch.raw.push({ range: `Recetas!E${r}:E${r}`, values: [[itemName]] });
+    batch.userEntered.push({ range: `Recetas!G${r}:H${r}`, values: [[qtyPerPortion, 0]] });
+    batch.raw.push({ range: `Recetas!X${r}:Z${r}`, values: [[rec.id, lineKey, "ACTIVO"]] });
+
+    if (r > 800) {
+      batch.userEntered.push({ range: `Recetas!F${r}:F${r}`, values: [[formulas.recetaF(r)]] });
+      batch.userEntered.push({
+        range: `Recetas!I${r}:M${r}`,
+        values: [[
+          formulas.recetaI(r),
+          formulas.recetaJ(r),
+          formulas.recetaK(r),
+          formulas.recetaL(r),
+          formulas.recetaM(r),
+        ]],
+      });
+    }
+  }
+
+  index.recetaLinesByRecipeId.set(entityId, targetRows);
+}
+
+// ─── Handler Principal HTTP ──────────────────────────────────────────────────
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  const syncSecretHeader = req.headers.get("x-sync-secret") || "";
+  const authHeader = req.headers.get("authorization") || "";
+  const isAuthorized =
+    (SHEETS_SYNC_SECRET && syncSecretHeader === SHEETS_SYNC_SECRET) ||
+    (SUPABASE_SERVICE_ROLE_KEY && authHeader === `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`);
+
+  if (!isAuthorized) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  let body: { mode?: string; limit?: number } = {};
+  try {
+    body = await req.json();
+  } catch {
+    body = { mode: "drain" };
+  }
+
+  const mode = body.mode || "drain";
+  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false },
+  });
+
+  try {
+    const transport = await resolveTransport();
+
+    if (mode === "ping") {
+      const pong = transport.ping ? await transport.ping() : { ok: true };
+      return new Response(
+        JSON.stringify({ ok: true, mode: "ping", transport: transport.kind, pong }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const formulas = makeFormulas(transport.formulaSep);
+    const index = await loadSheetIndex(transport);
+    const ts = nowMadridTimestamp();
+    const batch: BatchCollector = { raw: [], userEntered: [] };
+
+    if (mode === "allergens_sync") {
+      // Sincronización ultrarrápida en 3 bloques contiguos: Insumos!W, Subrecetas_Ref!I y Recetas!R
+      const [{ data: ings }, { data: recs }] = await Promise.all([
+        supabase.from("ingredients").select("id, allergens"),
+        supabase.from("recipes").select("id, allergens"),
+      ]);
+
+      const ingMap = new Map<string, string>();
+      for (const i of ings || []) ingMap.set(i.id, formatAllergensES(i.allergens));
+      const recMap = new Map<string, string>();
+      for (const r of recs || []) recMap.set(r.id, formatAllergensES(r.allergens));
+
+      // 1. Insumos!W2:W{maxIns}
+      const maxIns = Math.max(2, index.nextInsumoRow - 1);
+      const insCol: string[][] = [["Alérgenos"]];
+      const insRowToId = new Map<number, string>();
+      for (const [id, r] of index.insumosById.entries()) insRowToId.set(r, id);
+      for (let r = 3; r <= maxIns; r++) {
+        const id = insRowToId.get(r);
+        insCol.push([id ? (ingMap.get(id) ?? "") : ""]);
+      }
+      batch.raw.push({ range: `Insumos!W2:W${maxIns}`, values: insCol });
+
+      // 2. Subrecetas_Ref!I1:I{maxSub}
+      const maxSub = Math.max(1, index.nextSubrecetaRow - 1);
+      const subCol: string[][] = [["Alérgenos"]];
+      const subRowToId = new Map<number, string>();
+      for (const [id, r] of index.subrecetasById.entries()) subRowToId.set(r, id);
+      for (let r = 2; r <= maxSub; r++) {
+        const id = subRowToId.get(r);
+        subCol.push([id ? (recMap.get(id) ?? "") : ""]);
+      }
+      batch.raw.push({ range: `Subrecetas_Ref!I1:I${maxSub}`, values: subCol });
+
+      // 3. Recetas!R5:R{maxHdr}
+      const maxHdr = Math.max(5, index.nextRecetaHeaderRow - 1);
+      const hdrCol: string[][] = [];
+      const hdrRowToId = new Map<number, string>();
+      for (const [id, r] of index.recetaHeadersByRecipeId.entries()) hdrRowToId.set(r, id);
+      for (let r = 5; r <= maxHdr; r++) {
+        const id = hdrRowToId.get(r);
+        hdrCol.push([id ? (recMap.get(id) ?? "") : ""]);
+      }
+      batch.raw.push({ range: `Recetas!R5:R${maxHdr}`, values: hdrCol });
+
+      await transport.batchWrite(batch.raw, []);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "allergens_sync",
+          transport: transport.kind,
+          syncedRows: {
+            insumos: index.insumosById.size,
+            subrecetas: index.subrecetasById.size,
+            recetasHeaders: index.recetaHeadersByRecipeId.size,
+          },
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (mode === "full_sync") {
+      // Asegurar cabeceras de las columnas de Alérgenos en Insumos!W2 y Subrecetas_Ref!I1
+      batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
+      batch.raw.push({ range: "Subrecetas_Ref!I1:I1", values: [["Alérgenos"]] });
+
+      const [{ data: provs }, { data: ings }, { data: recs }] = await Promise.all([
+        supabase.from("providers").select("id").order("name"),
+        supabase.from("ingredients").select("id").order("name"),
+        supabase.from("recipes").select("id, recipe_type").order("recipe_type").order("name"),
+      ]);
+
+      for (const p of provs || []) {
+        await syncProviderEvent(supabase, index, batch, formulas, p.id, "UPSERT", {}, ts);
+      }
+      for (const i of ings || []) {
+        await syncIngredientEvent(supabase, index, batch, formulas, i.id, "UPSERT", ts);
+      }
+      const orderedRecs = [
+        ...(recs || []).filter((r: { recipe_type: string }) => r.recipe_type === "elaboracion"),
+        ...(recs || []).filter((r: { recipe_type: string }) => r.recipe_type !== "elaboracion"),
+      ];
+      for (const r of orderedRecs) {
+        await syncRecipeEvent(supabase, index, batch, formulas, r.id, "UPSERT", ts);
+      }
+
+      await transport.batchWrite(batch.raw, batch.userEntered);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "full_sync",
+          transport: transport.kind,
+          counts: { providers: provs?.length || 0, ingredients: ings?.length || 0, recipes: orderedRecs.length },
+          writes: { raw: batch.raw.length, userEntered: batch.userEntered.length },
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const { data: jobs, error: claimErr } = await supabase.rpc("claim_sheets_sync_batch", {
+      p_limit: body.limit || 25,
+    });
+    if (claimErr) throw claimErr;
+
+    if (!jobs || jobs.length === 0) {
+      return new Response(
+        JSON.stringify({ ok: true, mode: "drain", transport: transport.kind, processed: 0 }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const succeededIds: number[] = [];
+    // deno-lint-ignore no-explicit-any
+    const failedJobs: { job: any; err: string }[] = [];
+
+    for (const job of jobs) {
+      try {
+        if (job.entity_type === "provider") {
+          await syncProviderEvent(supabase, index, batch, formulas, job.entity_id, job.operation, job.payload_meta || {}, ts);
+        } else if (job.entity_type === "ingredient") {
+          await syncIngredientEvent(supabase, index, batch, formulas, job.entity_id, job.operation, ts);
+        } else if (job.entity_type === "recipe") {
+          await syncRecipeEvent(supabase, index, batch, formulas, job.entity_id, job.operation, ts);
+        }
+        succeededIds.push(job.id);
+      } catch (err) {
+        failedJobs.push({ job, err: (err as Error).message });
+      }
+    }
+
+    try {
+      await transport.batchWrite(batch.raw, batch.userEntered);
+      if (succeededIds.length > 0) {
+        await supabase
+          .from("sheets_sync_outbox")
+          .update({
+            status: "done",
+            processed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            last_error: null,
+          })
+          .in("id", succeededIds);
+      }
+    } catch (sheetErr) {
+      for (const job of jobs) {
+        failedJobs.push({ job, err: (sheetErr as Error).message });
+      }
+      succeededIds.length = 0;
+    }
+
+    for (const { job, err } of failedJobs) {
+      const nextRetryCount = (job.retry_count || 0) + 1;
+      const isDead = nextRetryCount >= 5;
+      const backoffMinutes = Math.pow(2, nextRetryCount);
+      const nextRetryAt = new Date(Date.now() + backoffMinutes * 60_000).toISOString();
+
+      await supabase
+        .from("sheets_sync_outbox")
+        .update({
+          status: isDead ? "dead_letter" : "retry",
+          retry_count: nextRetryCount,
+          next_retry_at: nextRetryAt,
+          last_error: err.slice(0, 1000),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", job.id);
+    }
+
+    return new Response(
+      JSON.stringify({
+        ok: failedJobs.length === 0,
+        mode: "drain",
+        transport: transport.kind,
+        processed: succeededIds.length,
+        failed: failedJobs.length,
+        writes: { raw: batch.raw.length, userEntered: batch.userEntered.length },
+        timestamp_madrid: ts,
+      }),
+      {
+        status: failedJobs.length === 0 ? 200 : 207,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      }
+    );
+  } catch (err) {
+    console.error("[sheets-sync] Error fatal:", err);
+    return new Response(
+      JSON.stringify({ ok: false, error: (err as Error).message }),
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+});

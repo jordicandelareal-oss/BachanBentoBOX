@@ -1,11 +1,28 @@
-import React, { useState, useEffect } from 'react';
-import { ShoppingBag, ChevronLeft, Plus, Minus, X, Info } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { ShoppingBag, ChevronLeft, Plus, Minus, X, Info, ShieldAlert } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
+import { ALLERGENS, normalizeAllergenList } from '../lib/allergens';
+import { AllergenBadges, AllergenIcon } from './Common/AllergenBadges';
 
 export default function OrderingPortal() {
   const [menu, setMenu] = useState([]);
   const [cart, setCart] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [excludedAllergens, setExcludedAllergens] = useState([]);
+
+  const toggleExcludedAllergen = (id) => {
+    setExcludedAllergens(prev =>
+      prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]
+    );
+  };
+
+  const visibleMenu = useMemo(() => {
+    if (excludedAllergens.length === 0) return menu;
+    return menu.filter(item => {
+      const itemAllergens = normalizeAllergenList(item.allergens);
+      return !excludedAllergens.some(ex => itemAllergens.includes(ex));
+    });
+  }, [menu, excludedAllergens]);
   
   // Modal / Form States
   const [showCartModal, setShowCartModal] = useState(false);
@@ -118,25 +135,89 @@ export default function OrderingPortal() {
 
   return (
     <div style={{ backgroundColor: '#111', minHeight: '100vh', color: '#fff', paddingBottom: '80px', fontFamily: 'var(--font-base)' }}>
-      {/* Header Estético */}
-      <header style={{ padding: '20px', textAlign: 'center', borderBottom: '1px solid #333' }}>
+      {/* Header Estético con Filtro de Alérgenos (UE 1169/2011) */}
+      <header style={{ padding: '20px 16px 16px', textAlign: 'center', borderBottom: '1px solid #333' }}>
         <h1 style={{ fontFamily: 'var(--font-brand)', margin: 0, color: 'var(--color-crema)' }}>BaChan</h1>
-        <p style={{ margin: '5px 0 0 0', opacity: 0.6, fontSize: '0.9em' }}>TRADICIÓN PRIVADA</p>
+        <p style={{ margin: '5px 0 14px 0', opacity: 0.6, fontSize: '0.9em' }}>TRADICIÓN PRIVADA</p>
+
+        <div style={{ maxWidth: '1000px', margin: '0 auto', textAlign: 'left' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 700 }}>
+              <ShieldAlert size={14} color="#fbbf24" />
+              {excludedAllergens.length > 0
+                ? `Ocultando platos con ${excludedAllergens.length} alérgeno(s)`
+                : '¿Alergias? Marca lo que deseas evitar:'}
+            </span>
+            {excludedAllergens.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setExcludedAllergens([])}
+                style={{
+                  background: 'rgba(239,68,68,0.18)',
+                  border: '1px solid rgba(239,68,68,0.45)',
+                  color: '#fca5a5',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                  cursor: 'pointer'
+                }}
+              >
+                Limpiar filtro
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px' }}>
+            {ALLERGENS.map(al => {
+              const selected = excludedAllergens.includes(al.id);
+              return (
+                <button
+                  key={al.id}
+                  type="button"
+                  onClick={() => toggleExcludedAllergen(al.id)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 10px',
+                    borderRadius: '999px',
+                    border: selected ? '1px solid #ef4444' : '1px solid rgba(255,255,255,0.16)',
+                    background: selected ? '#dc2626' : 'rgba(255,255,255,0.06)',
+                    color: selected ? '#ffffff' : '#e2e8f0',
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    flexShrink: 0
+                  }}
+                  title={al.description}
+                >
+                  <AllergenIcon id={al.id} size={13} />
+                  <span>{al.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </header>
 
       {/* Grid de Platos */}
       <main style={{ maxWidth: '1000px', margin: '0 auto', padding: '20px' }}>
         {loading ? (
           <div style={{ textAlign: 'center', padding: '60px', opacity: 0.5 }}>Cargando carta...</div>
-        ) : menu.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px', opacity: 0.5 }}>Opciones no disponibles.</div>
+        ) : visibleMenu.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '60px', opacity: 0.7 }}>
+            {excludedAllergens.length > 0
+              ? 'No hay platos disponibles sin los alérgenos seleccionados.'
+              : 'Opciones no disponibles.'}
+          </div>
         ) : (
           <div style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
             gap: '24px'
           }}>
-            {menu.map(item => (
+            {visibleMenu.map(item => (
               <div key={item.id} style={{
                 backgroundColor: '#1a1a1a',
                 borderRadius: '16px',
@@ -161,9 +242,14 @@ export default function OrderingPortal() {
                     <h3 style={{ margin: '0 0 8px 0', fontSize: '1.2em', color: '#fff' }}>{item.name}</h3>
                     <span style={{ fontWeight: 'bold', color: 'var(--color-accent)' }}>{item.price.toFixed(2)}€</span>
                   </div>
-                  <p style={{ margin: '0 0 20px 0', color: '#888', fontSize: '0.9em', flex: 1, lineHeight: '1.5' }}>
+                  <p style={{ margin: '0 0 12px 0', color: '#888', fontSize: '0.9em', flex: 1, lineHeight: '1.5' }}>
                     {item.description || 'Sabor tradicional japonés en cada bocado.'}
                   </p>
+                  {Array.isArray(item.allergens) && item.allergens.length > 0 && (
+                    <div style={{ marginBottom: '14px' }}>
+                      <AllergenBadges allergens={item.allergens} size="sm" showLabels={false} maxVisible={10} darkTheme />
+                    </div>
+                  )}
                   <button 
                     onClick={() => addToCart(item)}
                     style={{

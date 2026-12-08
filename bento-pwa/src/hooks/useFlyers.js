@@ -27,9 +27,9 @@ export function useFlyers() {
         supabase
           .from('menu_items')
           .select(`
-            id, name, description, price, image_url, recipe_id, menu_category_id,
+            id, name, description, price, image_url, recipe_id, menu_category_id, allergens,
             recipe:recipes (
-              id, name, recipe_type, notes,
+              id, name, recipe_type, notes, allergens,
               recipe_ingredients:recipe_ingredients!recipe_ingredients_recipe_id_fkey (
                 id, quantity,
                 ingredient:ingredients (id, name),
