@@ -991,6 +991,7 @@
     "identity"
     "costs"
     "allergens"
+    "tech"
     "components";
 }
 
@@ -998,6 +999,7 @@
 .cockpit-zone-components { grid-area: components; }
 .cockpit-zone-costs      { grid-area: costs; }
 .cockpit-zone-allergens  { grid-area: allergens; }
+.cockpit-zone-tech       { grid-area: tech; min-width: 0; width: 100%; box-sizing: border-box; }
 
 /* ── TABLET / iPAD (768px – 1199px): 2 Columnas + Costes arriba ── */
 @media (min-width: 768px) and (max-width: 1199px) {
@@ -1013,6 +1015,14 @@
       "identity components";
     gap: 18px;
     align-items: start;
+  }
+
+  .cockpit-grid.prep-cockpit {
+    grid-template-areas:
+      "costs costs"
+      "identity allergens"
+      "identity tech"
+      "identity components";
   }
 
   .cockpit-zone-identity {
@@ -1046,7 +1056,7 @@
   }
 
   .cockpit-grid {
-    grid-template-columns: 310px minmax(0, 1fr) 320px;
+    grid-template-columns: 300px minmax(0, 1fr) 340px;
     grid-template-areas: "identity components right-rail";
     gap: 20px;
     align-items: start;

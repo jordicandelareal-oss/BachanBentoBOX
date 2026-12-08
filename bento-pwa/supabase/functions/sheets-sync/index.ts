@@ -128,6 +128,16 @@ function formatUtensilsES(val: unknown): string {
   return cleanStr(val);
 }
 
+function formatCookingTypesES(val: unknown): string {
+  if (Array.isArray(val)) {
+    return val
+      .map((item) => cleanStr(item))
+      .filter((s) => s.length > 0)
+      .join(", ");
+  }
+  return cleanStr(val);
+}
+
 // ─── Interfaz de Transporte (Apps Script vs Google Sheets API v4) ────────────
 
 interface ValueRange {
@@ -742,7 +752,7 @@ async function syncRecipeEvent(
   const notesText = cleanStr(rec.notes);
   const prepTimeText = formatPrepTimeES(rec.prep_time_minutes);
   const utensilsText = formatUtensilsES(rec.utensils);
-  const cookingTypeText = cleanStr(rec.cooking_type);
+  const cookingTypeText = formatCookingTypesES(rec.cooking_type);
 
   if (rec.recipe_type === "elaboracion") {
     const isNewSub = !existingSubRow;
@@ -973,7 +983,7 @@ serve(async (req) => {
 
       const recTypeMap = new Map<string, { recipe_type: string; cooking_type: string }>();
       for (const r of recs || []) {
-        recTypeMap.set(r.id, { recipe_type: r.recipe_type, cooking_type: cleanStr(r.cooking_type) });
+        recTypeMap.set(r.id, { recipe_type: r.recipe_type, cooking_type: formatCookingTypesES(r.cooking_type) });
       }
 
       const maxHdr = Math.max(5, index.nextRecetaHeaderRow - 1);

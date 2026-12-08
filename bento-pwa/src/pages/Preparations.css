@@ -2266,9 +2266,95 @@
 
 .prep-notes-textarea {
   width: 100%;
-  min-height: 140px;
+  min-height: 160px;
   resize: vertical;
   line-height: 1.55;
   font-family: var(--font-sans);
   white-space: pre-wrap;
+}
+
+/* Tarjeta unificada de Datos de Producción en columna derecha */
+.prep-production-card {
+  background: var(--color-white, #ffffff);
+  border: 1.5px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 4px 14px rgba(12, 28, 46, 0.04);
+}
+
+.prep-production-section + .prep-production-section {
+  padding-top: 14px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.prep-label-between {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prep-net-yield-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e0f2fe;
+}
+
+.prep-field-label-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 850;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #475569;
+}
+
+/* Selector multi-opción táctil de los 8 Tipos de Cocción */
+.cooking-type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cooking-type-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cooking-type-pill:hover {
+  border-color: #94a3b8;
+  background: #ffffff;
+  color: var(--color-navy, #0c1c2e);
+}
+
+.cooking-type-pill.active {
+  font-weight: 850;
+  box-shadow: 0 2px 8px rgba(12, 28, 46, 0.08);
+}
+
+.cooking-type-pill:active {
+  transform: scale(0.97);
 }

@@ -15,7 +15,7 @@ import NumPad from '../components/Common/NumPad';
 import AllergenSelector from '../components/Common/AllergenSelector';
 import { AllergenBadges } from '../components/Common/AllergenBadges';
 import { computeRecipeAllergens } from '../lib/allergens';
-import { COOKING_TYPES, COOKING_TYPE_MAP, SUGGESTED_UTENSILS, isBentoFamilyCategory, formatPrepTime, normalizeUtensilsList } from '../lib/cookingMeta';
+import { COOKING_TYPES, COOKING_TYPE_MAP, SUGGESTED_UTENSILS, isBentoFamilyCategory, formatPrepTime, normalizeUtensilsList, normalizeCookingTypes } from '../lib/cookingMeta';
 import BentoMaker from '../components/BentoMaker/BentoMaker';
 import { compressImage, uploadImage } from '../lib/imageUtils';
 import '../styles/Common.css';
@@ -499,7 +499,9 @@ export function Preparations({ mode = 'elaboraciones' }) {
             const cost = Number(recipe?.cost_per_portion || 0);
             const pvp = Number(recipe?.sale_price || 0);
             const isPublished = Boolean(recipe?.is_published);
-            const cookingMeta = recipe?.cooking_type ? COOKING_TYPE_MAP[recipe.cooking_type] : null;
+            const cookingMetaList = normalizeCookingTypes(recipe?.cooking_type)
+              .map(ct => COOKING_TYPE_MAP[ct])
+              .filter(Boolean);
             const prepTimeLabel = formatPrepTime(recipe?.prep_time_minutes);
             const showCatBadge = isSearching || (isBentoMode && activeTabId === 'ALL');
             const yieldText = recipe?.yield_scenario === 'weight'
@@ -531,16 +533,17 @@ export function Preparations({ mode = 'elaboraciones' }) {
                       RINDE: {yieldText}
                       {(recipe?.platos_estimados > 0) && ` · 🍽️ ${recipe?.platos_estimados} platos`}
                     </p>
-                    {(cookingMeta || prepTimeLabel) && (
+                    {(cookingMetaList.length > 0 || prepTimeLabel) && (
                       <div className="prep-tech-chips">
-                        {cookingMeta && (
+                        {cookingMetaList.map(cm => (
                           <span
+                            key={cm.value}
                             className="prep-tech-chip"
-                            style={{ background: cookingMeta.bg, color: cookingMeta.color, borderColor: cookingMeta.border }}
+                            style={{ background: cm.bg, color: cm.color, borderColor: cm.border }}
                           >
-                            {cookingMeta.emoji} {cookingMeta.label}
+                            {cm.emoji} {cm.label}
                           </span>
-                        )}
+                        ))}
                         {prepTimeLabel && (
                           <span className="prep-tech-chip time">
                             <Clock size={10} /> {prepTimeLabel}
@@ -628,14 +631,15 @@ export function Preparations({ mode = 'elaboraciones' }) {
                       {showCatBadge && recipeCategoryName && (
                         <span className="preparations-category-pill">{recipeCategoryName}</span>
                       )}
-                      {cookingMeta && (
+                      {cookingMetaList.map(cm => (
                         <span
+                          key={cm.value}
                           className="prep-tech-chip"
-                          style={{ background: cookingMeta.bg, color: cookingMeta.color, borderColor: cookingMeta.border }}
+                          style={{ background: cm.bg, color: cm.color, borderColor: cm.border }}
                         >
-                          {cookingMeta.emoji} {cookingMeta.label}
+                          {cm.emoji} {cm.label}
                         </span>
-                      )}
+                      ))}
                       {prepTimeLabel && (
                         <span className="prep-tech-chip time">
                           <Clock size={10} /> {prepTimeLabel}
@@ -853,6 +857,21 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
     const current = Number(prepTimeMinutes) || 0;
     const next = Math.max(0, current + delta);
     setPrepTimeMinutes(next > 0 ? String(next) : '');
+  };
+
+  const selectedCookingTypes = useMemo(
+    () => normalizeCookingTypes(cookingType),
+    [cookingType]
+  );
+
+  const handleToggleCookingType = (value) => {
+    setCookingType(prev => {
+      const current = normalizeCookingTypes(prev);
+      if (current.includes(value)) {
+        return current.filter(v => v !== value);
+      }
+      return normalizeCookingTypes([...current, value]);
+    });
   };
 
   const openNumPad = (field, label) => setNumPad({ field, label });
@@ -1190,7 +1209,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                 </div>
                 
                 <div className="form-group">
-                  <label className="form-label flex justify-between">
+                  <label className="form-label prep-label-between">
                     <span>% Merma / Cocción</span>
                     <span className={adjustmentPercent < 0 ? 'text-rose-500' : 'text-emerald-500'} style={{ fontWeight: 900 }}>
                       {adjustmentPercent > 0 ? '+' : ''}{adjustmentPercent}%
@@ -1212,7 +1231,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                   </div>
                 </div>
 
-                <div className="flex justify-between items-center pt-2 border-t border-sky-100">
+                <div className="prep-net-yield-row">
                   <span className="text-[10px] font-bold text-sky-600 uppercase">Peso Neto Final</span>
                   <span className="text-lg font-black text-sky-700">{(totals.finalNetYield / 1000).toFixed(2)} Kg/L</span>
                 </div>
@@ -1247,64 +1266,10 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                 </div>
               </div>
             )}
-
-            {/* DATOS TÉCNICOS DE COCINA: TIPO DE COCCIÓN Y TIEMPO */}
-            <div className="prep-tech-meta-block">
-              <div className="form-group mb-4">
-                <label className="form-label flex items-center gap-1.5">
-                  <Flame size={13} className="text-amber-600" />
-                  Tipo de cocción
-                </label>
-                <select
-                  value={cookingType}
-                  onChange={e => setCookingType(e.target.value)}
-                  className="form-input-premium form-select-premium"
-                >
-                  <option value="">— Seleccionar cocción —</option>
-                  {COOKING_TYPES.map(ct => (
-                    <option key={ct.value} value={ct.value}>
-                      {ct.emoji} {ct.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Clock size={13} className="text-sky-600" />
-                    Tiempo de la receta (min)
-                  </span>
-                  {formatPrepTime(prepTimeMinutes) && (
-                    <span className="prep-time-preview-pill">
-                      {formatPrepTime(prepTimeMinutes)}
-                    </span>
-                  )}
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="10080"
-                  step="5"
-                  value={prepTimeMinutes}
-                  onChange={e => setPrepTimeMinutes(e.target.value)}
-                  className="form-input-premium"
-                  placeholder="Ej: 45"
-                />
-                <div className="prep-time-quick-row">
-                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(10)}>+10m</button>
-                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(30)}>+30m</button>
-                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(60)}>+1h</button>
-                  {prepTimeMinutes && (
-                    <button type="button" className="prep-time-quick-btn clear" onClick={() => setPrepTimeMinutes('')}>Limpiar</button>
-                  )}
-                </div>
-              </div>
-            </div>
           </div>
         </div>
 
-        {/* ZONA DERECHA (Desktop sticky 320px) / TOP+DERECHA (Tablet): Costes + Alérgenos */}
+        {/* ZONA DERECHA (Desktop sticky 340px) / TOP+DERECHA (Tablet): Costes + Alérgenos + Datos de Producción */}
         <aside className="cockpit-right-rail">
           <div className="cockpit-zone-costs">
             <div className="cost-summary-card prep-cockpit-cost-card">
@@ -1353,6 +1318,151 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                 setAllergensRemoved(removed);
               }}
             />
+          </div>
+
+          {/* DATOS DE PRODUCCIÓN EN COCINA: COCCIÓN (MULTI), TIEMPO Y UTENSILIOS */}
+          <div className="cockpit-zone-tech">
+            <div className="prep-production-card">
+              {/* 1. Tipo de cocción (selección múltiple) */}
+              <div className="prep-production-section">
+                <div className="prep-label-between mb-2">
+                  <span className="prep-field-label-inline">
+                    <Flame size={13} className="text-amber-600" />
+                    Tipo de cocción
+                  </span>
+                  {selectedCookingTypes.length > 0 && (
+                    <span className="prep-time-preview-pill">
+                      {selectedCookingTypes.length} {selectedCookingTypes.length === 1 ? 'tipo' : 'tipos'}
+                    </span>
+                  )}
+                </div>
+                <div className="cooking-type-grid" role="group" aria-label="Tipos de cocción (selección múltiple)">
+                  {COOKING_TYPES.map(ct => {
+                    const isActive = selectedCookingTypes.includes(ct.value);
+                    return (
+                      <button
+                        key={ct.value}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => handleToggleCookingType(ct.value)}
+                        className={`cooking-type-pill ${isActive ? 'active' : ''}`}
+                        style={isActive ? { background: ct.bg, color: ct.color, borderColor: ct.border } : undefined}
+                      >
+                        <span>{ct.emoji}</span>
+                        <span>{ct.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Tiempo de la receta */}
+              <div className="prep-production-section">
+                <div className="prep-label-between mb-2">
+                  <label htmlFor="prep-time-minutes-input" className="prep-field-label-inline">
+                    <Clock size={13} className="text-sky-600" />
+                    Tiempo de receta (min)
+                  </label>
+                  {formatPrepTime(prepTimeMinutes) && (
+                    <span className="prep-time-preview-pill">
+                      {formatPrepTime(prepTimeMinutes)}
+                    </span>
+                  )}
+                </div>
+                <input
+                  id="prep-time-minutes-input"
+                  type="number"
+                  min="0"
+                  max="10080"
+                  step="5"
+                  value={prepTimeMinutes}
+                  onChange={e => setPrepTimeMinutes(e.target.value)}
+                  className="form-input-premium"
+                  placeholder="Ej: 45"
+                />
+                <div className="prep-time-quick-row">
+                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(10)}>+10m</button>
+                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(30)}>+30m</button>
+                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(60)}>+1h</button>
+                  {prepTimeMinutes && (
+                    <button type="button" className="prep-time-quick-btn clear" onClick={() => setPrepTimeMinutes('')}>Limpiar</button>
+                  )}
+                </div>
+              </div>
+
+              {/* 3. Utensilios necesarios */}
+              <div className="prep-production-section">
+                <div className="prep-label-between mb-2">
+                  <span className="prep-field-label-inline">
+                    <Wrench size={13} className="text-slate-500" />
+                    Utensilios necesarios
+                  </span>
+                  {(utensils || []).length > 0 && (
+                    <span className="prep-time-preview-pill">
+                      {utensils.length}
+                    </span>
+                  )}
+                </div>
+
+                {(utensils || []).length > 0 && (
+                  <div className="utensils-active-chips">
+                    {utensils.map(u => (
+                      <span key={u} className="utensil-chip active">
+                        <span>{u}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveUtensil(u)}
+                          aria-label={`Quitar ${u}`}
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="utensils-input-row">
+                  <input
+                    type="text"
+                    value={utensilInput}
+                    onChange={e => setUtensilInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddUtensil(utensilInput);
+                      }
+                    }}
+                    className="form-input-premium"
+                    placeholder="Añadir utensilio (Enter)..."
+                  />
+                  <button
+                    type="button"
+                    className="btn-add-item-small"
+                    onClick={() => handleAddUtensil(utensilInput)}
+                    disabled={!utensilInput.trim()}
+                    title="Añadir utensilio"
+                    aria-label="Añadir utensilio"
+                  >
+                    <Plus size={14} />
+                  </button>
+                </div>
+
+                <div className="utensils-suggestions">
+                  {SUGGESTED_UTENSILS.filter(
+                    s => !(utensils || []).some(u => u.toLowerCase() === s.toLowerCase())
+                  ).map(sugg => (
+                    <button
+                      key={sugg}
+                      type="button"
+                      className="utensil-chip suggestion"
+                      onClick={() => handleAddUtensil(sugg)}
+                    >
+                      + {sugg}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         </aside>
 
@@ -1498,85 +1608,16 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
             )}
           </div>
 
-          {/* FICHA DE PREPARACIÓN Y UTENSILIOS (COLUMNA CENTRAL) */}
+          {/* ELABORACIÓN / PREPARACIÓN PASO A PASO (COLUMNA CENTRAL) */}
           <div className="prep-kitchen-sheet">
             <div className="prep-kitchen-sheet-header">
               <BookOpen size={17} className="text-sky-600" />
-              <h4>Ficha de Elaboración y Utensilios</h4>
+              <h4>Elaboración / Preparación (Paso a paso)</h4>
             </div>
 
-            {/* Utensilios necesarios */}
-            <div className="form-group mb-5">
-              <label className="form-label flex items-center gap-1.5">
-                <Wrench size={13} className="text-slate-500" />
-                Utensilios necesarios
-              </label>
-
-              {(utensils || []).length > 0 && (
-                <div className="utensils-active-chips">
-                  {utensils.map(u => (
-                    <span key={u} className="utensil-chip active">
-                      <span>{u}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveUtensil(u)}
-                        aria-label={`Quitar ${u}`}
-                      >
-                        <X size={12} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div className="utensils-input-row">
-                <input
-                  type="text"
-                  value={utensilInput}
-                  onChange={e => setUtensilInput(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddUtensil(utensilInput);
-                    }
-                  }}
-                  className="form-input-premium"
-                  placeholder="Añadir utensilio o maquinaria (Enter)..."
-                />
-                <button
-                  type="button"
-                  className="btn-add-item-small"
-                  onClick={() => handleAddUtensil(utensilInput)}
-                  disabled={!utensilInput.trim()}
-                >
-                  <Plus size={14} /> Añadir
-                </button>
-              </div>
-
-              <div className="utensils-suggestions">
-                {SUGGESTED_UTENSILS.filter(
-                  s => !(utensils || []).some(u => u.toLowerCase() === s.toLowerCase())
-                ).map(sugg => (
-                  <button
-                    key={sugg}
-                    type="button"
-                    className="utensil-chip suggestion"
-                    onClick={() => handleAddUtensil(sugg)}
-                  >
-                    + {sugg}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Elaboración / Preparación */}
             <div className="form-group">
-              <label className="form-label flex items-center gap-1.5">
-                <BookOpen size={13} className="text-slate-500" />
-                Elaboración / Preparación (Paso a paso)
-              </label>
               <textarea
-                rows={6}
+                rows={7}
                 value={notes}
                 onChange={e => setNotes(e.target.value)}
                 className="form-input-premium prep-notes-textarea"

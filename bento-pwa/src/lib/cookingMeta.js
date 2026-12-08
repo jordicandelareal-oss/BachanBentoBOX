@@ -14,6 +14,23 @@ export const COOKING_TYPES = [
 ];
 
 export const COOKING_TYPE_MAP = Object.fromEntries(COOKING_TYPES.map((c) => [c.value, c]));
+export const COOKING_TYPE_ORDER = Object.fromEntries(COOKING_TYPES.map((c, idx) => [c.value, idx]));
+
+export function normalizeCookingTypes(val) {
+  const rawList = Array.isArray(val)
+    ? val
+    : typeof val === 'string' && val.trim()
+    ? val.split(',')
+    : [];
+  const valid = new Set();
+  for (const item of rawList) {
+    const clean = typeof item === 'string' ? item.trim() : '';
+    if (clean && COOKING_TYPE_MAP[clean]) {
+      valid.add(clean);
+    }
+  }
+  return Array.from(valid).sort((a, b) => COOKING_TYPE_ORDER[a] - COOKING_TYPE_ORDER[b]);
+}
 
 export const SUGGESTED_UTENSILS = [
   'Wok',

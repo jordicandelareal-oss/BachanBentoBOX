@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { normalizeCookingTypes } from '../lib/cookingMeta'
 
 export const normalizeUnit = (unit) => {
   if (!unit) return 'g';
@@ -36,7 +37,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
   const [utensils, setUtensils] = useState(
     Array.isArray(initialRecipe?.utensils) ? initialRecipe.utensils : []
   )
-  const [cookingType, setCookingType] = useState(initialRecipe?.cooking_type || '')
+  const [cookingType, setCookingType] = useState(() => normalizeCookingTypes(initialRecipe?.cooking_type))
   const [allergensAdded, setAllergensAdded] = useState(
     Array.isArray(initialRecipe?.allergens_added) ? initialRecipe.allergens_added : []
   )
@@ -141,7 +142,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
       notes: notes?.trim() ? notes.trim() : null,
       prep_time_minutes: Number.isFinite(parsedPrepMins) && parsedPrepMins > 0 ? parsedPrepMins : null,
       utensils: Array.isArray(utensils) ? utensils.map(u => String(u).trim()).filter(Boolean) : [],
-      cooking_type: cookingType || null,
+      cooking_type: normalizeCookingTypes(cookingType),
       allergens_added: Array.isArray(allergensAdded) ? allergensAdded : [],
       allergens_removed: Array.isArray(allergensRemoved) ? allergensRemoved : []
     };
@@ -318,7 +319,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
           : ''
       );
       setUtensils(Array.isArray(initialRecipe.utensils) ? initialRecipe.utensils : []);
-      setCookingType(initialRecipe.cooking_type || '');
+      setCookingType(normalizeCookingTypes(initialRecipe.cooking_type));
       setAllergensAdded(Array.isArray(initialRecipe.allergens_added) ? initialRecipe.allergens_added : []);
       setAllergensRemoved(Array.isArray(initialRecipe.allergens_removed) ? initialRecipe.allergens_removed : []);
       // Ensure we store the cost from the database for comparison
