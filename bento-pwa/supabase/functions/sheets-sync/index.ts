@@ -336,12 +336,40 @@ async function resolveTransport(): Promise<SheetsTransport> {
 
 // ─── Fórmulas dinámicas adaptadas al separador del transporte ────────────────
 
+const LEGACY_PROVIDER_START_COL = 5;   // E (1-based)
+const LEGACY_PROVIDER_END_COL = 10;    // J (1-based)
+const DYNAMIC_PROVIDER_START_COL = 24; // X (1-based)
+const DYNAMIC_PROVIDER_END_COL = 43;   // AQ (1-based, 20 slots dinámicos pre-formateados)
+
+function colIndexToLetter(col1Based: number): string {
+  let n = col1Based;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+function normalizeProviderKey(val: unknown): string {
+  return cleanStr(val).toLowerCase().replace(/\s+/g, " ");
+}
+
+// Alias históricos conocidos hacia cabeceras legacy de Insumos!E1:J1
+const LEGACY_PROVIDER_ALIASES: Record<string, string> = {
+  "el cairo": "carniceria samir",
+  "cash&carry": "star cash&carry",
+  "supermercado chino": "chino cash&carry",
+};
+
 function makeFormulas(sep: "," | ";") {
   const s = sep;
   return {
     providerCount: (r: number) => `=IF(B${r}=""${s}""${s}COUNTIF(Insumos!$N$3:$N${s}B${r}))`,
     subrecetaPerGram: (r: number) => `=IF(E${r}=""${s}""${s}IF(F${r}="Unidad"${s}E${r}${s}E${r}/1000))`,
-    insumoK: (r: number) => `=IF(P${r}<>""${s}P${r}${s}IF(ISBLANK(A${r})${s}""${s}MIN(E${r}:J${r})))`,
+    insumoK: (r: number) =>
+      `=IF(AND(ISNUMBER(P${r})${s}P${r}>0)${s}P${r}${s}IF(ISBLANK(A${r})${s}""${s}IF(COUNT(E${r}:J${r}${s}X${r}:AQ${r})>0${s}MIN(E${r}:J${r}${s}X${r}:AQ${r})${s}0)))`,
     insumoL: (r: number) => `=IF(K${r}=""${s}""${s}IF(M${r}="Unidad"${s}K${r}${s}K${r}/1000))`,
     recetaF: (r: number) =>
       `=IF(E${r}=""${s}""${s}IFERROR(VLOOKUP(E${r}${s}Insumos!$A$3:$D${s}4${s}FALSE)${s}IFERROR(VLOOKUP(E${r}${s}Subrecetas_Ref!$B$2:$C${s}2${s}FALSE)${s}"Sin asignar")))`,
@@ -355,24 +383,14 @@ function makeFormulas(sep: "," | ";") {
   };
 }
 
-const LEGACY_PROVIDER_COL: Record<string, string> = {
-  "carniceria samir": "E",
-  "el cairo": "E",
-  "star cash&carry": "F",
-  "cash&carry": "F",
-  "chino centro": "G",
-  "chino cash&carry": "H",
-  "supermercado chino": "H",
-  "mercadona": "I",
-  "makro": "J",
-};
-
 // ─── Estado de índices en memoria ────────────────────────────────────────────
 
 interface SheetIndex {
   providersById: Map<string, number>;
   freeProviderRows: number[];
   nextProviderRow: number;
+  providerColByNormName: Map<string, string>;
+  freeDynamicProviderCols: string[];
   insumosById: Map<string, number>;
   freeInsumoRows: number[];
   insumoProviderByRow: Map<number, string>;
@@ -396,8 +414,33 @@ async function loadSheetIndex(transport: SheetsTransport): Promise<SheetIndex> {
     "Subrecetas_Ref!A2:A300",
     "Recetas!X5:Z1600",
     "Recetas!AA5:AA1600",
+    "Insumos!E1:J1",
+    "Insumos!X1:AQ1",
   ];
   const data = await transport.batchGet(ranges);
+
+  const providerColByNormName = new Map<string, string>();
+  const legacyHeadersRow = data[ranges[6]]?.[0] || [];
+  for (let c = LEGACY_PROVIDER_START_COL; c <= LEGACY_PROVIDER_END_COL; c++) {
+    const header = cleanStr(legacyHeadersRow[c - LEGACY_PROVIDER_START_COL]);
+    const key = normalizeProviderKey(header);
+    if (key) {
+      providerColByNormName.set(key, colIndexToLetter(c));
+    }
+  }
+
+  const freeDynamicProviderCols: string[] = [];
+  const dynamicHeadersRow = data[ranges[7]]?.[0] || [];
+  for (let c = DYNAMIC_PROVIDER_START_COL; c <= DYNAMIC_PROVIDER_END_COL; c++) {
+    const colLetter = colIndexToLetter(c);
+    const header = cleanStr(dynamicHeadersRow[c - DYNAMIC_PROVIDER_START_COL]);
+    const key = normalizeProviderKey(header);
+    if (key) {
+      providerColByNormName.set(key, colLetter);
+    } else {
+      freeDynamicProviderCols.push(colLetter);
+    }
+  }
 
   const providersById = new Map<string, number>();
   const freeProviderRows: number[] = [];
@@ -496,6 +539,8 @@ async function loadSheetIndex(transport: SheetsTransport): Promise<SheetIndex> {
     providersById,
     freeProviderRows,
     nextProviderRow: maxProvRow + 1,
+    providerColByNormName,
+    freeDynamicProviderCols,
     insumosById,
     freeInsumoRows,
     insumoProviderByRow,
@@ -510,6 +555,59 @@ async function loadSheetIndex(transport: SheetsTransport): Promise<SheetIndex> {
     freeRecetaHeaderRows,
     nextRecetaHeaderRow: maxHeaderRow + 1,
   };
+}
+
+// ─── Gestión dinámica de columnas comparativas de proveedores en Insumos ─────
+
+function ensureProviderColumn(
+  index: SheetIndex,
+  batch: BatchCollector,
+  providerName: string,
+  previousName = ""
+): string | null {
+  const cleanName = cleanStr(providerName);
+  const normName = normalizeProviderKey(cleanName);
+  if (!normName) return null;
+
+  const cleanPrev = cleanStr(previousName);
+  const normPrev = normalizeProviderKey(cleanPrev);
+
+  // 1. Renombrado sincronizado: actualiza cabecera en fila 1 preservando historial de precios
+  if (normPrev && normPrev !== normName) {
+    const existingNewCol = index.providerColByNormName.get(normName);
+    const prevCol = index.providerColByNormName.get(normPrev);
+    if (prevCol && !existingNewCol) {
+      batch.raw.push({ range: `Insumos!${prevCol}1:${prevCol}1`, values: [[cleanName]] });
+      index.providerColByNormName.delete(normPrev);
+      index.providerColByNormName.set(normName, prevCol);
+      return prevCol;
+    }
+  }
+
+  // 2. Coincidencia directa en fila 1 (E1:J1 o X1:AQ1, insensible a mayúsculas y espacios)
+  const directCol = index.providerColByNormName.get(normName);
+  if (directCol) return directCol;
+
+  // 3. Alias histórico hacia las columnas originales E1:J1
+  const aliasKey = LEGACY_PROVIDER_ALIASES[normName];
+  if (aliasKey) {
+    const aliasCol = index.providerColByNormName.get(aliasKey);
+    if (aliasCol) return aliasCol;
+  }
+
+  // 4. Alta dinámica automática en el primer hueco libre de X:AQ
+  const freeCol = index.freeDynamicProviderCols.shift();
+  if (!freeCol) {
+    console.warn(`[sheets-sync] Sin columnas dinámicas libres en Insumos!X:AQ para proveedor "${cleanName}"`);
+    return null;
+  }
+
+  batch.raw.push({
+    range: `Insumos!${freeCol}1:${freeCol}2`,
+    values: [[cleanName], ["€/KG o UD"]],
+  });
+  index.providerColByNormName.set(normName, freeCol);
+  return freeCol;
 }
 
 // ─── Procesadores por entidad ────────────────────────────────────────────────
@@ -589,6 +687,11 @@ async function syncProviderEvent(
       }
     }
   }
+
+  // Asegurar columna comparativa dinámica del proveedor en Insumos (alta o renombrado)
+  if (name) {
+    ensureProviderColumn(index, batch, name, prevName);
+  }
 }
 
 async function syncIngredientEvent(
@@ -604,9 +707,13 @@ async function syncIngredientEvent(
   const existingRow = index.insumosById.get(entityId);
 
   const clearInsumoRow = (r: number) => {
-    // Borrado visual limpio: vaciar A:J y M:W preservando fórmulas protegidas en K:L
+    // Borrado visual limpio: vaciar A:J, M:W y columnas dinámicas X:AQ preservando fórmulas K:L
     batch.raw.push({ range: `Insumos!A${r}:J${r}`, values: [["", "", "", "", "", "", "", "", "", ""]] });
     batch.raw.push({ range: `Insumos!M${r}:W${r}`, values: [["", "", "", "", "", "", "", "", "", "", ""]] });
+    batch.raw.push({
+      range: `Insumos!X${r}:AQ${r}`,
+      values: [Array(DYNAMIC_PROVIDER_END_COL - DYNAMIC_PROVIDER_START_COL + 1).fill("")],
+    });
     index.insumosById.delete(entityId);
     index.insumoProviderByRow.delete(r);
     index.freeInsumoRows.push(r);
@@ -656,9 +763,14 @@ async function syncIngredientEvent(
     });
   }
 
-  const legacyCol = LEGACY_PROVIDER_COL[providerName.toLowerCase()];
-  if (legacyCol && netCost > 0) {
-    batch.userEntered.push({ range: `Insumos!${legacyCol}${row}:${legacyCol}${row}`, values: [[netCost]] });
+  if (providerName) {
+    const providerCol = ensureProviderColumn(index, batch, providerName);
+    if (providerCol && netCost > 0) {
+      batch.userEntered.push({
+        range: `Insumos!${providerCol}${row}:${providerCol}${row}`,
+        values: [[netCost]],
+      });
+    }
   }
 
   batch.raw.push({ range: `Insumos!M${row}:N${row}`, values: [[sheetUnit, providerName]] });
@@ -1016,6 +1128,65 @@ serve(async (req) => {
           transport: transport.kind,
           syncedHeaders: index.recetaHeadersByRecipeId.size,
           cleanedNonElabSubrecetas: cleanedSub,
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (mode === "providers_columns_sync") {
+      // Reparación retroactiva: crea columnas dinámicas para todos los proveedores en X:AQ,
+      // escribe el coste activo de cada insumo en su columna sin borrar otros proveedores,
+      // y actualiza la fórmula K3:K1000 para incluir MIN(E:J; X:AQ) y priorizar P>0.
+      const [{ data: provs }, { data: ings }] = await Promise.all([
+        supabase.from("providers").select("id, name").order("name"),
+        supabase
+          .from("ingredients")
+          .select("id, name, provider, net_cost_per_unit, cost_per_unit, providers:provider_id(name)")
+          .order("name"),
+      ]);
+
+      const providerColumns: Record<string, string> = {};
+      for (const p of provs || []) {
+        const pName = cleanStr(p.name);
+        if (!pName) continue;
+        const col = ensureProviderColumn(index, batch, pName);
+        if (col) providerColumns[pName] = col;
+      }
+
+      let updatedPriceCells = 0;
+      for (const ing of ings || []) {
+        const row = index.insumosById.get(ing.id);
+        if (!row) continue;
+        const provObj = Array.isArray(ing.providers) ? ing.providers[0] : ing.providers;
+        const provName = cleanStr(provObj?.name || (ing.provider !== "null" ? ing.provider : ""));
+        if (!provName) continue;
+        const col = ensureProviderColumn(index, batch, provName);
+        if (col) providerColumns[provName] = col;
+        const netCost = toNum(ing.net_cost_per_unit ?? ing.cost_per_unit, 0);
+        if (col && netCost > 0) {
+          batch.userEntered.push({ range: `Insumos!${col}${row}:${col}${row}`, values: [[netCost]] });
+          updatedPriceCells++;
+        }
+      }
+
+      // Actualizar fórmula de K3:K1000 en un único bloque contiguo
+      const kFormulas: string[][] = [];
+      for (let r = 3; r <= 1000; r++) {
+        kFormulas.push([formulas.insumoK(r)]);
+      }
+      batch.userEntered.push({ range: "Insumos!K3:K1000", values: kFormulas });
+
+      await transport.batchWrite(batch.raw, batch.userEntered);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "providers_columns_sync",
+          transport: transport.kind,
+          providerColumns,
+          updatedPriceCells,
+          updatedFormulaRows: kFormulas.length,
           timestamp_madrid: ts,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
