@@ -688,9 +688,9 @@ async function syncProviderEvent(
   const existingRow = index.providersById.get(entityId);
 
   const clearProviderRow = (r: number) => {
-    // Borrado visual limpio: vaciar A:I y K:M preservando fórmula protegida en J
+    // Borrado visual limpio: vaciar A:I y K:P preservando fórmula protegida en J
     batch.raw.push({ range: `Proveedores!A${r}:I${r}`, values: [["", "", "", "", "", "", "", "", ""]] });
-    batch.raw.push({ range: `Proveedores!K${r}:M${r}`, values: [["", "", ""]] });
+    batch.raw.push({ range: `Proveedores!K${r}:P${r}`, values: [["", "", "", "", "", ""]] });
     index.providersById.delete(entityId);
     index.freeProviderRows.push(r);
   };
@@ -734,6 +734,22 @@ async function syncProviderEvent(
   batch.raw.push({ range: `Proveedores!K${row}:K${row}`, values: [["ACTIVO"]] });
   batch.userEntered.push({ range: `Proveedores!L${row}:L${row}`, values: [[toISODate(p.created_at)]] });
   batch.raw.push({ range: `Proveedores!M${row}:M${row}`, values: [[ts]] });
+
+  // KPIs del proveedor en N:P (Consumo Reposición 30d €, Insumos Bajo Mínimo, Variación Precio %)
+  const { data: kpi } = await supabase
+    .from("v_provider_kpis_summary")
+    .select("restock_30d_cost, low_stock_count, avg_price_variation_pct")
+    .eq("provider_id", entityId)
+    .maybeSingle();
+
+  const restock30d = toNum(kpi?.restock_30d_cost, 0);
+  const lowStockCount = Math.round(toNum(kpi?.low_stock_count, 0));
+  const avgPriceVarDecimal = toNum(kpi?.avg_price_variation_pct, 0) / 100;
+
+  batch.userEntered.push({
+    range: `Proveedores!N${row}:P${row}`,
+    values: [[restock30d, lowStockCount, avgPriceVarDecimal]],
+  });
 
   // Propagar renombrado del proveedor hacia Insumos!N
   if (prevName && name && prevName.toLowerCase() !== name.toLowerCase()) {
@@ -1304,12 +1320,66 @@ serve(async (req) => {
       );
     }
 
+    if (mode === "provider_kpis_sync") {
+      // Inicializa cabeceras Proveedores!N1:P1 y sincroniza KPIs de todos los proveedores
+      const { data: kpis } = await supabase
+        .from("v_provider_kpis_summary")
+        .select("provider_id, restock_30d_cost, low_stock_count, avg_price_variation_pct");
+
+      const kpiMap = new Map<string, { restock_30d_cost: number; low_stock_count: number; avg_price_variation_pct: number }>();
+      for (const k of kpis || []) {
+        kpiMap.set(k.provider_id, {
+          restock_30d_cost: toNum(k.restock_30d_cost, 0),
+          low_stock_count: Math.round(toNum(k.low_stock_count, 0)),
+          avg_price_variation_pct: toNum(k.avg_price_variation_pct, 0),
+        });
+      }
+
+      const maxProv = Math.max(2, index.nextProviderRow - 1);
+      const provRowToId = new Map<number, string>();
+      for (const [id, r] of index.providersById.entries()) provRowToId.set(r, id);
+
+      const kpiRows: (number | string)[][] = [];
+      for (let r = 2; r <= maxProv; r++) {
+        const id = provRowToId.get(r);
+        const k = id ? kpiMap.get(id) : undefined;
+        if (k) {
+          kpiRows.push([k.restock_30d_cost, k.low_stock_count, k.avg_price_variation_pct / 100]);
+        } else {
+          kpiRows.push(["", "", ""]);
+        }
+      }
+
+      batch.raw.push({
+        range: "Proveedores!N1:P1",
+        values: [["Consumo Reposición 30d (€)", "Insumos Bajo Mínimo", "Variación Precio (%)"]],
+      });
+      batch.userEntered.push({ range: `Proveedores!N2:P${maxProv}`, values: kpiRows });
+
+      await transport.batchWrite(batch.raw, batch.userEntered);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "provider_kpis_sync",
+          transport: transport.kind,
+          syncedProviders: index.providersById.size,
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (mode === "full_sync") {
-      // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), Tipo de cocción (Recetas!AD4) y Coste Ración Carta (Recetas!AE4)
+      // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), Tipo de cocción (Recetas!AD4), Coste Ración Carta (Recetas!AE4) y KPIs Proveedores (Proveedores!N1:P1)
       batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
       batch.raw.push({ range: "Subrecetas_Ref!I1:I1", values: [["Alérgenos"]] });
       batch.raw.push({ range: "Recetas!AD4:AD4", values: [["Tipo de cocción"]] });
       batch.raw.push({ range: "Recetas!AE4:AE4", values: [["Coste Ración Carta (€)"]] });
+      batch.raw.push({
+        range: "Proveedores!N1:P1",
+        values: [["Consumo Reposición 30d (€)", "Insumos Bajo Mínimo", "Variación Precio (%)"]],
+      });
 
       const [{ data: provs }, { data: ings }, { data: recs }] = await Promise.all([
         supabase.from("providers").select("id").order("name"),

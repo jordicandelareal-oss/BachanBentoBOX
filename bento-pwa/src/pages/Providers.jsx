@@ -1,44 +1,107 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useProviders } from '../hooks/useProviders';
-import { 
-  Truck, Phone, Mail, Package, AlertCircle, Loader2, 
-  ChevronRight, Search, Plus, X, Euro, CheckCircle2,
-  AlertTriangle, Filter, User, Clock, ArrowRight, Trash2, Edit2, MapPin, Globe, Save, MessageCircle
+import {
+  Truck, Phone, Mail, Package, AlertCircle, Loader2,
+  ChevronDown, Search, Plus, X, Euro, CheckCircle2,
+  AlertTriangle, User, ArrowRight, Trash2, MapPin, Globe,
+  Save, MessageCircle, TrendingUp, TrendingDown, BarChart3,
+  Link2, Unlink, Sparkles, Check, History
 } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import './Providers.css';
 
-// ─── Componente Toast Interno ──────────────────────────────────
+// ─── Helpers de formato ───────────────────────────────────────
+const formatEur = (value) => {
+  const num = Number(value || 0);
+  return `${num.toFixed(2).replace('.', ',')} €`;
+};
+
+const formatPct = (value) => {
+  const num = Number(value || 0);
+  const sign = num > 0 ? '+' : '';
+  return `${sign}${num.toFixed(1).replace('.', ',')}%`;
+};
+
+const formatShortDate = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
+};
+
+const computeNetCostPreview = (price, format, wastePct, calculationType) => {
+  const p = Number(price);
+  const f = Number(format);
+  if (!Number.isFinite(p) || !Number.isFinite(f) || p < 0 || f <= 0) return 0;
+  const waste = Math.min(Math.max(Number(wastePct) || 0, 0), 99);
+  const multiplier = calculationType === 'unidad' ? 1 : 1000;
+  return ((p / f) * multiplier) / (1 - waste / 100);
+};
+
+// ─── Componente Toast Interno (Vanilla CSS) ──────────────────
 const Toast = ({ message, type, onClose }) => {
   useEffect(() => {
-    const timer = setTimeout(onClose, 3000);
+    const timer = setTimeout(onClose, 3200);
     return () => clearTimeout(timer);
   }, [onClose]);
 
-  return (
-    <div className={`fixed bottom-6 right-6 z-[5000] flex items-center gap-3 px-6 py-4 rounded-2xl shadow-2xl animate-in slide-in-from-bottom-4 duration-300 ${
-      type === 'success' ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
-    }`}>
-      {type === 'success' ? <CheckCircle2 size={20} /> : <AlertTriangle size={20} />}
-      <span className="font-bold text-sm">{message}</span>
-    </div>
+  return createPortal(
+    <div className={`providers-toast ${type === 'success' ? 'is-success' : 'is-error'}`} role="status">
+      {type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+      <span>{message}</span>
+    </div>,
+    document.body
   );
 };
 
 export default function Providers() {
-  const { providers, loading, error, addProvider, updateProvider, fetchProviderDetails, fetchProviders, deleteProvider } = useProviders();
+  const {
+    providers,
+    loading,
+    addProvider,
+    updateProvider,
+    fetchProviderDetails,
+    fetchProviders,
+    updateIngredientPricing,
+    linkIngredientToProvider,
+    unlinkIngredientFromProvider,
+    deleteProvider,
+  } = useProviders();
+
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const [details, setDetails] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
-  const [showAdd, setShowAdd] = useState(false);
-  const [toast, setToast] = useState(null);
-  const [confirmDelete, setConfirmDelete] = useState(null); // ID del proveedor a borrar
-  const [isClosing, setIsClosing] = useState(false); // Para animación de cierre
-  const [isEditing, setIsEditing] = useState(false);
+
+  // Acordeón independiente dentro del modal de ficha
+  const [openSections, setOpenSections] = useState({
+    info: false,
+    kpis: false,
+    ingredients: true,
+  });
+
+  // Formulario editable de Datos del Proveedor (Sección 1)
   const [editForm, setEditForm] = useState(null);
-  
-  // Form state
+  const [savingProvider, setSavingProvider] = useState(false);
+
+  // Búsqueda interna y edición inline de precios (Sección 3)
+  const [ingredientSearch, setIngredientSearch] = useState('');
+  const [priceDrafts, setPriceDrafts] = useState({});
+  const [savingIngIds, setSavingIngIds] = useState({});
+  const [unlinkingIngIds, setUnlinkingIngIds] = useState({});
+
+  // Selector de vinculación rápida de insumos
+  const [showLinkPicker, setShowLinkPicker] = useState(false);
+  const [linkSearch, setLinkSearch] = useState('');
+  const [linkingIngIds, setLinkingIngIds] = useState({});
+
+  // Modales auxiliares y Toast
+  const [showAdd, setShowAdd] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+
   const [formData, setFormData] = useState({
     name: '',
     contact_person: '',
@@ -47,29 +110,37 @@ export default function Providers() {
     address: '',
     website: '',
     contact_info: '',
-    min_order: 0
+    min_order: 0,
   });
 
+  const toggleSection = useCallback((key) => {
+    setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
   const filteredProviders = useMemo(() => {
-    return providers.filter(p => 
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (p.contact_info && p.contact_info.toLowerCase().includes(searchTerm.toLowerCase()))
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return providers;
+    return providers.filter(p =>
+      (p.name || '').toLowerCase().includes(q) ||
+      (p.contact_person || '').toLowerCase().includes(q) ||
+      (p.phone || '').toLowerCase().includes(q) ||
+      (p.contact_info || '').toLowerCase().includes(q)
     );
   }, [providers, searchTerm]);
 
-  useEffect(() => {
-    if (selectedId) {
-      loadDetails(selectedId);
-      setIsEditing(false);
-    } else {
-      setDetails(null);
-      setIsEditing(false);
-      setEditForm(null);
-    }
-  }, [selectedId]);
+  const hydrateDrafts = useCallback((ingredientsList) => {
+    const drafts = {};
+    (ingredientsList || []).forEach(ing => {
+      drafts[ing.id] = {
+        purchase_price: ing.purchase_price !== null && ing.purchase_price !== undefined ? String(ing.purchase_price) : '0',
+        purchase_format: ing.purchase_format !== null && ing.purchase_format !== undefined ? String(ing.purchase_format) : '1',
+      };
+    });
+    setPriceDrafts(drafts);
+  }, []);
 
-  async function loadDetails(id) {
-    setDetailsLoading(true);
+  const loadDetails = useCallback(async (id, { silent = false } = {}) => {
+    if (!silent) setDetailsLoading(true);
     const res = await fetchProviderDetails(id);
     if (res.success) {
       setDetails(res);
@@ -81,96 +152,212 @@ export default function Providers() {
         address: res.provider.address || '',
         website: res.provider.website || '',
         contact_info: res.provider.contact_info || '',
-        min_order: res.provider.min_order || 0
+        min_order: res.provider.min_order ?? 0,
       });
+      hydrateDrafts(res.ingredients);
     } else {
-      setToast({ message: 'Error al cargar detalles', type: 'error' });
+      setToast({ message: 'Error al cargar la ficha del proveedor', type: 'error' });
     }
-    setDetailsLoading(false);
-  }
+    if (!silent) setDetailsLoading(false);
+  }, [fetchProviderDetails, hydrateDrafts]);
+
+  // Abrir/cerrar ficha del proveedor
+  useEffect(() => {
+    if (selectedId) {
+      setOpenSections({ info: false, kpis: false, ingredients: true });
+      setIngredientSearch('');
+      setShowLinkPicker(false);
+      setLinkSearch('');
+      loadDetails(selectedId);
+    } else {
+      setDetails(null);
+      setEditForm(null);
+      setPriceDrafts({});
+      setShowLinkPicker(false);
+    }
+  }, [selectedId, loadDetails]);
+
+  // Cierre con Esc y bloqueo de scroll del body mientras el modal está abierto
+  useEffect(() => {
+    if (!selectedId && !showAdd) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (showAdd) setShowAdd(false);
+        else if (selectedId) setSelectedId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [selectedId, showAdd]);
 
   const handleEditSubmit = async (e) => {
     e.preventDefault();
-    if (!editForm.name) {
-      setToast({ message: 'El nombre es obligatorio', type: 'error' });
+    if (!editForm?.name?.trim()) {
+      setToast({ message: 'El nombre del proveedor es obligatorio', type: 'error' });
       return;
     }
+    setSavingProvider(true);
     const res = await updateProvider(selectedId, {
-      name: editForm.name,
-      contact_person: editForm.contact_person,
-      phone: editForm.phone,
-      email: editForm.email,
-      address: editForm.address,
-      website: editForm.website,
-      contact_info: editForm.contact_info,
-      min_order: parseFloat(editForm.min_order) || 0
+      name: editForm.name.trim(),
+      contact_person: editForm.contact_person.trim() || null,
+      phone: editForm.phone.trim() || null,
+      email: editForm.email.trim() || null,
+      address: editForm.address.trim() || null,
+      website: editForm.website.trim() || null,
+      contact_info: editForm.contact_info.trim() || null,
+      min_order: parseFloat(editForm.min_order) || 0,
     });
+    setSavingProvider(false);
 
     if (res.success) {
-      setToast({ message: 'Proveedor actualizado con éxito', type: 'success' });
-      loadDetails(selectedId);
-      fetchProviders();
-      setIsEditing(false);
+      setToast({ message: 'Datos del proveedor actualizados', type: 'success' });
+      await Promise.all([loadDetails(selectedId, { silent: true }), fetchProviders()]);
     } else {
-      setToast({ message: 'Error al actualizar', type: 'error' });
+      setToast({ message: 'Error al actualizar: ' + res.error, type: 'error' });
+    }
+  };
+
+  const handleDraftChange = (ingId, field, value) => {
+    setPriceDrafts(prev => ({
+      ...prev,
+      [ingId]: {
+        ...(prev[ingId] || {}),
+        [field]: value,
+      },
+    }));
+  };
+
+  const isIngredientDirty = (ing) => {
+    const draft = priceDrafts[ing.id];
+    if (!draft) return false;
+    const origPrice = Number(ing.purchase_price || 0);
+    const origFormat = Number(ing.purchase_format || 1);
+    const nextPrice = Number(draft.purchase_price);
+    const nextFormat = Number(draft.purchase_format);
+    if (!Number.isFinite(nextPrice) || !Number.isFinite(nextFormat)) return false;
+    return Math.abs(nextPrice - origPrice) > 0.0001 || Math.abs(nextFormat - origFormat) > 0.0001;
+  };
+
+  const handleSaveIngredientPrice = async (ing) => {
+    const draft = priceDrafts[ing.id];
+    if (!draft) return;
+
+    const nextPrice = parseFloat(draft.purchase_price);
+    const nextFormat = parseFloat(draft.purchase_format);
+
+    if (Number.isNaN(nextPrice) || nextPrice < 0) {
+      setToast({ message: 'Introduce un precio de compra válido', type: 'error' });
+      return;
+    }
+    if (Number.isNaN(nextFormat) || nextFormat <= 0) {
+      setToast({ message: 'El formato de compra debe ser mayor que 0', type: 'error' });
+      return;
+    }
+
+    setSavingIngIds(prev => ({ ...prev, [ing.id]: true }));
+    const res = await updateIngredientPricing(ing.id, {
+      purchase_price: nextPrice,
+      purchase_format: nextFormat,
+    });
+    setSavingIngIds(prev => ({ ...prev, [ing.id]: false }));
+
+    if (res.success) {
+      setToast({ message: `Precio de ${ing.name} actualizado y sincronizado`, type: 'success' });
+      await Promise.all([loadDetails(selectedId, { silent: true }), fetchProviders()]);
+    } else {
+      setToast({ message: 'Error al actualizar precio: ' + res.error, type: 'error' });
+    }
+  };
+
+  const handleLinkIngredient = async (ing) => {
+    if (!details?.provider) return;
+    setLinkingIngIds(prev => ({ ...prev, [ing.id]: true }));
+    const res = await linkIngredientToProvider(ing.id, details.provider.id, details.provider.name);
+    setLinkingIngIds(prev => ({ ...prev, [ing.id]: false }));
+
+    if (res.success) {
+      setToast({ message: `${ing.name} vinculado a ${details.provider.name}`, type: 'success' });
+      await Promise.all([loadDetails(selectedId, { silent: true }), fetchProviders()]);
+    } else {
+      setToast({ message: 'No se pudo vincular el insumo', type: 'error' });
+    }
+  };
+
+  const handleUnlinkIngredient = async (ing) => {
+    setUnlinkingIngIds(prev => ({ ...prev, [ing.id]: true }));
+    const res = await unlinkIngredientFromProvider(ing.id);
+    setUnlinkingIngIds(prev => ({ ...prev, [ing.id]: false }));
+
+    if (res.success) {
+      setToast({ message: `${ing.name} desvinculado del proveedor`, type: 'success' });
+      await Promise.all([loadDetails(selectedId, { silent: true }), fetchProviders()]);
+    } else {
+      setToast({ message: 'Error al desvincular el insumo', type: 'error' });
     }
   };
 
   const handleAddSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name) {
+    if (!formData.name.trim()) {
       setToast({ message: 'El nombre es obligatorio', type: 'error' });
       return;
     }
-    
+
     const res = await addProvider({
-      name: formData.name,
-      contact_person: formData.contact_person,
-      phone: formData.phone,
-      email: formData.email,
-      address: formData.address,
-      website: formData.website,
-      contact_info: formData.contact_info,
-      min_order: parseFloat(formData.min_order) || 0
+      name: formData.name.trim(),
+      contact_person: formData.contact_person.trim() || null,
+      phone: formData.phone.trim() || null,
+      email: formData.email.trim() || null,
+      address: formData.address.trim() || null,
+      website: formData.website.trim() || null,
+      contact_info: formData.contact_info.trim() || null,
+      min_order: parseFloat(formData.min_order) || 0,
     });
-    
+
     if (res.success) {
       setToast({ message: '¡Proveedor guardado con éxito!', type: 'success' });
-      setFormData({ 
-        name: '', 
+      setFormData({
+        name: '',
         contact_person: '',
         phone: '',
         email: '',
         address: '',
         website: '',
-        contact_info: '', 
-        min_order: 0 
+        contact_info: '',
+        min_order: 0,
       });
-      
-      // Animación de cierre suave
+
       setIsClosing(true);
       setTimeout(() => {
         setShowAdd(false);
         setIsClosing(false);
-        fetchProviders(); // Refresh list to get updated counts
-      }, 300);
+        fetchProviders();
+      }, 250);
     } else {
-      console.error("❌ RLS/DB Error:", res.error);
-      setToast({ 
-        message: res.error.includes('RLS') ? 'Error de Permisos (RLS)' : 'No se pudo guardar', 
-        type: 'error' 
+      console.error('❌ RLS/DB Error:', res.error);
+      setToast({
+        message: res.error?.includes('RLS') ? 'Error de Permisos (RLS)' : 'No se pudo guardar el proveedor',
+        type: 'error',
       });
     }
   };
 
   const handleDelete = async () => {
     if (!confirmDelete) return;
-    
+
     const provider = providers.find(p => p.id === confirmDelete);
     if (provider && provider.ingredients_count > 0) {
-      setToast({ 
-        message: `No se puede eliminar: este proveedor tiene ${provider.ingredients_count} insumos asociados. Cambia los insumos de proveedor antes de borrar.`, 
-        type: 'error' 
+      setToast({
+        message: `No se puede eliminar: este proveedor tiene ${provider.ingredients_count} insumos asociados. Desvincula o cambia los insumos primero.`,
+        type: 'error',
       });
       setConfirmDelete(null);
       return;
@@ -179,11 +366,51 @@ export default function Providers() {
     const res = await deleteProvider(confirmDelete);
     if (res.success) {
       setToast({ message: 'Proveedor eliminado correctamente', type: 'success' });
+      if (selectedId === confirmDelete) setSelectedId(null);
     } else {
       setToast({ message: 'Error al eliminar: ' + res.error, type: 'error' });
     }
     setConfirmDelete(null);
   };
+
+  const filteredLinkedIngredients = useMemo(() => {
+    const list = details?.ingredients || [];
+    const q = ingredientSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(ing =>
+      (ing.name || '').toLowerCase().includes(q) ||
+      (ing.categories?.name || '').toLowerCase().includes(q)
+    );
+  }, [details?.ingredients, ingredientSearch]);
+
+  const filteredLinkableIngredients = useMemo(() => {
+    const list = details?.availableToLink || [];
+    const q = linkSearch.trim().toLowerCase();
+    const matches = q
+      ? list.filter(ing =>
+          (ing.name || '').toLowerCase().includes(q) ||
+          (ing.provider || '').toLowerCase().includes(q)
+        )
+      : list;
+    return matches.slice(0, 30);
+  }, [details?.availableToLink, linkSearch]);
+
+  const cleanPhone = (details?.provider?.phone || '').replace(/[^0-9+]/g, '');
+  const cleanWebsite = details?.provider?.website
+    ? (details.provider.website.startsWith('http') ? details.provider.website : `https://${details.provider.website}`)
+    : '';
+
+  const kpis = details?.kpis || {
+    restock_30d_cost: 0,
+    restock_month_cost: 0,
+    restock_total_cost: 0,
+    low_stock_count: 0,
+    avg_price_variation_pct: 0,
+    price_changes_count: 0,
+  };
+
+  const minOrderVal = Number(details?.provider?.min_order || 0);
+  const minOrderDiff = minOrderVal > 0 ? Math.max(minOrderVal - kpis.restock_30d_cost, 0) : 0;
 
   return (
     <div className="page-container fade-in providers-dashboard">
@@ -192,7 +419,7 @@ export default function Providers() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Proveedores</h1>
-          <p className="page-subtitle">Gestiona tu red de suministros y condiciones de compra</p>
+          <p className="page-subtitle">Gestiona tu red de suministros, precios y KPIs de compra</p>
         </div>
         <button className="btn-primary" onClick={() => setShowAdd(true)}>
           <Plus size={20} />
@@ -200,11 +427,11 @@ export default function Providers() {
         </button>
       </div>
 
-      {/* Toolbar / Search Premium */}
+      {/* Buscador Principal */}
       <div className="search-container-premium">
-        <input 
-          type="text" 
-          placeholder="Buscar proveedores por nombre o contacto..." 
+        <input
+          type="text"
+          placeholder="Buscar proveedores por nombre, contacto o teléfono..."
           className="search-input-premium"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
@@ -215,57 +442,86 @@ export default function Providers() {
       {/* Grid de Tarjetas */}
       {loading && providers.length === 0 ? (
         <div className="providers-grid">
-          {[1,2,3,4,5,6].map(i => <div key={i} className="skeleton-card h-48 bg-slate-100 rounded-3xl animate-pulse" />)}
+          {[1, 2, 3, 4, 5, 6].map(i => (
+            <div key={i} className="provider-skeleton-card" />
+          ))}
         </div>
       ) : filteredProviders.length > 0 ? (
         <div className="providers-grid">
-          {filteredProviders.map(p => (
-            <div 
-              key={p.id} 
-              className="provider-card-premium"
-              onClick={() => setSelectedId(p.id)}
-            >
-              <button 
-                className="btn-delete-card" 
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setConfirmDelete(p.id);
-                }}
-                title="Eliminar Proveedor"
+          {filteredProviders.map(p => {
+            const contactSummary = p.contact_person || p.phone || p.contact_info || 'Sin contacto';
+            const hasLowStock = Number(p.low_stock_count || 0) > 0;
+            const hasPriceChanges = Number(p.price_changes_count || 0) > 0;
+            const avgVar = Number(p.avg_price_variation_pct || 0);
+
+            return (
+              <div
+                key={p.id}
+                className="provider-card-premium"
+                onClick={() => setSelectedId(p.id)}
               >
-                <Trash2 size={18} />
-              </button>
+                <button
+                  className="btn-delete-card"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmDelete(p.id);
+                  }}
+                  title="Eliminar Proveedor"
+                >
+                  <Trash2 size={18} />
+                </button>
 
-              <div className="card-top">
-                <div className="icon-box">
-                  <Truck size={24} />
-                </div>
-                <div className="badge-count">
-                  <Package size={12} />
-                  <span>{p.ingredients_count} insumos</span>
-                </div>
-              </div>
-              
-              <div className="card-body">
-                <h3 className="name">{p.name}</h3>
-                <div className="contact-bits">
-                  <div className="bit">
-                    <User size={12} />
-                    <span>{p.contact_info || 'Sin contacto'}</span>
+                <div className="card-top">
+                  <div className="icon-box">
+                    <Truck size={24} />
                   </div>
-                  <div className="bit">
-                    <Euro size={12} />
-                    <span>Mín: {p.min_order || 0}€</span>
+                  <div className="badge-count">
+                    <Package size={12} />
+                    <span>{p.ingredients_count} insumos</span>
                   </div>
                 </div>
-              </div>
 
-              <div className="card-footer">
-                <span className="text-[10px] font-black uppercase text-slate-300">Detalles técnicos</span>
-                <ArrowRight size={16} className="text-slate-300 group-hover:text-sky-500 transition-all" />
+                <div className="card-body">
+                  <h3 className="name">{p.name}</h3>
+                  <div className="contact-bits">
+                    <div className="bit">
+                      <User size={12} />
+                      <span>{contactSummary}</span>
+                    </div>
+                    <div className="bit">
+                      <Euro size={12} />
+                      <span>Mín: {formatEur(p.min_order)}</span>
+                    </div>
+                  </div>
+
+                  {(hasLowStock || hasPriceChanges || Number(p.restock_30d_cost || 0) > 0) && (
+                    <div className="provider-card-kpis">
+                      {Number(p.restock_30d_cost || 0) > 0 && (
+                        <span className="provider-mini-pill is-info">
+                          30d: {formatEur(p.restock_30d_cost)}
+                        </span>
+                      )}
+                      {hasLowStock && (
+                        <span className="provider-mini-pill is-warn">
+                          Bajo mín: {p.low_stock_count}
+                        </span>
+                      )}
+                      {hasPriceChanges && (
+                        <span className={`provider-mini-pill ${avgVar > 0 ? 'is-danger' : avgVar < 0 ? 'is-success' : 'is-muted'}`}>
+                          Var: {formatPct(avgVar)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="card-footer">
+                  <span className="card-footer-label">Ficha, precios y KPIs</span>
+                  <ArrowRight size={16} className="card-footer-arrow" />
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className="empty-state">
@@ -275,299 +531,801 @@ export default function Providers() {
         </div>
       )}
 
-      {/* Side Drawer (Detalle) */}
-      {selectedId && (
-        <div className="drawer-overlay" onClick={() => setSelectedId(null)}>
-          <div className="drawer-content" onClick={e => e.stopPropagation()}>
-            {detailsLoading ? (
-              <div className="h-full flex flex-col items-center justify-center">
-                <Loader2 className="animate-spin text-sky-500 mb-4" size={40} />
-                <p className="font-black text-slate-400 uppercase text-[10px]">Cargando ficha...</p>
-              </div>
-            ) : details ? (
-              <div className="drawer-inner-wrapper">
-                {isEditing ? (
-                  // MODO EDICIÓN
-                  <div className="drawer-edit-form">
-                    <div className="drawer-header-dark">
-                      <div className="header-actions">
-                        <button className="btn-icon text-slate-400 hover:text-white" onClick={() => setIsEditing(false)}>
-                          <X size={20} />
-                        </button>
-                        <button className="btn-icon text-sky-400 hover:text-sky-300" onClick={handleEditSubmit}>
-                          <Save size={20} />
-                        </button>
-                      </div>
-                      <div className="header-info">
-                        <div className="avatar-lg bg-slate-800">
-                          <Edit2 size={32} className="text-slate-400" />
-                        </div>
-                        <div className="w-full">
-                          <input 
-                            className="edit-input-title"
-                            value={editForm.name}
-                            onChange={e => setEditForm({...editForm, name: e.target.value})}
-                            placeholder="Nombre del Proveedor"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                    
-                    <div className="drawer-body-scroll custom-scrollbar">
-                      <section className="detail-section">
-                        <h4>Datos de Contacto</h4>
-                        <div className="edit-grid">
-                          <div className="form-group">
-                            <label><User size={14}/> Persona de Contacto</label>
-                            <input 
-                              className="styled-input"
-                              value={editForm.contact_person}
-                              onChange={e => setEditForm({...editForm, contact_person: e.target.value})}
-                              placeholder="Ej: Paco (Ventas)"
-                            />
-                          </div>
-                          <div className="form-group">
-                            <label><Phone size={14}/> Teléfono</label>
-                            <input 
-                              className="styled-input"
-                              value={editForm.phone}
-                              onChange={e => setEditForm({...editForm, phone: e.target.value})}
-                              placeholder="+34 600 000 000"
-                            />
-                          </div>
-                          <div className="form-group">
-                            <label><Mail size={14}/> Correo Electrónico</label>
-                            <input 
-                              className="styled-input"
-                              type="email"
-                              value={editForm.email}
-                              onChange={e => setEditForm({...editForm, email: e.target.value})}
-                              placeholder="pedidos@empresa.com"
-                            />
-                          </div>
-                          <div className="form-group">
-                            <label><MapPin size={14}/> Dirección</label>
-                            <input 
-                              className="styled-input"
-                              value={editForm.address}
-                              onChange={e => setEditForm({...editForm, address: e.target.value})}
-                              placeholder="Calle principal, Ciudad"
-                            />
-                          </div>
-                          <div className="form-group">
-                            <label><Globe size={14}/> Sitio Web</label>
-                            <input 
-                              className="styled-input"
-                              value={editForm.website}
-                              onChange={e => setEditForm({...editForm, website: e.target.value})}
-                              placeholder="https://www.empresa.com"
-                            />
-                          </div>
-                          <div className="form-group">
-                            <label><Euro size={14}/> Pedido Mínimo (€)</label>
-                            <input 
-                              type="number"
-                              className="styled-input"
-                              value={editForm.min_order}
-                              onChange={e => setEditForm({...editForm, min_order: e.target.value})}
-                              placeholder="0.00"
-                            />
-                          </div>
-                        </div>
-                      </section>
-                      <button className="btn-primary w-full mt-4" onClick={handleEditSubmit}>
-                        Guardar Cambios
-                      </button>
-                    </div>
+      {/* ─── Modal Central de Ficha de Proveedor (Portal) ─── */}
+      {selectedId && createPortal(
+        <div
+          className="provider-modal-overlay"
+          onClick={() => setSelectedId(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ficha de proveedor"
+        >
+          <div
+            className="provider-modal-card"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header Fijo */}
+            <div className="provider-modal-header">
+              <div className="provider-modal-header-main">
+                <div className="provider-modal-avatar">
+                  <Truck size={26} />
+                </div>
+                <div className="provider-modal-title-wrap">
+                  <h2>{details?.provider?.name || 'Cargando proveedor...'}</h2>
+                  <div className="provider-modal-subtitle">
+                    <span>Socio Comercial</span>
+                    {details?.provider?.id && (
+                      <span>• ID: {details.provider.id.slice(0, 8)}</span>
+                    )}
+                    {details?.ingredients && (
+                      <span>• {details.ingredients.length} insumos</span>
+                    )}
                   </div>
-                ) : (
-                  // MODO VISTA
-                  <div className="drawer-view-mode">
-                    <div className="drawer-header-dark">
-                      <button className="close-btn" onClick={() => setSelectedId(null)}>
-                        <X size={20} />
-                      </button>
-                      <button className="edit-btn" onClick={() => setIsEditing(true)}>
-                        <Edit2 size={16} /> Editar
-                      </button>
-                      <div className="header-info">
-                        <div className="avatar-lg">
-                          <Truck size={32} />
+                </div>
+              </div>
+
+              <div className="provider-modal-header-actions">
+                {cleanPhone && (
+                  <>
+                    <a
+                      href={`tel:${cleanPhone}`}
+                      className="provider-header-icon-btn"
+                      title="Llamar"
+                    >
+                      <Phone size={17} />
+                    </a>
+                    <a
+                      href={`https://wa.me/${cleanPhone}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="provider-header-icon-btn is-whatsapp"
+                      title="WhatsApp"
+                    >
+                      <MessageCircle size={17} />
+                    </a>
+                  </>
+                )}
+                {details?.provider?.email && (
+                  <a
+                    href={`mailto:${details.provider.email}`}
+                    className="provider-header-icon-btn"
+                    title="Enviar correo"
+                  >
+                    <Mail size={17} />
+                  </a>
+                )}
+                {cleanWebsite && (
+                  <a
+                    href={cleanWebsite}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="provider-header-icon-btn"
+                    title="Abrir sitio web"
+                  >
+                    <Globe size={17} />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="provider-modal-close-btn"
+                  onClick={() => setSelectedId(null)}
+                  aria-label="Cerrar ficha de proveedor"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            {/* Cuerpo con Scroll Independiente */}
+            <div className="provider-modal-body custom-scrollbar">
+              {detailsLoading && !details ? (
+                <div className="provider-modal-loading">
+                  <Loader2 className="provider-spin" size={38} />
+                  <p>Cargando ficha, precios y KPIs...</p>
+                </div>
+              ) : details ? (
+                <div className="provider-accordion-stack">
+
+                  {/* ═══ SECCIÓN 1: DATOS DEL PROVEEDOR (Contraída por defecto) ═══ */}
+                  <section className="provider-accordion-card">
+                    <div
+                      className="provider-accordion-header"
+                      onClick={() => toggleSection('info')}
+                    >
+                      <button
+                        type="button"
+                        className="provider-accordion-trigger"
+                        aria-expanded={openSections.info}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSection('info');
+                        }}
+                      >
+                        <div className="provider-accordion-title-group">
+                          <span className="provider-accordion-icon">
+                            <User size={16} />
+                          </span>
+                          <span className="provider-accordion-title">Datos del Proveedor</span>
                         </div>
-                        <div className="header-text-container">
-                          <h2>{details.provider.name}</h2>
-                          <p>Socio Comercial • ID: {details.provider.id.slice(0,8)}</p>
-                        </div>
-                      </div>
-                      
-                      {/* Quick Actions Bar */}
-                      <div className="quick-actions">
-                        {details.provider.phone && (
-                          <a href={`tel:${details.provider.phone.replace(/[^0-9+]/g, '')}`} className="action-btn">
-                            <Phone size={18} />
+                        {!openSections.info && (
+                          <div className="provider-accordion-summary-pills">
+                            <span className={`provider-pill ${details.provider.contact_person ? '' : 'is-muted'}`}>
+                              {details.provider.contact_person || 'Sin contacto'}
+                            </span>
+                            {details.provider.phone && (
+                              <span className="provider-pill is-info">
+                                {details.provider.phone}
+                              </span>
+                            )}
+                            <span className="provider-pill">
+                              Mín: {formatEur(details.provider.min_order)}
+                            </span>
+                          </div>
+                        )}
+                      </button>
+
+                      <div className="provider-accordion-actions">
+                        {!openSections.info && cleanPhone && (
+                          <a
+                            href={`https://wa.me/${cleanPhone}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="provider-wa-pill-btn"
+                            title="Abrir WhatsApp"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <MessageCircle size={14} />
+                            <span>WhatsApp</span>
                           </a>
                         )}
-                        {details.provider.email && (
-                          <a href={`mailto:${details.provider.email}`} className="action-btn">
-                            <Mail size={18} />
-                          </a>
-                        )}
-                        {details.provider.website && (
-                          <a href={details.provider.website.startsWith('http') ? details.provider.website : `https://${details.provider.website}`} target="_blank" rel="noreferrer" className="action-btn">
-                            <Globe size={18} />
-                          </a>
-                        )}
+                        <span className={`provider-accordion-chevron ${openSections.info ? 'is-open' : ''}`}>
+                          <ChevronDown size={17} />
+                        </span>
                       </div>
                     </div>
 
-                    <div className="drawer-body-scroll custom-scrollbar">
-                      <section className="detail-section">
-                        <h4>Información de Contacto</h4>
-                        <div className="info-grid">
-                          <div className="info-item">
-                            <User size={14} />
-                            <div>
-                              <label>Persona de Contacto</label>
-                              <p className={!details.provider.contact_person ? 'text-sin-definir' : ''}>
-                                {details.provider.contact_person || 'Sin definir'}
-                              </p>
-                              {!details.provider.contact_person && (
-                                <button className="add-field-btn" onClick={() => setIsEditing(true)}>
-                                  <Plus size={12} /> Añadir
-                                </button>
+                    <div className={`provider-accordion-body ${openSections.info ? 'is-open' : ''}`}>
+                      <div className="provider-accordion-inner">
+                        {editForm && (
+                          <form className="provider-edit-form" onSubmit={handleEditSubmit}>
+                            <div className="provider-edit-grid">
+                              <div className="provider-field">
+                                <label><Truck size={13} /> Nombre de la Empresa *</label>
+                                <input
+                                  className="provider-input"
+                                  value={editForm.name}
+                                  onChange={e => setEditForm({ ...editForm, name: e.target.value })}
+                                  placeholder="Nombre del proveedor"
+                                  required
+                                />
+                              </div>
+
+                              <div className="provider-field">
+                                <label><User size={13} /> Persona de Contacto</label>
+                                <input
+                                  className="provider-input"
+                                  value={editForm.contact_person}
+                                  onChange={e => setEditForm({ ...editForm, contact_person: e.target.value })}
+                                  placeholder="Ej: Carlos (Comercial)"
+                                />
+                              </div>
+
+                              <div className="provider-field">
+                                <label><Phone size={13} /> Teléfono / WhatsApp</label>
+                                <input
+                                  className="provider-input"
+                                  value={editForm.phone}
+                                  onChange={e => setEditForm({ ...editForm, phone: e.target.value })}
+                                  placeholder="+34 600 000 000"
+                                />
+                              </div>
+
+                              <div className="provider-field">
+                                <label><Mail size={13} /> Correo Electrónico</label>
+                                <input
+                                  type="email"
+                                  className="provider-input"
+                                  value={editForm.email}
+                                  onChange={e => setEditForm({ ...editForm, email: e.target.value })}
+                                  placeholder="pedidos@proveedor.com"
+                                />
+                              </div>
+
+                              <div className="provider-field is-full">
+                                <label><MapPin size={13} /> Dirección</label>
+                                <input
+                                  className="provider-input"
+                                  value={editForm.address}
+                                  onChange={e => setEditForm({ ...editForm, address: e.target.value })}
+                                  placeholder="Calle, nave, código postal, ciudad"
+                                />
+                              </div>
+
+                              <div className="provider-field">
+                                <label><Globe size={13} /> Sitio Web</label>
+                                <input
+                                  className="provider-input"
+                                  value={editForm.website}
+                                  onChange={e => setEditForm({ ...editForm, website: e.target.value })}
+                                  placeholder="https://..."
+                                />
+                              </div>
+
+                              <div className="provider-field">
+                                <label><Euro size={13} /> Pedido Mínimo (€)</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  className="provider-input"
+                                  value={editForm.min_order}
+                                  onChange={e => setEditForm({ ...editForm, min_order: e.target.value })}
+                                  placeholder="0.00"
+                                />
+                              </div>
+
+                              <div className="provider-field is-full">
+                                <label><AlertCircle size={13} /> Notas / Condiciones de Entrega</label>
+                                <input
+                                  className="provider-input"
+                                  value={editForm.contact_info}
+                                  onChange={e => setEditForm({ ...editForm, contact_info: e.target.value })}
+                                  placeholder="Ej: Pedidos antes de las 14h, reparto martes y viernes..."
+                                />
+                              </div>
+                            </div>
+
+                            <div className="provider-edit-footer">
+                              <button
+                                type="submit"
+                                className="provider-save-btn"
+                                disabled={savingProvider}
+                              >
+                                {savingProvider ? <Loader2 size={16} className="provider-spin" /> : <Save size={16} />}
+                                <span>{savingProvider ? 'Guardando...' : 'Guardar datos del proveedor'}</span>
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* ═══ SECCIÓN 2: KPIS Y EVOLUCIÓN (Contraída por defecto) ═══ */}
+                  <section className="provider-accordion-card">
+                    <div
+                      className="provider-accordion-header"
+                      onClick={() => toggleSection('kpis')}
+                    >
+                      <button
+                        type="button"
+                        className="provider-accordion-trigger"
+                        aria-expanded={openSections.kpis}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSection('kpis');
+                        }}
+                      >
+                        <div className="provider-accordion-title-group">
+                          <span className="provider-accordion-icon is-kpi">
+                            <BarChart3 size={16} />
+                          </span>
+                          <span className="provider-accordion-title">KPIs y Evolución</span>
+                        </div>
+
+                        <div className="provider-accordion-summary-pills">
+                          <span className="provider-pill is-info">
+                            Consumo 30d: {formatEur(kpis.restock_30d_cost)}
+                          </span>
+                          <span className={`provider-pill ${kpis.low_stock_count > 0 ? 'is-warn' : 'is-success'}`}>
+                            Bajo mínimo: {kpis.low_stock_count}
+                          </span>
+                          <span
+                            className={`provider-pill ${
+                              kpis.price_changes_count === 0
+                                ? 'is-muted'
+                                : kpis.avg_price_variation_pct > 0
+                                  ? 'is-danger'
+                                  : kpis.avg_price_variation_pct < 0
+                                    ? 'is-success'
+                                    : 'is-muted'
+                            }`}
+                          >
+                            Var. precio: {formatPct(kpis.avg_price_variation_pct)}
+                          </span>
+                        </div>
+                      </button>
+
+                      <div className="provider-accordion-actions">
+                        <span className={`provider-accordion-chevron ${openSections.kpis ? 'is-open' : ''}`}>
+                          <ChevronDown size={17} />
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className={`provider-accordion-body ${openSections.kpis ? 'is-open' : ''}`}>
+                      <div className="provider-accordion-inner">
+                        <div className="provider-kpis-content">
+                          {/* Tarjetas de métricas principales */}
+                          <div className="provider-kpi-grid">
+                            <div className="provider-kpi-card">
+                              <span className="provider-kpi-label">Consumo Reposición 30d</span>
+                              <strong className="provider-kpi-value">{formatEur(kpis.restock_30d_cost)}</strong>
+                              <span className="provider-kpi-sub">
+                                {minOrderVal > 0
+                                  ? (minOrderDiff === 0
+                                    ? `Supera pedido mín. (${formatEur(minOrderVal)})`
+                                    : `Faltan ${formatEur(minOrderDiff)} para mín.`)
+                                  : `Mes actual: ${formatEur(kpis.restock_month_cost)}`}
+                              </span>
+                            </div>
+
+                            <div className="provider-kpi-card">
+                              <span className="provider-kpi-label">Reposición Acumulada</span>
+                              <strong className="provider-kpi-value">{formatEur(kpis.restock_total_cost)}</strong>
+                              <span className="provider-kpi-sub">
+                                Mes actual: {formatEur(kpis.restock_month_cost)}
+                              </span>
+                            </div>
+
+                            <div className={`provider-kpi-card ${kpis.low_stock_count > 0 ? 'is-warn-card' : ''}`}>
+                              <span className="provider-kpi-label">Insumos Bajo Mínimo</span>
+                              <strong className="provider-kpi-value">
+                                {kpis.low_stock_count}
+                                <small> / {details.ingredients.length}</small>
+                              </strong>
+                              <span className="provider-kpi-sub">
+                                {kpis.low_stock_count > 0 ? 'Requieren reposición' : 'Stock dentro de margen'}
+                              </span>
+                            </div>
+
+                            <div className="provider-kpi-card">
+                              <span className="provider-kpi-label">Variación Media Precios</span>
+                              <strong
+                                className={`provider-kpi-value ${
+                                  kpis.avg_price_variation_pct > 0
+                                    ? 'is-danger-text'
+                                    : kpis.avg_price_variation_pct < 0
+                                      ? 'is-success-text'
+                                      : ''
+                                }`}
+                              >
+                                {formatPct(kpis.avg_price_variation_pct)}
+                              </strong>
+                              <span className="provider-kpi-sub">
+                                {kpis.price_changes_count} {kpis.price_changes_count === 1 ? 'cambio registrado' : 'cambios registrados'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Detalle en 2 columnas: Evolución, Alertas, Ahorro y Reposiciones */}
+                          <div className="provider-kpi-details-grid">
+                            {/* Evolución de Precios */}
+                            <div className="provider-kpi-panel">
+                              <div className="provider-kpi-panel-head">
+                                <h5><History size={14} /> Evolución de Precios</h5>
+                                <span className="provider-panel-count">{details.priceHistory.length}</span>
+                              </div>
+                              {details.priceHistory.length > 0 ? (
+                                <div className="provider-kpi-list">
+                                  {details.priceHistory.slice(0, 8).map(h => {
+                                    const pct = Number(h.variation_percent || 0);
+                                    const isUp = pct > 0;
+                                    const isDown = pct < 0;
+                                    return (
+                                      <div key={h.id} className="provider-kpi-list-row">
+                                        <div className="provider-kpi-row-main">
+                                          <span className="provider-kpi-row-name">
+                                            {h.ingredient?.name || 'Insumo'}
+                                          </span>
+                                          <span className="provider-kpi-row-meta">
+                                            {formatShortDate(h.changed_at)} • {formatEur(h.old_purchase_price)} → {formatEur(h.new_purchase_price)}
+                                          </span>
+                                        </div>
+                                        <span className={`provider-var-badge ${isUp ? 'is-up' : isDown ? 'is-down' : ''}`}>
+                                          {isUp ? <TrendingUp size={12} /> : isDown ? <TrendingDown size={12} /> : null}
+                                          {formatPct(pct)}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <p className="provider-kpi-empty">
+                                  Sin cambios de precio registrados aún. Cada edición de precio se registrará aquí automáticamente.
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Alertas de Stock Mínimo */}
+                            <div className="provider-kpi-panel">
+                              <div className="provider-kpi-panel-head">
+                                <h5><AlertTriangle size={14} /> Alertas de Stock Mínimo</h5>
+                                <span className="provider-panel-count">{details.lowStockIngredients.length}</span>
+                              </div>
+                              {details.lowStockIngredients.length > 0 ? (
+                                <div className="provider-kpi-list">
+                                  {details.lowStockIngredients.map(item => (
+                                    <div key={item.id} className="provider-kpi-list-row">
+                                      <div className="provider-kpi-row-main">
+                                        <span className="provider-kpi-row-name">{item.name}</span>
+                                        <span className="provider-kpi-row-meta">
+                                          Stock: {Number(item.stock || 0)} {item.unit_short} / Mín: {Number(item.min_stock || 0)} {item.unit_short}
+                                        </span>
+                                      </div>
+                                      <span className="provider-restock-badge">
+                                        Reponer +{Math.ceil(item.suggested_restock)} {item.unit_short}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="provider-kpi-empty is-ok">
+                                  Todos los insumos con stock mínimo configurado están por encima del umbral.
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Oportunidades de Ahorro */}
+                            <div className="provider-kpi-panel">
+                              <div className="provider-kpi-panel-head">
+                                <h5><Sparkles size={14} /> Oportunidades de Ahorro</h5>
+                                <span className="provider-panel-count">{details.savingsOpportunities.length}</span>
+                              </div>
+                              {details.savingsOpportunities.length > 0 ? (
+                                <div className="provider-kpi-list">
+                                  {details.savingsOpportunities.map(opt => (
+                                    <div key={opt.ingredient_id} className="provider-kpi-list-row">
+                                      <div className="provider-kpi-row-main">
+                                        <span className="provider-kpi-row-name">{opt.ingredient_name}</span>
+                                        <span className="provider-kpi-row-meta">
+                                          Actual: {Number(opt.current_net_cost).toFixed(2)} {opt.unit_label} vs {opt.alt_provider_name}: {Number(opt.alt_net_cost).toFixed(2)} {opt.unit_label}
+                                        </span>
+                                      </div>
+                                      <span className="provider-var-badge is-down">
+                                        -{Number(opt.savings_pct).toFixed(1)}%
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="provider-kpi-empty">
+                                  Sin alternativas más económicas detectadas en otros proveedores del catálogo o historial.
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Últimas Reposiciones */}
+                            <div className="provider-kpi-panel">
+                              <div className="provider-kpi-panel-head">
+                                <h5><Package size={14} /> Últimas Reposiciones</h5>
+                                <span className="provider-panel-count">{details.restockLogs.length}</span>
+                              </div>
+                              {details.restockLogs.length > 0 ? (
+                                <div className="provider-kpi-list">
+                                  {details.restockLogs.slice(0, 8).map(log => {
+                                    const unitShort = log.ingredient?.calculation_type === 'unidad' ? 'ud' : 'g';
+                                    return (
+                                      <div key={log.id} className="provider-kpi-list-row">
+                                        <div className="provider-kpi-row-main">
+                                          <span className="provider-kpi-row-name">
+                                            {log.ingredient?.name || 'Insumo'}
+                                          </span>
+                                          <span className="provider-kpi-row-meta">
+                                            {formatShortDate(log.created_at)} • +{Number(log.quantity_added || 0)} {unitShort}
+                                          </span>
+                                        </div>
+                                        <span className="provider-cost-pill">
+                                          {formatEur(log.total_cost)}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <p className="provider-kpi-empty">
+                                  Aún no hay entradas de stock registradas. Las reposiciones en Operaciones aparecerán aquí automáticamente.
+                                </p>
                               )}
                             </div>
                           </div>
-                          <div className="info-item">
-                            <Phone size={14} />
-                            <div className="info-item-content">
-                              <div>
-                                <label>Teléfono</label>
-                                <p className={!details.provider.phone ? 'text-sin-definir' : ''}>
-                                  {details.provider.phone || 'Sin definir'}
-                                </p>
-                                {!details.provider.phone && (
-                                  <button className="add-field-btn" onClick={() => setIsEditing(true)}>
-                                    <Plus size={12} /> Añadir
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* ═══ SECCIÓN 3: INSUMOS ASOCIADOS (Expandida por defecto) ═══ */}
+                  <section className="provider-accordion-card">
+                    <div
+                      className="provider-accordion-header"
+                      onClick={() => toggleSection('ingredients')}
+                    >
+                      <button
+                        type="button"
+                        className="provider-accordion-trigger"
+                        aria-expanded={openSections.ingredients}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSection('ingredients');
+                        }}
+                      >
+                        <div className="provider-accordion-title-group">
+                          <span className="provider-accordion-icon is-ing">
+                            <Package size={16} />
+                          </span>
+                          <span className="provider-accordion-title">Insumos Asociados</span>
+                        </div>
+                        <div className="provider-accordion-summary-pills">
+                          <span className="provider-pill">
+                            {details.ingredients.length} {details.ingredients.length === 1 ? 'insumo' : 'insumos'}
+                          </span>
+                          {kpis.low_stock_count > 0 && (
+                            <span className="provider-pill is-warn">
+                              {kpis.low_stock_count} bajo mín.
+                            </span>
+                          )}
+                        </div>
+                      </button>
+
+                      <div className="provider-accordion-actions">
+                        <button
+                          type="button"
+                          className={`provider-link-toggle-btn ${showLinkPicker ? 'is-active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenSections(prev => ({ ...prev, ingredients: true }));
+                            setShowLinkPicker(prev => !prev);
+                          }}
+                        >
+                          <Link2 size={14} />
+                          <span>{showLinkPicker ? 'Cerrar selector' : 'Vincular insumo'}</span>
+                        </button>
+                        <span className={`provider-accordion-chevron ${openSections.ingredients ? 'is-open' : ''}`}>
+                          <ChevronDown size={17} />
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className={`provider-accordion-body ${openSections.ingredients ? 'is-open' : ''}`}>
+                      <div className="provider-accordion-inner">
+                        <div className="provider-ingredients-content">
+                          {/* Panel rápido para vincular insumos existentes a este proveedor */}
+                          {showLinkPicker && (
+                            <div className="provider-link-picker">
+                              <div className="provider-link-picker-head">
+                                <span>Añadir insumo existente a <strong>{details.provider.name}</strong></span>
+                                <span className="provider-link-picker-count">
+                                  {details.availableToLink.length} disponibles
+                                </span>
+                              </div>
+                              <div className="provider-inline-search">
+                                <Search size={15} />
+                                <input
+                                  type="text"
+                                  value={linkSearch}
+                                  onChange={e => setLinkSearch(e.target.value)}
+                                  placeholder="Buscar insumo para vincular (ej: Arroz, Salmón...)"
+                                  autoFocus
+                                />
+                              </div>
+                              <div className="provider-link-picker-list custom-scrollbar">
+                                {filteredLinkableIngredients.length > 0 ? (
+                                  filteredLinkableIngredients.map(avail => {
+                                    const isLinking = !!linkingIngIds[avail.id];
+                                    return (
+                                      <div key={avail.id} className="provider-link-option">
+                                        <div className="provider-link-option-info">
+                                          <span className="provider-link-option-name">{avail.name}</span>
+                                          <span className="provider-link-option-meta">
+                                            {avail.provider ? `Actual: ${avail.provider}` : 'Sin proveedor'} • {formatEur(avail.purchase_price)}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          className="provider-link-add-btn"
+                                          disabled={isLinking}
+                                          onClick={() => handleLinkIngredient(avail)}
+                                        >
+                                          {isLinking ? <Loader2 size={13} className="provider-spin" /> : <Plus size={13} />}
+                                          <span>Vincular</span>
+                                        </button>
+                                      </div>
+                                    );
+                                  })
+                                ) : (
+                                  <p className="provider-kpi-empty">No se encontraron insumos disponibles con ese filtro.</p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Búsqueda rápida interna de insumos vinculados */}
+                          {details.ingredients.length > 0 && (
+                            <div className="provider-ingredients-toolbar">
+                              <div className="provider-inline-search">
+                                <Search size={15} />
+                                <input
+                                  type="text"
+                                  value={ingredientSearch}
+                                  onChange={e => setIngredientSearch(e.target.value)}
+                                  placeholder="Filtrar insumos de este proveedor..."
+                                />
+                                {ingredientSearch && (
+                                  <button
+                                    type="button"
+                                    className="provider-inline-clear"
+                                    onClick={() => setIngredientSearch('')}
+                                    aria-label="Limpiar búsqueda"
+                                  >
+                                    <X size={14} />
                                   </button>
                                 )}
                               </div>
-                              {details.provider.phone && (
-                                <a 
-                                  href={`https://wa.me/${details.provider.phone.replace(/[^0-9+]/g, '')}`} 
-                                  target="_blank" 
-                                  rel="noreferrer" 
-                                  className="wa-inline-btn"
-                                  title="Enviar WhatsApp"
-                                >
-                                  <MessageCircle size={16} />
-                                </a>
-                              )}
+                              <span className="provider-inline-hint">
+                                Edita precio o formato y pulsa Guardar para recalcular escandallos y sincronizar Sheets
+                              </span>
                             </div>
-                          </div>
-                          <div className="info-item">
-                            <Mail size={14} />
-                            <div>
-                              <label>Email</label>
-                              <p className={`truncate-text ${!details.provider.email ? 'text-sin-definir' : ''}`}>
-                                {details.provider.email || 'Sin definir'}
-                              </p>
-                              {!details.provider.email && (
-                                <button className="add-field-btn" onClick={() => setIsEditing(true)}>
-                                  <Plus size={12} /> Añadir
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          <div className="info-item full-width">
-                            <MapPin size={14} />
-                            <div>
-                              <label>Dirección</label>
-                              <p className={!details.provider.address ? 'text-sin-definir' : ''}>
-                                {details.provider.address || 'Sin definir'}
-                              </p>
-                              {!details.provider.address && (
-                                <button className="add-field-btn" onClick={() => setIsEditing(true)}>
-                                  <Plus size={12} /> Añadir
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          <div className="info-item">
-                            <Globe size={14} />
-                            <div>
-                              <label>Sitio Web</label>
-                              <p className={!details.provider.website ? 'text-sin-definir' : ''}>
-                                {details.provider.website || 'Sin definir'}
-                              </p>
-                              {!details.provider.website && (
-                                <button className="add-field-btn" onClick={() => setIsEditing(true)}>
-                                  <Plus size={12} /> Añadir
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </section>
+                          )}
 
-                      <section className="detail-section">
-                        <h4>Condiciones de Compra</h4>
-                        <div className="info-grid">
-                          <div className="info-item">
-                            <Euro size={14} />
-                            <div>
-                              <label>Pedido Mínimo</label>
-                              <p>{(Number(details.provider.min_order) || 0).toFixed(2)} €</p>
-                            </div>
-                          </div>
-                        </div>
-                      </section>
+                          {/* Lista con edición inline de precio y formato */}
+                          {filteredLinkedIngredients.length > 0 ? (
+                            <div className="provider-ing-list">
+                              {filteredLinkedIngredients.map(ing => {
+                                const draft = priceDrafts[ing.id] || {
+                                  purchase_price: String(ing.purchase_price ?? 0),
+                                  purchase_format: String(ing.purchase_format ?? 1),
+                                };
+                                const isUnit = ing.calculation_type === 'unidad';
+                                const formatUnit = isUnit ? 'ud' : 'g';
+                                const netUnitLabel = isUnit ? '€/ud' : '€/kg';
+                                const dirty = isIngredientDirty(ing);
+                                const isSaving = !!savingIngIds[ing.id];
+                                const isUnlinking = !!unlinkingIngIds[ing.id];
+                                const isLowStock = Number(ing.min_stock || 0) > 0 && Number(ing.stock || 0) <= Number(ing.min_stock || 0);
+                                const liveNetCost = dirty
+                                  ? computeNetCostPreview(draft.purchase_price, draft.purchase_format, ing.waste_percentage, ing.calculation_type)
+                                  : Number(ing.net_cost_per_unit || ing.cost_per_unit || 0);
 
-                      {details.provider.contact_info && !details.provider.phone && !details.provider.email && (
-                        <section className="detail-section">
-                          <h4>Datos Históricos</h4>
-                          <div className="info-item full-width">
-                            <AlertCircle size={14} className="text-amber-500" />
-                            <div>
-                              <label>Nota de Contacto (Legacy)</label>
-                              <p>{details.provider.contact_info}</p>
-                            </div>
-                          </div>
-                        </section>
-                      )}
+                                return (
+                                  <div
+                                    key={ing.id}
+                                    className={`provider-ing-row ${dirty ? 'is-dirty' : ''} ${isLowStock ? 'is-low-stock' : ''}`}
+                                  >
+                                    <div className="provider-ing-info">
+                                      <div className="provider-ing-name-line">
+                                        <span className="provider-ing-name">{ing.name}</span>
+                                        {ing.categories?.name && (
+                                          <span className="provider-ing-cat">{ing.categories.name}</span>
+                                        )}
+                                        {isLowStock && (
+                                          <span className="provider-ing-low-badge">
+                                            <AlertTriangle size={11} />
+                                            Stock: {Number(ing.stock || 0)}{formatUnit}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="provider-ing-meta">
+                                        <span>Merma: {Number(ing.waste_percentage || 0)}%</span>
+                                        <span>•</span>
+                                        <span className="provider-ing-net-cost">
+                                          Coste neto: <strong>{liveNetCost.toFixed(2).replace('.', ',')} {netUnitLabel}</strong>
+                                        </span>
+                                      </div>
+                                    </div>
 
-                      <section className="detail-section">
-                        <h4>Inventario Vinculado ({details.ingredients.length})</h4>
-                        <div className="product-stack">
-                          {details.ingredients.map(ing => (
-                            <div key={ing.id} className="product-row">
-                              <div>
-                                <p className="name">{ing.name}</p>
-                                <p className="waste">Merma: {Number(ing.waste_percentage || 0)}%</p>
-                              </div>
-                              <div className="price-tag">
-                                {(Number(ing.purchase_price) || 0).toFixed(2)}€
-                              </div>
+                                    <div className="provider-ing-editor">
+                                      <div className="provider-ing-input-group">
+                                        <label>Precio (€)</label>
+                                        <div className="provider-ing-input-wrap">
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            value={draft.purchase_price}
+                                            onChange={e => handleDraftChange(ing.id, 'purchase_price', e.target.value)}
+                                            onKeyDown={e => {
+                                              if (e.key === 'Enter' && dirty) {
+                                                e.preventDefault();
+                                                handleSaveIngredientPrice(ing);
+                                              }
+                                            }}
+                                            aria-label={`Precio de compra de ${ing.name}`}
+                                          />
+                                          <span className="provider-ing-unit">€</span>
+                                        </div>
+                                      </div>
+
+                                      <div className="provider-ing-input-group">
+                                        <label>Formato ({formatUnit})</label>
+                                        <div className="provider-ing-input-wrap">
+                                          <input
+                                            type="number"
+                                            step={isUnit ? '1' : '10'}
+                                            min="1"
+                                            value={draft.purchase_format}
+                                            onChange={e => handleDraftChange(ing.id, 'purchase_format', e.target.value)}
+                                            onKeyDown={e => {
+                                              if (e.key === 'Enter' && dirty) {
+                                                e.preventDefault();
+                                                handleSaveIngredientPrice(ing);
+                                              }
+                                            }}
+                                            aria-label={`Formato de compra de ${ing.name}`}
+                                          />
+                                          <span className="provider-ing-unit">{formatUnit}</span>
+                                        </div>
+                                      </div>
+
+                                      <div className="provider-ing-row-actions">
+                                        <button
+                                          type="button"
+                                          className={`provider-ing-save-btn ${dirty ? 'is-ready' : ''}`}
+                                          disabled={!dirty || isSaving}
+                                          onClick={() => handleSaveIngredientPrice(ing)}
+                                          title={dirty ? 'Guardar nuevo precio' : 'Sin cambios pendientes'}
+                                        >
+                                          {isSaving ? (
+                                            <Loader2 size={14} className="provider-spin" />
+                                          ) : (
+                                            <Check size={14} />
+                                          )}
+                                          <span>Guardar</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          className="provider-ing-unlink-btn"
+                                          disabled={isUnlinking}
+                                          onClick={() => handleUnlinkIngredient(ing)}
+                                          title="Desvincular de este proveedor"
+                                        >
+                                          {isUnlinking ? (
+                                            <Loader2 size={14} className="provider-spin" />
+                                          ) : (
+                                            <Unlink size={14} />
+                                          )}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
-                          ))}
-                          {details.ingredients.length === 0 && (
-                            <p className="text-sm text-slate-500 italic mt-2">No hay insumos asignados a este proveedor aún.</p>
+                          ) : details.ingredients.length > 0 ? (
+                            <p className="provider-kpi-empty">
+                              Ningún insumo coincide con “{ingredientSearch}”.
+                            </p>
+                          ) : (
+                            <div className="provider-ing-empty">
+                              <Package size={28} strokeWidth={1.5} />
+                              <p>No hay insumos asociados a este proveedor todavía.</p>
+                              <button
+                                type="button"
+                                className="provider-link-toggle-btn is-active"
+                                onClick={() => setShowLinkPicker(true)}
+                              >
+                                <Link2 size={14} />
+                                <span>Vincular primer insumo</span>
+                              </button>
+                            </div>
                           )}
                         </div>
-                      </section>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            ) : null}
+                  </section>
+
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Modal Alta (Bachan Style) */}
-      {showAdd && (
+      {showAdd && createPortal(
         <div className="modal-overlay" onClick={() => setShowAdd(false)}>
-          <div 
+          <div
             className={`modal-content-styled ${isClosing ? 'scale-out' : 'scale-in'}`}
             onClick={e => e.stopPropagation()}
           >
@@ -585,11 +1343,11 @@ export default function Providers() {
               <div className="modal-body-form">
                 <div className="form-group">
                   <label>Nombre de la Empresa *</label>
-                  <input 
+                  <input
                     className="styled-input"
                     placeholder="Ej: Mayorista Bachan S.L."
                     value={formData.name}
-                    onChange={e => setFormData({...formData, name: e.target.value})}
+                    onChange={e => setFormData({ ...formData, name: e.target.value })}
                     autoFocus
                     required
                   />
@@ -598,63 +1356,65 @@ export default function Providers() {
                 <div className="providers-form-grid-2">
                   <div className="form-group">
                     <label>Persona de Contacto</label>
-                    <input 
+                    <input
                       className="styled-input"
                       placeholder="Ej: Paco"
                       value={formData.contact_person}
-                      onChange={e => setFormData({...formData, contact_person: e.target.value})}
+                      onChange={e => setFormData({ ...formData, contact_person: e.target.value })}
                     />
                   </div>
                   <div className="form-group">
                     <label>Teléfono (WhatsApp)</label>
-                    <input 
+                    <input
                       className="styled-input"
                       placeholder="+34 600 000 000"
                       value={formData.phone}
-                      onChange={e => setFormData({...formData, phone: e.target.value})}
+                      onChange={e => setFormData({ ...formData, phone: e.target.value })}
                     />
                   </div>
                 </div>
 
                 <div className="form-group">
                   <label>Correo Electrónico</label>
-                  <input 
+                  <input
                     className="styled-input"
                     type="email"
                     placeholder="ejemplo@proveedor.com"
                     value={formData.email}
-                    onChange={e => setFormData({...formData, email: e.target.value})}
+                    onChange={e => setFormData({ ...formData, email: e.target.value })}
                   />
                 </div>
 
                 <div className="form-group">
                   <label>Dirección Física</label>
-                  <input 
+                  <input
                     className="styled-input"
                     placeholder="Calle, Ciudad, CP"
                     value={formData.address}
-                    onChange={e => setFormData({...formData, address: e.target.value})}
+                    onChange={e => setFormData({ ...formData, address: e.target.value })}
                   />
                 </div>
 
                 <div className="providers-form-grid-2">
                   <div className="form-group">
                     <label>Sitio Web</label>
-                    <input 
+                    <input
                       className="styled-input"
                       placeholder="https://..."
                       value={formData.website}
-                      onChange={e => setFormData({...formData, website: e.target.value})}
+                      onChange={e => setFormData({ ...formData, website: e.target.value })}
                     />
                   </div>
                   <div className="form-group">
                     <label>Pedido Mínimo (€)</label>
-                    <input 
+                    <input
                       type="number"
-                      className="styled-input font-black"
+                      step="0.01"
+                      min="0"
+                      className="styled-input"
                       placeholder="0.00"
                       value={formData.min_order}
-                      onChange={e => setFormData({...formData, min_order: e.target.value})}
+                      onChange={e => setFormData({ ...formData, min_order: e.target.value })}
                     />
                   </div>
                 </div>
@@ -666,10 +1426,12 @@ export default function Providers() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
+
       {/* Modal Confirmación Borrado */}
-      <ConfirmationModal 
+      <ConfirmationModal
         isOpen={!!confirmDelete}
         onClose={() => setConfirmDelete(null)}
         onConfirm={handleDelete}
