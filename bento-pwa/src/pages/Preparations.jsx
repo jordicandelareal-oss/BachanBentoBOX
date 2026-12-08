@@ -5,7 +5,7 @@ import { useIngredients } from '../hooks/useIngredients';
 import { useUnits } from '../hooks/useUnits';
 import { usePrepCategories } from '../hooks/usePrepCategories';
 import { useMenuCategories } from '../hooks/useMenuCategories';
-import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2 } from 'lucide-react';
+import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen } from 'lucide-react';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
@@ -15,6 +15,7 @@ import NumPad from '../components/Common/NumPad';
 import AllergenSelector from '../components/Common/AllergenSelector';
 import { AllergenBadges } from '../components/Common/AllergenBadges';
 import { computeRecipeAllergens } from '../lib/allergens';
+import { COOKING_TYPES, COOKING_TYPE_MAP, SUGGESTED_UTENSILS, isBentoFamilyCategory, formatPrepTime, normalizeUtensilsList } from '../lib/cookingMeta';
 import BentoMaker from '../components/BentoMaker/BentoMaker';
 import { compressImage, uploadImage } from '../lib/imageUtils';
 import '../styles/Common.css';
@@ -154,20 +155,44 @@ function RecipeMedia({ recipe, mode, isPublished, pvp, categoryBadge, onOpenLigh
   );
 }
 
-export function Preparations() {
-  const { recipes, loading, deleteRecipe, fetchRecipes, togglePublish } = useRecipes(['elaboracion', 'bento']);
+export function Preparations({ mode = 'elaboraciones' }) {
+  const isBentoMode = mode === 'bento_teishoku';
+  const { recipes, loading, deleteRecipe, fetchRecipes, togglePublish } = useRecipes(
+    isBentoMode ? 'bento' : 'elaboracion'
+  );
   const { categories: prepCats, reorderCategories: reorderPrepCategories } = usePrepCategories();
   const { categories: menuCats } = useMenuCategories();
   const [editingRecipe, setEditingRecipe] = useState(null);
-  const [activeTabId, setActiveTabId] = useState(null);
+  const [activeTabId, setActiveTabId] = useState(isBentoMode ? 'ALL' : null);
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState(getInitialViewMode);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
 
-  const handleViewModeChange = useCallback((mode) => {
-    setViewMode(mode);
+  const visibleCats = useMemo(() => {
+    const all = prepCats || [];
+    if (isBentoMode) {
+      const order = ['bentos', 'e-bentos', 'teishoku'];
+      return all
+        .filter(isBentoFamilyCategory)
+        .sort((a, b) => {
+          const ia = order.indexOf((a?.Name || '').trim().toLowerCase());
+          const ib = order.indexOf((b?.Name || '').trim().toLowerCase());
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+    }
+    return all.filter(c => !isBentoFamilyCategory(c));
+  }, [prepCats, isBentoMode]);
+
+  useEffect(() => {
+    setEditingRecipe(null);
+    setSearchTerm('');
+    setActiveTabId(isBentoMode ? 'ALL' : null);
+  }, [isBentoMode]);
+
+  const handleViewModeChange = useCallback((nextViewMode) => {
+    setViewMode(nextViewMode);
     try {
-      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+      localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextViewMode);
     } catch {
       // ignore storage errors
     }
@@ -179,10 +204,10 @@ export function Preparations() {
   const [saving, setSaving] = useState(false);
   const [pvpModalOpen, setPvpModalOpen] = useState(false);
   
-  const activeTabName = useMemo(() => 
-    (prepCats || []).find(c => c.id === activeTabId)?.Name || '',
-    [prepCats, activeTabId]
-  );
+  const activeTabName = useMemo(() => {
+    if (activeTabId === 'ALL') return 'Todos';
+    return (visibleCats || []).find(c => c.id === activeTabId)?.Name || '';
+  }, [visibleCats, activeTabId]);
 
   const prepCatNameById = useMemo(() => {
     const map = {};
@@ -191,20 +216,22 @@ export function Preparations() {
     });
     return map;
   }, [prepCats]);
-  
-  const isBentosTab = useMemo(() => 
-    activeTabName.toLowerCase() === 'bentos',
-    [activeTabName]
-  );
 
   const normalizedQuery = useMemo(() => normalizeSearchText(searchTerm), [searchTerm]);
   const isSearching = normalizedQuery.length > 0;
 
   useEffect(() => {
-    if (prepCats && prepCats.length > 0 && !activeTabId) {
-      setTimeout(() => setActiveTabId(prepCats[0].id), 0);
+    if (isBentoMode) {
+      if (!activeTabId) setActiveTabId('ALL');
+      return;
     }
-  }, [prepCats, activeTabId]);
+    if (visibleCats && visibleCats.length > 0) {
+      const stillValid = visibleCats.some(c => c.id === activeTabId);
+      if (!activeTabId || !stillValid) {
+        setTimeout(() => setActiveTabId(visibleCats[0].id), 0);
+      }
+    }
+  }, [visibleCats, activeTabId, isBentoMode]);
 
   const handleEditClose = useCallback(() => {
     setEditingRecipe(null);
@@ -213,11 +240,14 @@ export function Preparations() {
 
   const handleOpenEditor = useCallback((recipe = null) => {
     if (!recipe) {
-      setEditingRecipe({ name: '', portions: 1, items: [], preparation_category_Id: activeTabId });
+      const defaultCatId = isBentoMode
+        ? (activeTabId && activeTabId !== 'ALL' ? activeTabId : (visibleCats[0]?.id || ''))
+        : activeTabId;
+      setEditingRecipe({ name: '', portions: 1, items: [], preparation_category_Id: defaultCatId });
     } else {
       setEditingRecipe(recipe);
     }
-  }, [activeTabId]);
+  }, [activeTabId, isBentoMode, visibleCats]);
 
   const filteredRecipes = useMemo(() => {
     if (!recipes || !Array.isArray(recipes)) return [];
@@ -245,11 +275,12 @@ export function Preparations() {
       return [...startsWithMatches, ...containsMatches];
     }
 
-    return recipes.filter(r => 
-      r.preparation_category_Id === activeTabId && 
-      (isBentosTab ? r.recipe_type === 'bento' : r.recipe_type === 'elaboracion')
-    );
-  }, [recipes, activeTabId, isBentosTab, isSearching, normalizedQuery]);
+    if (isBentoMode && activeTabId === 'ALL') {
+      return recipes;
+    }
+
+    return recipes.filter(r => r.preparation_category_Id === activeTabId);
+  }, [recipes, activeTabId, isBentoMode, isSearching, normalizedQuery]);
 
   const handleDelete = useCallback(async () => {
     if (!confirmDelete) return;
@@ -293,9 +324,9 @@ export function Preparations() {
   };
 
   if (editingRecipe) {
-    if (editingRecipe.recipe_type === 'bento' || (isBentosTab && !editingRecipe.id)) {
+    if (isBentoMode || editingRecipe.recipe_type === 'bento') {
       return <BentoMaker 
-        recipe={editingRecipe.id ? editingRecipe : null} 
+        recipe={editingRecipe} 
         onClose={handleEditClose} 
       />;
     }
@@ -303,7 +334,7 @@ export function Preparations() {
     return <PreparationEditor 
       recipe={editingRecipe} 
       onClose={handleEditClose} 
-      prepCats={prepCats}
+      prepCats={visibleCats}
     />;
   }
 
@@ -323,8 +354,12 @@ export function Preparations() {
     <div className="page-container prep-page fade-in">
       <div className="page-header prep-page-header">
         <div>
-          <h1 className="page-title">Elaboraciones</h1>
-          <p className="page-subtitle">Gestiona la mise en place, recetas base y precios de venta (TPV)</p>
+          <h1 className="page-title">{isBentoMode ? 'Bento&Teishoku' : 'Elaboraciones'}</h1>
+          <p className="page-subtitle">
+            {isBentoMode
+              ? 'Ensamblaje de bentos, e-bentos y teishoku, escandallos, márgenes y carta TPV'
+              : 'Gestiona la mise en place, recetas base, fichas de cocina y precios de venta'}
+          </p>
         </div>
         <div className="prep-header-actions">
           <div className="prep-view-toggle" role="group" aria-label="Modo de visualización">
@@ -347,16 +382,22 @@ export function Preparations() {
               <LayoutGrid size={17} />
             </button>
           </div>
+          {!isBentoMode && (
+            <button
+              type="button"
+              className="btn-reorder-categories"
+              onClick={() => setOrderModalOpen(true)}
+              title="Ordenar categorías de elaboraciones"
+            >
+              <ArrowUpDown size={18} />
+              <span>Ordenar</span>
+            </button>
+          )}
           <button
-            type="button"
-            className="btn-reorder-categories"
-            onClick={() => setOrderModalOpen(true)}
-            title="Ordenar categorías de elaboraciones"
+            className="btn-icon-main"
+            onClick={() => handleOpenEditor()}
+            title={isBentoMode ? 'Nuevo Bento / Teishoku' : 'Nueva elaboración'}
           >
-            <ArrowUpDown size={18} />
-            <span>Ordenar</span>
-          </button>
-          <button className="btn-icon-main" onClick={() => handleOpenEditor()} title="Nueva elaboración">
             <Plus size={24} />
           </button>
         </div>
@@ -371,8 +412,8 @@ export function Preparations() {
           />
           <input
             type="search"
-            placeholder="Buscar elaboración por nombre..."
-            aria-label="Buscar elaboración por nombre"
+            placeholder={isBentoMode ? 'Buscar bento o teishoku por nombre...' : 'Buscar elaboración por nombre...'}
+            aria-label={isBentoMode ? 'Buscar bento o teishoku por nombre' : 'Buscar elaboración por nombre'}
             className="search-input preparations-search-input"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -391,7 +432,7 @@ export function Preparations() {
         </div>
         {isSearching && (
           <p className="preparations-search-meta" role="status" aria-live="polite">
-            Buscando en todas las categorías · {filteredRecipes.length}{' '}
+            Buscando en {isBentoMode ? 'Bento&Teishoku' : 'todas las categorías'} · {filteredRecipes.length}{' '}
             {filteredRecipes.length === 1 ? 'resultado' : 'resultados'}
           </p>
         )}
@@ -399,7 +440,19 @@ export function Preparations() {
 
       <div className={`category-tabs-wrapper ${isSearching ? 'preparations-tabs-dimmed' : ''}`}>
         <div className="category-tabs">
-          {(prepCats || []).map((cat, index) => (
+          {isBentoMode && (
+            <button
+              type="button"
+              className={`category-tab ${!isSearching && activeTabId === 'ALL' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTabId('ALL');
+                if (isSearching) setSearchTerm('');
+              }}
+            >
+              Todos
+            </button>
+          )}
+          {(visibleCats || []).map((cat, index) => (
             <button 
               key={cat?.id || index} 
               className={`category-tab ${!isSearching && activeTabId === cat?.id ? 'active' : ''}`}
@@ -446,6 +499,9 @@ export function Preparations() {
             const cost = Number(recipe?.cost_per_portion || 0);
             const pvp = Number(recipe?.sale_price || 0);
             const isPublished = Boolean(recipe?.is_published);
+            const cookingMeta = recipe?.cooking_type ? COOKING_TYPE_MAP[recipe.cooking_type] : null;
+            const prepTimeLabel = formatPrepTime(recipe?.prep_time_minutes);
+            const showCatBadge = isSearching || (isBentoMode && activeTabId === 'ALL');
             const yieldText = recipe?.yield_scenario === 'weight'
               ? (recipe.net_yield >= 1000 ? `${(recipe.net_yield / 1000).toFixed(2)} Kg` : `${recipe.net_yield || 0} g`)
               : `${recipe?.portions || 0} ${recipe?.unit_name || 'ud'}`;
@@ -465,7 +521,7 @@ export function Preparations() {
                     mode="grid"
                     isPublished={isPublished}
                     pvp={pvp}
-                    categoryBadge={isSearching ? recipeCategoryName : ''}
+                    categoryBadge={showCatBadge ? recipeCategoryName : ''}
                     onOpenLightbox={openLightbox}
                   />
 
@@ -475,6 +531,23 @@ export function Preparations() {
                       RINDE: {yieldText}
                       {(recipe?.platos_estimados > 0) && ` · 🍽️ ${recipe?.platos_estimados} platos`}
                     </p>
+                    {(cookingMeta || prepTimeLabel) && (
+                      <div className="prep-tech-chips">
+                        {cookingMeta && (
+                          <span
+                            className="prep-tech-chip"
+                            style={{ background: cookingMeta.bg, color: cookingMeta.color, borderColor: cookingMeta.border }}
+                          >
+                            {cookingMeta.emoji} {cookingMeta.label}
+                          </span>
+                        )}
+                        {prepTimeLabel && (
+                          <span className="prep-tech-chip time">
+                            <Clock size={10} /> {prepTimeLabel}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {Array.isArray(recipe?.allergens) && recipe.allergens.length > 0 && (
                       <div style={{ marginTop: '6px' }}>
                         <AllergenBadges allergens={recipe.allergens} size="xs" maxVisible={6} />
@@ -552,8 +625,21 @@ export function Preparations() {
                   <div className="prep-list-info">
                     <div className="prep-list-title-row">
                       <h3 className="prep-list-title">{recipe?.name || 'Receta sin nombre'}</h3>
-                      {isSearching && recipeCategoryName && (
+                      {showCatBadge && recipeCategoryName && (
                         <span className="preparations-category-pill">{recipeCategoryName}</span>
+                      )}
+                      {cookingMeta && (
+                        <span
+                          className="prep-tech-chip"
+                          style={{ background: cookingMeta.bg, color: cookingMeta.color, borderColor: cookingMeta.border }}
+                        >
+                          {cookingMeta.emoji} {cookingMeta.label}
+                        </span>
+                      )}
+                      {prepTimeLabel && (
+                        <span className="prep-tech-chip time">
+                          <Clock size={10} /> {prepTimeLabel}
+                        </span>
                       )}
                     </div>
                     <p className="prep-list-meta">
@@ -638,11 +724,11 @@ export function Preparations() {
                 {isSearching ? <Search size={30} /> : <CookingPot size={32} />}
               </div>
               <h3 className="text-slate-400 font-bold text-sm mb-1">
-                {isSearching ? 'Sin coincidencias' : 'No hay elaboraciones'}
+                {isSearching ? 'Sin coincidencias' : (isBentoMode ? 'No hay bentos ni teishoku' : 'No hay elaboraciones')}
               </h3>
               <p className="text-slate-400 text-xs max-w-[280px] mx-auto">
                 {isSearching
-                  ? `No se encontró ninguna elaboración cuyo nombre coincida con "${searchTerm.trim()}".`
+                  ? `No se encontró ningún resultado cuyo nombre coincida con "${searchTerm.trim()}".`
                   : `No se encontraron recetas para la categoría ${activeTabName || 'seleccionada'}.`}
               </p>
               {isSearching && (
@@ -678,7 +764,7 @@ export function Preparations() {
         isOpen={orderModalOpen}
         title="Ordenar Categorías de Elaboraciones"
         subtitle="Arrastra o usa las flechas para fijar el orden de pestañas y desplegables"
-        items={prepCats}
+        items={visibleCats}
         labelField="Name"
         onClose={() => setOrderModalOpen(false)}
         onSave={reorderPrepCategories}
@@ -711,6 +797,10 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
     adjustmentPercent, setAdjustmentPercent,
     totals, saveBento, loadRecipeItems,
     imageUrl, setImageUrl,
+    notes, setNotes,
+    prepTimeMinutes, setPrepTimeMinutes,
+    utensils, setUtensils,
+    cookingType, setCookingType,
     allergensAdded, setAllergensAdded,
     allergensRemoved, setAllergensRemoved,
     setItems
@@ -746,6 +836,24 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   // NumPad state: { field: 'portions'|'platos'|key_of_item, label: string }
   const [numPad, setNumPad] = useState(null);
   const [showPhoto, setShowPhoto] = useState(true);
+  const [utensilInput, setUtensilInput] = useState('');
+
+  const handleAddUtensil = (rawValue) => {
+    const clean = (rawValue || '').trim();
+    if (!clean) return;
+    setUtensils(prev => normalizeUtensilsList([...(prev || []), clean]));
+    setUtensilInput('');
+  };
+
+  const handleRemoveUtensil = (target) => {
+    setUtensils(prev => (prev || []).filter(u => u.toLowerCase() !== target.toLowerCase()));
+  };
+
+  const handleAdjustPrepTime = (delta) => {
+    const current = Number(prepTimeMinutes) || 0;
+    const next = Math.max(0, current + delta);
+    setPrepTimeMinutes(next > 0 ? String(next) : '');
+  };
 
   const openNumPad = (field, label) => setNumPad({ field, label });
   const closeNumPad = () => setNumPad(null);
@@ -1139,6 +1247,60 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                 </div>
               </div>
             )}
+
+            {/* DATOS TÉCNICOS DE COCINA: TIPO DE COCCIÓN Y TIEMPO */}
+            <div className="prep-tech-meta-block">
+              <div className="form-group mb-4">
+                <label className="form-label flex items-center gap-1.5">
+                  <Flame size={13} className="text-amber-600" />
+                  Tipo de cocción
+                </label>
+                <select
+                  value={cookingType}
+                  onChange={e => setCookingType(e.target.value)}
+                  className="form-input-premium form-select-premium"
+                >
+                  <option value="">— Seleccionar cocción —</option>
+                  {COOKING_TYPES.map(ct => (
+                    <option key={ct.value} value={ct.value}>
+                      {ct.emoji} {ct.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Clock size={13} className="text-sky-600" />
+                    Tiempo de la receta (min)
+                  </span>
+                  {formatPrepTime(prepTimeMinutes) && (
+                    <span className="prep-time-preview-pill">
+                      {formatPrepTime(prepTimeMinutes)}
+                    </span>
+                  )}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="10080"
+                  step="5"
+                  value={prepTimeMinutes}
+                  onChange={e => setPrepTimeMinutes(e.target.value)}
+                  className="form-input-premium"
+                  placeholder="Ej: 45"
+                />
+                <div className="prep-time-quick-row">
+                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(10)}>+10m</button>
+                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(30)}>+30m</button>
+                  <button type="button" className="prep-time-quick-btn" onClick={() => handleAdjustPrepTime(60)}>+1h</button>
+                  {prepTimeMinutes && (
+                    <button type="button" className="prep-time-quick-btn clear" onClick={() => setPrepTimeMinutes('')}>Limpiar</button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1334,6 +1496,93 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                 ))}
               </div>
             )}
+          </div>
+
+          {/* FICHA DE PREPARACIÓN Y UTENSILIOS (COLUMNA CENTRAL) */}
+          <div className="prep-kitchen-sheet">
+            <div className="prep-kitchen-sheet-header">
+              <BookOpen size={17} className="text-sky-600" />
+              <h4>Ficha de Elaboración y Utensilios</h4>
+            </div>
+
+            {/* Utensilios necesarios */}
+            <div className="form-group mb-5">
+              <label className="form-label flex items-center gap-1.5">
+                <Wrench size={13} className="text-slate-500" />
+                Utensilios necesarios
+              </label>
+
+              {(utensils || []).length > 0 && (
+                <div className="utensils-active-chips">
+                  {utensils.map(u => (
+                    <span key={u} className="utensil-chip active">
+                      <span>{u}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveUtensil(u)}
+                        aria-label={`Quitar ${u}`}
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="utensils-input-row">
+                <input
+                  type="text"
+                  value={utensilInput}
+                  onChange={e => setUtensilInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddUtensil(utensilInput);
+                    }
+                  }}
+                  className="form-input-premium"
+                  placeholder="Añadir utensilio o maquinaria (Enter)..."
+                />
+                <button
+                  type="button"
+                  className="btn-add-item-small"
+                  onClick={() => handleAddUtensil(utensilInput)}
+                  disabled={!utensilInput.trim()}
+                >
+                  <Plus size={14} /> Añadir
+                </button>
+              </div>
+
+              <div className="utensils-suggestions">
+                {SUGGESTED_UTENSILS.filter(
+                  s => !(utensils || []).some(u => u.toLowerCase() === s.toLowerCase())
+                ).map(sugg => (
+                  <button
+                    key={sugg}
+                    type="button"
+                    className="utensil-chip suggestion"
+                    onClick={() => handleAddUtensil(sugg)}
+                  >
+                    + {sugg}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Elaboración / Preparación */}
+            <div className="form-group">
+              <label className="form-label flex items-center gap-1.5">
+                <BookOpen size={13} className="text-slate-500" />
+                Elaboración / Preparación (Paso a paso)
+              </label>
+              <textarea
+                rows={6}
+                value={notes}
+                onChange={e => setNotes(e.target.value)}
+                className="form-input-premium prep-notes-textarea"
+                placeholder="Describe el procedimiento paso a paso, temperaturas, tiempos de reposo y puntos críticos en cocina..."
+              />
+            </div>
           </div>
         </div>
       </div>

@@ -27,6 +27,16 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
   const [netYield, setNetYield] = useState(initialRecipe?.net_yield || null)
   const [platosEstimados, setPlatosEstimados] = useState(initialRecipe?.platos_estimados || 0)
   const [imageUrl, setImageUrl] = useState(initialRecipe?.image_url || '')
+  const [notes, setNotes] = useState(initialRecipe?.notes || '')
+  const [prepTimeMinutes, setPrepTimeMinutes] = useState(
+    initialRecipe?.prep_time_minutes !== null && initialRecipe?.prep_time_minutes !== undefined
+      ? String(initialRecipe.prep_time_minutes)
+      : ''
+  )
+  const [utensils, setUtensils] = useState(
+    Array.isArray(initialRecipe?.utensils) ? initialRecipe.utensils : []
+  )
+  const [cookingType, setCookingType] = useState(initialRecipe?.cooking_type || '')
   const [allergensAdded, setAllergensAdded] = useState(
     Array.isArray(initialRecipe?.allergens_added) ? initialRecipe.allergens_added : []
   )
@@ -106,14 +116,19 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
   const saveBento = async (extraData = {}) => {
     if (!bentoName) throw new Error("Debes darle un nombre")
     
-    // 1. Prepare data and force Bento Category ID
+    const parsedPrepMins =
+      prepTimeMinutes !== '' && prepTimeMinutes !== null && prepTimeMinutes !== undefined
+        ? Math.max(0, Math.round(Number(prepTimeMinutes)))
+        : null;
+
+    // 1. Prepare data and preserve Bento&Teishoku family category (Bentos / E-Bentos / Teishoku)
     const dataToSave = { 
       id: initialRecipe?.id || undefined, // Clave única para evitar fallos de desincronización (v2.2.8)
       name: bentoName, 
       recipe_type: recipeType,
       sale_price: recipeType === 'elaboracion' ? 0 : salePrice,
       // FIX DEFINITIVO (I MAYÚSCULA): Sincronización obligatoria con la DB (Línea 109)
-      "preparation_category_Id": recipeType === 'bento' ? BENTO_CATEGORY_ID : (prepCategoryId || null),
+      "preparation_category_Id": recipeType === 'bento' ? (prepCategoryId || BENTO_CATEGORY_ID) : (prepCategoryId || null),
       menu_category_id: menuCategoryId || null,
       portions: portions,
       "Unid_Id": unitId || null,
@@ -123,6 +138,10 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
       cost_per_portion: totals.costPerPortion,
       platos_estimados: platosEstimados,
       image_url: imageUrl || null,
+      notes: notes?.trim() ? notes.trim() : null,
+      prep_time_minutes: Number.isFinite(parsedPrepMins) && parsedPrepMins > 0 ? parsedPrepMins : null,
+      utensils: Array.isArray(utensils) ? utensils.map(u => String(u).trim()).filter(Boolean) : [],
+      cooking_type: cookingType || null,
       allergens_added: Array.isArray(allergensAdded) ? allergensAdded : [],
       allergens_removed: Array.isArray(allergensRemoved) ? allergensRemoved : []
     };
@@ -292,6 +311,14 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
       setPlatosEstimados(initialRecipe.platos_estimados || 0);
       setImageUrl(initialRecipe.image_url || '');
       setMenuCategoryId(initialRecipe.menu_category_id || '');
+      setNotes(initialRecipe.notes || '');
+      setPrepTimeMinutes(
+        initialRecipe.prep_time_minutes !== null && initialRecipe.prep_time_minutes !== undefined
+          ? String(initialRecipe.prep_time_minutes)
+          : ''
+      );
+      setUtensils(Array.isArray(initialRecipe.utensils) ? initialRecipe.utensils : []);
+      setCookingType(initialRecipe.cooking_type || '');
       setAllergensAdded(Array.isArray(initialRecipe.allergens_added) ? initialRecipe.allergens_added : []);
       setAllergensRemoved(Array.isArray(initialRecipe.allergens_removed) ? initialRecipe.allergens_removed : []);
       // Ensure we store the cost from the database for comparison
@@ -315,6 +342,10 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
     netYield, setNetYield,
     platosEstimados, setPlatosEstimados,
     imageUrl, setImageUrl,
+    notes, setNotes,
+    prepTimeMinutes, setPrepTimeMinutes,
+    utensils, setUtensils,
+    cookingType, setCookingType,
     allergensAdded, setAllergensAdded,
     allergensRemoved, setAllergensRemoved,
     saveBento,

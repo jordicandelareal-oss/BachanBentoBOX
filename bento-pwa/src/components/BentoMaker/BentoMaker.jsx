@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { Package, Plus, Save, ChevronRight, ChevronDown, LayoutGrid, Trash2, TrendingUp, TrendingDown, DollarSign, Target, Info, Carrot, CookingPot, CheckCircle2, Loader2, Clock, Calculator } from 'lucide-react';
+import { Package, Plus, Save, ChevronRight, ChevronDown, LayoutGrid, Trash2, TrendingUp, TrendingDown, DollarSign, Target, Info, Carrot, CookingPot, CheckCircle2, Loader2, Clock, Calculator, BookOpen } from 'lucide-react';
 import PhotoSelector from '../Common/PhotoSelector';
 import SequentialSelector from '../Common/SequentialSelector';
 import NumPad from '../Common/NumPad';
 import AllergenSelector from '../Common/AllergenSelector';
 import { computeRecipeAllergens } from '../../lib/allergens';
+import { isBentoFamilyCategory, formatPrepTime } from '../../lib/cookingMeta';
 import useBentoMaker, { normalizeUnit } from '../../hooks/useBentoMaker';
 import { usePrepCategories } from '../../hooks/usePrepCategories';
 import { useMenuCategories } from '../../hooks/useMenuCategories';
@@ -25,11 +26,23 @@ export default function BentoMaker({ recipe = null, onClose }) {
     totals, saveBento, loadRecipeItems, initialCost,
     imageUrl, setImageUrl,
     menuCategoryId, setMenuCategoryId,
+    notes, setNotes,
+    prepTimeMinutes, setPrepTimeMinutes,
     allergensAdded, setAllergensAdded,
     allergensRemoved, setAllergensRemoved
   } = useBentoMaker(recipe, 'bento');
   
   const { categories: prepCats } = usePrepCategories();
+  const bentoFamilyCats = useMemo(() => {
+    const order = ['bentos', 'e-bentos', 'teishoku'];
+    return (prepCats || [])
+      .filter(isBentoFamilyCategory)
+      .sort((a, b) => {
+        const ia = order.indexOf((a?.Name || '').trim().toLowerCase());
+        const ib = order.indexOf((b?.Name || '').trim().toLowerCase());
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+  }, [prepCats]);
   const { categories: menuCategories } = useMenuCategories();
   const { units } = useUnits();
   const [isSaving, setIsSaving] = useState(false);
@@ -57,7 +70,8 @@ export default function BentoMaker({ recipe = null, onClose }) {
   );
   const [numPad, setNumPad] = useState(null); // { field: 'salePrice' | 'portions' | itemKey, label: string }
   const [isCatDropdownOpen, setIsCatDropdownOpen] = useState(false);
-  const [prepTime, setPrepTime] = useState(15);
+  const prepTime = Number(prepTimeMinutes) > 0 ? Number(prepTimeMinutes) : 15;
+  const setPrepTime = (val) => setPrepTimeMinutes(val ? String(val) : '');
 
   const openNumPad = (field, label) => setNumPad({ field, label });
   const closeNumPad = () => setNumPad(null);
@@ -330,7 +344,20 @@ export default function BentoMaker({ recipe = null, onClose }) {
             </div>
 
             <div>
-              <label className="form-label">Categoría del Menú</label>
+              <label className="form-label">Familia (Bento &amp; Teishoku)</label>
+              <select
+                value={prepCategoryId}
+                onChange={e => setPrepCategoryId(e.target.value)}
+                className="form-input-premium form-select-premium"
+              >
+                {bentoFamilyCats.map(c => (
+                  <option key={c.id} value={c.id}>{c.Name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="form-label">Categoría del Menú (TPV)</label>
               <div className="custom-dropdown-container">
                 <button
                   type="button"
@@ -477,6 +504,62 @@ export default function BentoMaker({ recipe = null, onClose }) {
                 })}
               </div>
             )}
+
+            {/* PREPARACIÓN / MONTAJE Y TIEMPO DE PASE */}
+            <div className="prep-kitchen-sheet">
+              <div className="prep-kitchen-sheet-header">
+                <BookOpen size={17} className="text-sky-600" />
+                <h4>Preparación / Montaje y Tiempo de Pase</h4>
+              </div>
+
+              <div className="form-group mb-4">
+                <label className="form-label flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Clock size={13} className="text-sky-600" />
+                    Tiempo de montaje / pase (min)
+                  </span>
+                  {formatPrepTime(prepTimeMinutes) && (
+                    <span className="prep-time-preview-pill">
+                      {formatPrepTime(prepTimeMinutes)}
+                    </span>
+                  )}
+                </label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="number"
+                    min="0"
+                    max="10080"
+                    step="5"
+                    value={prepTimeMinutes}
+                    onChange={e => setPrepTimeMinutes(e.target.value)}
+                    className="form-input-premium"
+                    style={{ maxWidth: '130px' }}
+                    placeholder="Ej: 15"
+                  />
+                  {[5, 10, 15, 20, 30].map(m => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`prep-time-quick-btn ${Number(prepTimeMinutes) === m ? 'active-preset' : ''}`}
+                      onClick={() => setPrepTimeMinutes(String(m))}
+                    >
+                      {m}m
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Notas de montaje / emplatado</label>
+                <textarea
+                  rows={5}
+                  value={notes}
+                  onChange={e => setNotes(e.target.value)}
+                  className="form-input-premium prep-notes-textarea"
+                  placeholder="Orden de montaje en bandeja/bento, guarniciones finales, salsa aparte, temperatura de pase..."
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>

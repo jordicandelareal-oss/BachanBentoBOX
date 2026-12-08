@@ -26,6 +26,7 @@ export function useRecipes(type = null) {
           id, name, recipe_type, cost_per_portion, portions, net_yield, yield_scenario, 
           "Unid_Id", preparation_category_Id, menu_category_id, is_published, 
           image_url, reference_image_url, platos_estimados, sale_price,
+          notes, prep_time_minutes, utensils, cooking_type,
           allergens, inherited_allergens, allergens_added, allergens_removed,
           unit:units!Unid_Id(name)
         `)

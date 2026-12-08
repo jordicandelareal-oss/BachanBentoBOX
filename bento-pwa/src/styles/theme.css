@@ -117,15 +117,23 @@ body {
 
 .desktop-nav {
   display: flex;
-  gap: 20px;
+  align-items: center;
+  gap: clamp(10px, 1.3vw, 18px);
 }
 
 .nav-link {
   text-decoration: none;
   color: rgba(255, 255, 255, 0.6);
-  font-size: 0.875rem;
+  font-size: 0.85rem;
   font-weight: 600;
+  white-space: nowrap;
   transition: all 0.2s;
+}
+
+@media (min-width: 1024px) {
+  .nav-header .container {
+    max-width: 1200px;
+  }
 }
 
 .nav-link.active {
@@ -177,6 +185,18 @@ body {
   }
   .mobile-icon-nav {
     display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    justify-content: flex-start !important;
+    gap: 4px !important;
+    padding-inline: 2px;
+  }
+  .mobile-icon-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .mobile-nav-item {
+    min-width: 48px;
+    flex: 1 0 auto;
   }
   .nav-top-row {
     justify-content: center;

@@ -2084,3 +2084,191 @@
     border-radius: 18px;
   }
 }
+
+/* ==========================================
+   CAMPOS TÉCNICOS DE COCINA (COCCIÓN, TIEMPO, UTENSILIOS, PREPARACIÓN)
+   ========================================== */
+.prep-tech-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.prep-tech-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  border: 1px solid #e2e8f0;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.prep-tech-chip.time {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.prep-tech-meta-block {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.prep-time-preview-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.prep-time-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.prep-time-quick-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.7rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.prep-time-quick-btn:hover {
+  background: var(--color-navy, #0c1c2e);
+  border-color: var(--color-navy, #0c1c2e);
+  color: #ffffff;
+}
+
+.prep-time-quick-btn.clear {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.prep-time-quick-btn.clear:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.prep-kitchen-sheet {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 2px solid #f1f5f9;
+}
+
+.prep-kitchen-sheet-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.prep-kitchen-sheet-header h4 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 850;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-navy, #0c1c2e);
+}
+
+.utensils-active-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.utensil-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  transition: all 0.15s ease;
+}
+
+.utensil-chip.active {
+  background: var(--color-navy, #0c1c2e);
+  color: #fefcf5;
+  border: 1px solid var(--color-navy, #0c1c2e);
+}
+
+.utensil-chip.active button {
+  background: rgba(255, 255, 255, 0.18);
+  border: none;
+  color: #ffffff;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.utensil-chip.active button:hover {
+  background: #ef4444;
+}
+
+.utensils-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+
+.utensils-input-row .form-input-premium {
+  flex: 1;
+  min-width: 0;
+}
+
+.utensils-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.utensil-chip.suggestion {
+  background: var(--color-paper, #fefcf5);
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  cursor: pointer;
+  font-size: 0.7rem;
+  padding: 4px 9px;
+}
+
+.utensil-chip.suggestion:hover {
+  border-color: var(--color-accent, #0ea5e9);
+  color: var(--color-navy, #0c1c2e);
+  background: #f0f9ff;
+}
+
+.prep-notes-textarea {
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+  line-height: 1.55;
+  font-family: var(--font-sans);
+  white-space: pre-wrap;
+}

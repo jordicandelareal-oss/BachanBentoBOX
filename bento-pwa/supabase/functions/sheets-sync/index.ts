@@ -108,6 +108,26 @@ function formatAllergensES(val: unknown): string {
     .join(", ");
 }
 
+function formatPrepTimeES(val: unknown): string {
+  if (val === null || val === undefined || val === "") return "";
+  const mins = Math.round(Number(val));
+  if (!Number.isFinite(mins) || mins <= 0) return "";
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${m}min` : `${h}h`;
+}
+
+function formatUtensilsES(val: unknown): string {
+  if (Array.isArray(val)) {
+    return val
+      .map((item) => cleanStr(item))
+      .filter((s) => s.length > 0)
+      .join(", ");
+  }
+  return cleanStr(val);
+}
+
 // ─── Interfaz de Transporte (Apps Script vs Google Sheets API v4) ────────────
 
 interface ValueRange {
@@ -666,9 +686,9 @@ async function syncRecipeEvent(
   };
 
   const clearHeaderRow = (r: number) => {
-    // Borrado visual limpio de O:W y AA:AC sin usar deleteRow() (no desplaza B:M)
+    // Borrado visual limpio de O:W y AA:AD sin usar deleteRow() (no desplaza B:M)
     batch.raw.push({ range: `Recetas!O${r}:W${r}`, values: [["", "", "", "", "", "", "", "", ""]] });
-    batch.raw.push({ range: `Recetas!AA${r}:AC${r}`, values: [["", "", ""]] });
+    batch.raw.push({ range: `Recetas!AA${r}:AD${r}`, values: [["", "", "", ""]] });
     index.recetaHeadersByRecipeId.delete(entityId);
     index.freeRecetaHeaderRows.push(r);
   };
@@ -719,6 +739,10 @@ async function syncRecipeEvent(
   const costPerPortion = toNum(rec.cost_per_portion, 0);
   const salePrice = toNum(rec.sale_price, 0);
   const allergensText = formatAllergensES(rec.allergens);
+  const notesText = cleanStr(rec.notes);
+  const prepTimeText = formatPrepTimeES(rec.prep_time_minutes);
+  const utensilsText = formatUtensilsES(rec.utensils);
+  const cookingTypeText = cleanStr(rec.cooking_type);
 
   if (rec.recipe_type === "elaboracion") {
     const isNewSub = !existingSubRow;
@@ -733,6 +757,9 @@ async function syncRecipeEvent(
       batch.userEntered.push({ range: `Subrecetas_Ref!G${subRow}:G${subRow}`, values: [[formulas.subrecetaPerGram(subRow)]] });
     }
     batch.raw.push({ range: `Subrecetas_Ref!H${subRow}:I${subRow}`, values: [[ts, allergensText]] });
+  } else if (existingSubRow) {
+    // Si una ficha pasó de 'elaboracion' a 'bento', retirarla limpiamente de Subrecetas_Ref
+    clearSubRow(existingSubRow);
   }
 
   const isNewHeader = !existingHeaderRow;
@@ -742,19 +769,29 @@ async function syncRecipeEvent(
   batch.raw.push({ range: `Recetas!O${hRow}:P${hRow}`, values: [[recipeName, categoryName]] });
   batch.userEntered.push({ range: `Recetas!Q${hRow}:Q${hRow}`, values: [[salePrice]] });
   if (isNewHeader) {
-    batch.raw.push({ range: `Recetas!R${hRow}:W${hRow}`, values: [[allergensText, cleanStr(rec.image_url), cleanStr(rec.notes), "", "", ""]] });
+    batch.raw.push({
+      range: `Recetas!R${hRow}:W${hRow}`,
+      values: [[allergensText, cleanStr(rec.image_url), notesText, prepTimeText, utensilsText, ""]],
+    });
   } else {
     batch.raw.push({ range: `Recetas!R${hRow}:R${hRow}`, values: [[allergensText]] });
     if (cleanStr(rec.image_url)) {
       batch.raw.push({ range: `Recetas!S${hRow}:S${hRow}`, values: [[cleanStr(rec.image_url)]] });
     }
-    if (cleanStr(rec.notes)) {
-      batch.raw.push({ range: `Recetas!T${hRow}:T${hRow}`, values: [[cleanStr(rec.notes)]] });
+    // Modo seguro en T:V: solo sobrescribe cuando Supabase trae valor (preserva texto manual previo si está vacío)
+    if (notesText) {
+      batch.raw.push({ range: `Recetas!T${hRow}:T${hRow}`, values: [[notesText]] });
+    }
+    if (prepTimeText) {
+      batch.raw.push({ range: `Recetas!U${hRow}:U${hRow}`, values: [[prepTimeText]] });
+    }
+    if (utensilsText) {
+      batch.raw.push({ range: `Recetas!V${hRow}:V${hRow}`, values: [[utensilsText]] });
     }
   }
   batch.raw.push({
-    range: `Recetas!AA${hRow}:AC${hRow}`,
-    values: [[rec.id, `${costPerPortion.toFixed(4)} (${yieldScenario})`, ts]],
+    range: `Recetas!AA${hRow}:AD${hRow}`,
+    values: [[rec.id, `${costPerPortion.toFixed(4)} (${yieldScenario})`, ts, cookingTypeText]],
   });
 
   const baseRations =
@@ -928,10 +965,58 @@ serve(async (req) => {
       );
     }
 
+    if (mode === "tech_sheet_sync") {
+      // Inicializa cabecera Recetas!AD4 ("Tipo de cocción") y sincroniza columna AD + limpia Subrecetas_Ref de bentos
+      const { data: recs } = await supabase
+        .from("recipes")
+        .select("id, recipe_type, cooking_type");
+
+      const recTypeMap = new Map<string, { recipe_type: string; cooking_type: string }>();
+      for (const r of recs || []) {
+        recTypeMap.set(r.id, { recipe_type: r.recipe_type, cooking_type: cleanStr(r.cooking_type) });
+      }
+
+      const maxHdr = Math.max(5, index.nextRecetaHeaderRow - 1);
+      const adCol: string[][] = [["Tipo de cocción"]];
+      const hdrRowToId = new Map<number, string>();
+      for (const [id, r] of index.recetaHeadersByRecipeId.entries()) hdrRowToId.set(r, id);
+      for (let r = 5; r <= maxHdr; r++) {
+        const id = hdrRowToId.get(r);
+        adCol.push([id ? (recTypeMap.get(id)?.cooking_type ?? "") : ""]);
+      }
+      batch.raw.push({ range: `Recetas!AD4:AD${maxHdr}`, values: adCol });
+
+      // Retirar de Subrecetas_Ref cualquier registro que ya no sea 'elaboracion'
+      let cleanedSub = 0;
+      for (const [id, subRow] of index.subrecetasById.entries()) {
+        const info = recTypeMap.get(id);
+        if (!info || info.recipe_type !== "elaboracion") {
+          batch.raw.push({ range: `Subrecetas_Ref!A${subRow}:F${subRow}`, values: [["", "", "", "", "", ""]] });
+          batch.raw.push({ range: `Subrecetas_Ref!H${subRow}:I${subRow}`, values: [["", ""]] });
+          cleanedSub++;
+        }
+      }
+
+      await transport.batchWrite(batch.raw, []);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "tech_sheet_sync",
+          transport: transport.kind,
+          syncedHeaders: index.recetaHeadersByRecipeId.size,
+          cleanedNonElabSubrecetas: cleanedSub,
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (mode === "full_sync") {
-      // Asegurar cabeceras de las columnas de Alérgenos en Insumos!W2 y Subrecetas_Ref!I1
+      // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1) y Tipo de cocción (Recetas!AD4)
       batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
       batch.raw.push({ range: "Subrecetas_Ref!I1:I1", values: [["Alérgenos"]] });
+      batch.raw.push({ range: "Recetas!AD4:AD4", values: [["Tipo de cocción"]] });
 
       const [{ data: provs }, { data: ings }, { data: recs }] = await Promise.all([
         supabase.from("providers").select("id").order("name"),

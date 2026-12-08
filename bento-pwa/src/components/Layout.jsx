@@ -5,7 +5,7 @@ import { useIngredients } from '../hooks/useIngredients'
 import { useRecipes } from '../hooks/useRecipes'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { processCommand } from '../lib/geminiClient'
-import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette } from 'lucide-react'
+import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed } from 'lucide-react'
 import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
@@ -216,6 +216,7 @@ export default function Layout() {
                 <NavLink to="/pos" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>TPV</NavLink>
                 <NavLink to="/customers" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Clientes</NavLink>
                 <NavLink to="/flyers" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Flyers</NavLink>
+                <NavLink to="/bento-teishoku" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Bento&amp;Teishoku</NavLink>
                 <NavLink to="/preparations" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Elaboraciones</NavLink>
                 <NavLink to="/ingredients" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Insumos</NavLink>
                 <NavLink to="/providers"   className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Proveedores</NavLink>
@@ -241,6 +242,10 @@ export default function Layout() {
               <NavLink to="/flyers" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
                 <Palette size={20} />
                 <span>Flyers</span>
+              </NavLink>
+              <NavLink to="/bento-teishoku" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
+                <UtensilsCrossed size={20} />
+                <span>Bento</span>
               </NavLink>
               <NavLink to="/preparations" className={({isActive}) => isActive ? "mobile-nav-item active" : "mobile-nav-item"}>
                 <CookingPot size={20} />

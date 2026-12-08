@@ -1137,3 +1137,9 @@
     padding: 13px 14px;
   }
 }
+
+.prep-time-quick-btn.active-preset {
+  background: var(--color-navy, #0c1c2e);
+  border-color: var(--color-navy, #0c1c2e);
+  color: #ffffff;
+}

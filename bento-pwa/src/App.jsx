@@ -112,10 +112,11 @@ function App() {
                 <Route path="pos"          element={<POS />} />
                 <Route path="ingredients"  element={<Ingredients />} />
                 <Route path="analytics"    element={<BusinessAnalytics />} />
-                <Route path="preparations" element={<Preparations />} />
-                <Route path="recipes"      element={<Recipes />} />
-                {/* Legacy: redirect /bento-maker → /preparations */}
-                <Route path="bento-maker"  element={<Navigate to="/preparations" replace />} />
+                <Route path="preparations"   element={<Preparations mode="elaboraciones" />} />
+                <Route path="bento-teishoku" element={<Preparations mode="bento_teishoku" />} />
+                <Route path="recipes"        element={<Recipes />} />
+                {/* Legacy: redirect /bento-maker → /bento-teishoku */}
+                <Route path="bento-maker"    element={<Navigate to="/bento-teishoku" replace />} />
                 <Route path="providers"    element={<Providers />} />
                 <Route path="operations"   element={<Operations />} />
                 <Route path="customers"    element={<Customers />} />
