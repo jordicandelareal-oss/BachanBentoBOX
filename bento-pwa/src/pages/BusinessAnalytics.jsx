@@ -40,6 +40,7 @@ import {
   ClipboardPaste
 } from 'lucide-react';
 
+import StockMrpPanel from '../components/Analytics/StockMrpPanel';
 import '../styles/Common.css';
 import './BusinessAnalytics.css';
 
@@ -47,6 +48,7 @@ export default function BusinessAnalytics() {
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activeMainTab, setActiveMainTab] = useState('sales'); // 'sales' | 'mrp'
   const [period, setPeriod] = useState('today'); // today, 7d, 30d, all
   const [menuItems, setMenuItems] = useState([]);
   const [customerList, setCustomerList] = useState([]);
@@ -382,8 +384,36 @@ export default function BusinessAnalytics() {
         </div>
       </div>
 
-      {/* ── Period Filter ─────────────────────── */}
-      <div className="period-filter">
+      {/* ── Main View Tabs: Ventas vs Previsión y Stock (MRP) ── */}
+      <div className="analytics-main-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMainTab === 'sales'}
+          className={`analytics-main-tab ${activeMainTab === 'sales' ? 'active' : ''}`}
+          onClick={() => setActiveMainTab('sales')}
+        >
+          <BarChart3 size={16} />
+          <span>Resumen y Ventas</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMainTab === 'mrp'}
+          className={`analytics-main-tab ${activeMainTab === 'mrp' ? 'active' : ''}`}
+          onClick={() => setActiveMainTab('mrp')}
+        >
+          <Package size={16} />
+          <span>Previsión y Stock (MRP)</span>
+        </button>
+      </div>
+
+      {activeMainTab === 'mrp' ? (
+        <StockMrpPanel orders={orders} menuItems={menuItems} />
+      ) : (
+        <>
+          {/* ── Period Filter ─────────────────────── */}
+          <div className="period-filter">
         {[
           { id: 'today', label: 'Hoy' },
           { id: '7d', label: '7 Días' },
@@ -802,6 +832,8 @@ export default function BusinessAnalytics() {
               </div>
             )}
           </div>
+        </>
+      )}
         </>
       )}
 

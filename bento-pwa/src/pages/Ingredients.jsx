@@ -115,6 +115,7 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
     provider_product_code: ingredient.provider_product_code || '',
     allergens: Array.isArray(ingredient.allergens) ? ingredient.allergens : [],
     allergens_reviewed: isNew ? true : Boolean(ingredient.allergens_reviewed),
+    stock_mode: ingredient.stock_mode === 'manual' ? 'manual' : 'auto',
   });
 
   const [scanning, setScanning] = useState(false);
@@ -251,6 +252,7 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
       provider_product_code: form.provider_product_code || null,
       allergens: Array.isArray(form.allergens) ? form.allergens : [],
       allergens_reviewed: Boolean(form.allergens_reviewed),
+      stock_mode: form.stock_mode === 'manual' ? 'manual' : 'auto',
     };
 
     console.log('Formulario enviado', payload);
@@ -681,6 +683,37 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
               reviewed={form.allergens_reviewed}
               onToggleReviewed={(val) => set('allergens_reviewed', val)}
             />
+          </div>
+
+          {/* Selector Modo Stock MRP: Automático vs Manual */}
+          <div className="stock-mode-card">
+            <div className="stock-mode-header">
+              <label className="stock-mode-title">Cálculo de Stock Mín / Máx (MRP)</label>
+              <span className={`stock-mode-pill ${form.stock_mode === 'manual' ? 'is-manual' : 'is-auto'}`}>
+                {form.stock_mode === 'manual' ? 'Manual (Protegido)' : 'Automático (MRP)'}
+              </span>
+            </div>
+            <div className="stock-mode-segmented">
+              <button
+                type="button"
+                className={`stock-mode-btn ${form.stock_mode === 'auto' ? 'active' : ''}`}
+                onClick={() => set('stock_mode', 'auto')}
+              >
+                Automático (MRP)
+              </button>
+              <button
+                type="button"
+                className={`stock-mode-btn ${form.stock_mode === 'manual' ? 'active is-manual' : ''}`}
+                onClick={() => set('stock_mode', 'manual')}
+              >
+                Manual
+              </button>
+            </div>
+            <p className="stock-mode-help">
+              {form.stock_mode === 'manual'
+                ? 'Protegido: no se sobrescribirá al aplicar recálculos masivos desde Analítica.'
+                : 'Se recalculará automáticamente según previsión de ventas y días de cobertura.'}
+            </p>
           </div>
 
           {/* Fila 4: PVP y Estado Tienda (v2.0.0) */}

@@ -780,13 +780,14 @@ async function syncIngredientEvent(
   const existingRow = index.insumosById.get(entityId);
 
   const clearInsumoRow = (r: number) => {
-    // Borrado visual limpio: vaciar A:J, M:W y columnas dinámicas X:AQ preservando fórmulas K:L
+    // Borrado visual limpio: vaciar A:J, M:W, columnas dinámicas X:AQ y MRP AR:AS preservando fórmulas K:L
     batch.raw.push({ range: `Insumos!A${r}:J${r}`, values: [["", "", "", "", "", "", "", "", "", ""]] });
     batch.raw.push({ range: `Insumos!M${r}:W${r}`, values: [["", "", "", "", "", "", "", "", "", "", ""]] });
     batch.raw.push({
       range: `Insumos!X${r}:AQ${r}`,
       values: [Array(DYNAMIC_PROVIDER_END_COL - DYNAMIC_PROVIDER_START_COL + 1).fill("")],
     });
+    batch.raw.push({ range: `Insumos!AR${r}:AS${r}`, values: [["", ""]] });
     index.insumosById.delete(entityId);
     index.insumoProviderByRow.delete(r);
     index.freeInsumoRows.push(r);
@@ -824,6 +825,8 @@ async function syncIngredientEvent(
   const purchasePrice = toNum(ing.purchase_price, 0);
   const wasteDecimal = toNum(ing.waste_percentage, 0) / 100;
   const stock = toNum(ing.stock, 0);
+  const minStock = toNum(ing.min_stock, 0);
+  const maxStock = toNum(ing.max_stock, 0);
   const lastUpdated = toISODate(ing.last_updated || ing.created_at);
 
   batch.raw.push({ range: `Insumos!A${row}:C${row}`, values: [[name, categoryName, subcategoryName]] });
@@ -856,6 +859,10 @@ async function syncIngredientEvent(
   batch.raw.push({
     range: `Insumos!U${row}:W${row}`,
     values: [[ing.id, `ACTIVO | ${ts}`, formatAllergensES(ing.allergens)]],
+  });
+  batch.userEntered.push({
+    range: `Insumos!AR${row}:AS${row}`,
+    values: [[minStock, maxStock]],
   });
 }
 
@@ -1370,9 +1377,64 @@ serve(async (req) => {
       );
     }
 
+    if (mode === "stock_minmax_sync") {
+      // Empuja las columnas MRP Insumos!AR:AS (Stock Mínimo y Stock Máximo) en un bloque contiguo
+      const { data: ings } = await supabase
+        .from("ingredients")
+        .select("id, min_stock, max_stock");
+
+      const stockMap = new Map<string, [number, number]>();
+      for (const i of ings || []) {
+        stockMap.set(i.id, [toNum(i.min_stock, 0), toNum(i.max_stock, 0)]);
+      }
+
+      let maxIns = 2;
+      for (const r of index.insumosById.values()) if (r > maxIns) maxIns = r;
+      const rowsByIdx: Array<[number | string, number | string]> = [];
+      for (let r = 3; r <= maxIns; r++) rowsByIdx.push(["", ""]);
+      for (const [id, r] of index.insumosById.entries()) {
+        const pair = stockMap.get(id);
+        if (pair) rowsByIdx[r - 3] = pair;
+      }
+
+      batch.raw.push({
+        range: "Insumos!AR1:AS2",
+        values: [
+          ["Control MRP", "Control MRP"],
+          ["Stock Mínimo", "Stock Máximo"],
+        ],
+      });
+      if (rowsByIdx.length > 0) {
+        batch.userEntered.push({
+          range: `Insumos!AR3:AS${maxIns}`,
+          values: rowsByIdx,
+        });
+      }
+
+      await transport.batchWrite(batch.raw, batch.userEntered);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "stock_minmax_sync",
+          transport: transport.kind,
+          syncedIngredients: index.insumosById.size,
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (mode === "full_sync") {
-      // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), Tipo de cocción (Recetas!AD4), Coste Ración Carta (Recetas!AE4) y KPIs Proveedores (Proveedores!N1:P1)
+      // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), MRP (Insumos!AR1:AS2), Tipo de cocción (Recetas!AD4), Coste Ración Carta (Recetas!AE4) y KPIs Proveedores (Proveedores!N1:P1)
       batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
+      batch.raw.push({
+        range: "Insumos!AR1:AS2",
+        values: [
+          ["Control MRP", "Control MRP"],
+          ["Stock Mínimo", "Stock Máximo"],
+        ],
+      });
       batch.raw.push({ range: "Subrecetas_Ref!I1:I1", values: [["Alérgenos"]] });
       batch.raw.push({ range: "Recetas!AD4:AD4", values: [["Tipo de cocción"]] });
       batch.raw.push({ range: "Recetas!AE4:AE4", values: [["Coste Ración Carta (€)"]] });

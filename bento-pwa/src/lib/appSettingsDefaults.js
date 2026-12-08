@@ -197,11 +197,20 @@ export const DEFAULT_OPERATIONS_UX_CONFIG = {
   landingRoute: '/',
 };
 
+export const DEFAULT_MRP_STOCK_CONFIG = {
+  defaultMinDays: 3,
+  defaultMaxDays: 7,
+  roundToPurchaseFormat: true,
+  categoryOverrides: {},
+  providerOverrides: {},
+};
+
 export const DEFAULT_APP_SETTINGS = {
   navigation_config: DEFAULT_NAVIGATION_CONFIG,
   costing_config: DEFAULT_COSTING_CONFIG,
   business_config: DEFAULT_BUSINESS_CONFIG,
   operations_ux_config: DEFAULT_OPERATIONS_UX_CONFIG,
+  mrp_stock_config: DEFAULT_MRP_STOCK_CONFIG,
 };
 
 const clampNumber = (val, min, max, fallback) => {
@@ -303,12 +312,50 @@ export function normalizeOperationsUxConfig(raw) {
   };
 }
 
+export function normalizeMrpOverrides(rawMap) {
+  if (!rawMap || typeof rawMap !== 'object') return {};
+  const clean = {};
+  for (const [id, entry] of Object.entries(rawMap)) {
+    if (!id || !entry || typeof entry !== 'object') continue;
+    const minVal = entry.minDays !== '' && entry.minDays !== null && entry.minDays !== undefined
+      ? clampNumber(entry.minDays, 0.5, 365, null)
+      : null;
+    const maxVal = entry.maxDays !== '' && entry.maxDays !== null && entry.maxDays !== undefined
+      ? clampNumber(entry.maxDays, 0.5, 365, null)
+      : null;
+    if (minVal !== null || maxVal !== null) {
+      clean[id] = {
+        ...(minVal !== null ? { minDays: minVal } : {}),
+        ...(maxVal !== null ? { maxDays: maxVal } : {}),
+      };
+    }
+  }
+  return clean;
+}
+
+export function normalizeMrpStockConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const defaultMinDays = clampNumber(src.defaultMinDays, 0.5, 180, DEFAULT_MRP_STOCK_CONFIG.defaultMinDays);
+  const defaultMaxDays = Math.max(
+    defaultMinDays,
+    clampNumber(src.defaultMaxDays, 0.5, 365, DEFAULT_MRP_STOCK_CONFIG.defaultMaxDays)
+  );
+  return {
+    defaultMinDays,
+    defaultMaxDays,
+    roundToPurchaseFormat: src.roundToPurchaseFormat !== undefined ? Boolean(src.roundToPurchaseFormat) : true,
+    categoryOverrides: normalizeMrpOverrides(src.categoryOverrides),
+    providerOverrides: normalizeMrpOverrides(src.providerOverrides),
+  };
+}
+
 export function normalizeAllAppSettings(rawMap = {}) {
   return {
     navigation_config: normalizeNavigationConfig(rawMap.navigation_config),
     costing_config: normalizeCostingConfig(rawMap.costing_config),
     business_config: normalizeBusinessConfig(rawMap.business_config),
     operations_ux_config: normalizeOperationsUxConfig(rawMap.operations_ux_config),
+    mrp_stock_config: normalizeMrpStockConfig(rawMap.mrp_stock_config),
   };
 }
 

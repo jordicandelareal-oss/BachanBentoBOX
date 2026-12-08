@@ -1005,3 +1005,111 @@
     font-size: 16px;
   }
 }
+
+/* ─── MRP Overrides Tables (Categorías / Proveedores) ─────────── */
+.mrp-overrides-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+}
+
+.mrp-overrides-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.mrp-overrides-head h4 {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-navy, #0f172a);
+}
+
+.mrp-overrides-head span {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.mrp-overrides-table {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 820px) {
+  .mrp-overrides-table {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.mrp-override-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.mrp-override-row.is-custom {
+  border-color: #7dd3fc;
+  background: #f0f9ff;
+}
+
+.mrp-override-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--color-navy, #0f172a);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mrp-override-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mrp-override-inputs label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #64748b;
+}
+
+.mrp-override-inputs input {
+  width: 64px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--color-navy, #0f172a);
+  text-align: right;
+  outline: none;
+}
+
+.mrp-override-inputs input:focus {
+  border-color: #0ea5e9;
+}

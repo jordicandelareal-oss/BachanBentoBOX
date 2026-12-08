@@ -112,6 +112,11 @@ function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = tru
   const unit         = ingredient.calculation_type === 'unidad' ? 'ud' : 'g';
   const providerName = ingredient.providers?.name || ingredient.provider || 'S/M';
   const categoryName = ingredient.category_name || ingredient.categories?.name || 'General';
+  const stockMode    = ingredient.stock_mode === 'manual' ? 'manual' : 'auto';
+  const toggleStockMode = () => {
+    const nextMode = stockMode === 'manual' ? 'auto' : 'manual';
+    updateIngredient(ingredient.id, { stock_mode: nextMode });
+  };
 
   return (
     <div className="stock-card">
@@ -134,8 +139,16 @@ function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = tru
           </div>
         </div>
 
-        {/* Badge de estado: abreviado tanto en móvil como en escritorio */}
-        <div className="stock-card__badge">
+        {/* Badge de estado + Modo MRP (Auto / Manual) */}
+        <div className="stock-card__badge" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <button
+            type="button"
+            onClick={toggleStockMode}
+            className={`stock-mode-badge-btn ${stockMode === 'manual' ? 'is-manual' : 'is-auto'}`}
+            title={stockMode === 'manual' ? 'Modo Manual (protegido contra recálculo MRP). Pulsa para cambiar a Auto.' : 'Modo Automático (MRP). Pulsa para proteger en Manual.'}
+          >
+            {stockMode === 'manual' ? 'MANUAL' : 'AUTO'}
+          </button>
           <span className={`stock-badge ${isLow ? 'stock-badge--low' : 'stock-badge--ok'}`}>
             {isLow ? 'REP' : 'OK'}
           </span>

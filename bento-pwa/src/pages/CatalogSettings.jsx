@@ -16,6 +16,7 @@ import {
 import { supabase } from '../lib/supabaseClient';
 import { useCatalogSettings } from '../hooks/useCatalogSettings';
 import { useMenuCategories } from '../hooks/useMenuCategories';
+import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
@@ -98,10 +99,12 @@ export default function CatalogSettings() {
     costingConfig,
     businessConfig,
     operationsUxConfig,
+    mrpStockConfig,
     savingKey,
     updateSetting,
     resetSetting,
   } = useAppSettings();
+  const { providers } = useProviders();
 
   // ── Estado: Categorías (100% intacto) ────────────────────────────
   const {
@@ -133,6 +136,7 @@ export default function CatalogSettings() {
   const [newWeightPreset, setNewWeightPreset] = useState('');
   const [businessDraft, setBusinessDraft] = useState(businessConfig);
   const [opsDraft, setOpsDraft] = useState(operationsUxConfig);
+  const [mrpDraft, setMrpDraft] = useState(mrpStockConfig);
 
   // Contador de tickets de TPV (pos_config)
   const [ticketNumber, setTicketNumber] = useState(null);
@@ -148,6 +152,7 @@ export default function CatalogSettings() {
   useEffect(() => { setCostingDraft(costingConfig); }, [costingConfig]);
   useEffect(() => { setBusinessDraft(businessConfig); }, [businessConfig]);
   useEffect(() => { setOpsDraft(operationsUxConfig); }, [operationsUxConfig]);
+  useEffect(() => { setMrpDraft(mrpStockConfig); }, [mrpStockConfig]);
 
   const fetchTicketSequence = useCallback(async () => {
     try {
@@ -308,6 +313,31 @@ export default function CatalogSettings() {
     } else {
       showToast('Error al guardar preferencias: ' + res.error, 'error');
     }
+  };
+
+  const handleMrpOverrideChange = (scopeKey, entityId, field, value) => {
+    setMrpDraft(prev => {
+      const currentScope = { ...(prev?.[scopeKey] || {}) };
+      const currentEntry = { ...(currentScope[entityId] || {}) };
+      if (value === '' || value === null || value === undefined) {
+        delete currentEntry[field];
+      } else {
+        currentEntry[field] = value;
+      }
+      if (currentEntry.minDays === undefined && currentEntry.maxDays === undefined) {
+        delete currentScope[entityId];
+      } else {
+        currentScope[entityId] = currentEntry;
+      }
+      return { ...prev, [scopeKey]: currentScope };
+    });
+  };
+
+  const handleSaveMrpConfig = async (e) => {
+    e.preventDefault();
+    const res = await updateSetting('mrp_stock_config', mrpDraft);
+    if (res.success) showToast('Reglas de cobertura MRP y redondeo guardadas');
+    else showToast('Error al guardar reglas MRP: ' + res.error, 'error');
   };
 
   // ── Handlers: Salud y Sync Google Sheets ─────────────────────────
@@ -1153,11 +1183,182 @@ export default function CatalogSettings() {
       )}
 
       {/* ═════════════════════════════════════════════════════════════
-          SECCIÓN 5: INVENTARIO, PROVEEDORES Y PREFERENCIAS UX
+          SECCIÓN 5: INVENTARIO, PROVEEDORES, MRP Y PREFERENCIAS UX
           ═════════════════════════════════════════════════════════════ */}
       {activeSection === 'operations_ux' && (
-        <form className="settings-panel-stack" onSubmit={handleSaveOpsUx}>
-          <div className="settings-card">
+        <div className="settings-panel-stack">
+          {/* Tarjeta 5A: Reposición Inteligente (MRP) — Cobertura y Redondeo */}
+          <form className="settings-card" onSubmit={handleSaveMrpConfig}>
+            <div className="settings-card-head">
+              <div>
+                <h2>Reposición Inteligente de Stock (MRP) — Cobertura y Redondeo</h2>
+                <p>
+                  Define cuántos días de venta debe cubrir el Stock Mínimo y el Stock Máximo. Prioridad de aplicación: <strong>Proveedor → Categoría de Insumo → Global</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="settings-btn-secondary"
+                onClick={async () => {
+                  const res = await resetSetting('mrp_stock_config');
+                  if (res.success) showToast('Reglas MRP restauradas (3 días mín / 7 días máx)');
+                }}
+              >
+                <RotateCcw size={15} />
+                <span>Restaurar</span>
+              </button>
+            </div>
+
+            <div className="settings-form-grid">
+              <div className="settings-field">
+                <label>Días Stock Mínimo Global (por defecto)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="180"
+                  className="settings-input"
+                  value={mrpDraft.defaultMinDays}
+                  onChange={e => setMrpDraft({ ...mrpDraft, defaultMinDays: e.target.value })}
+                />
+                <span className="settings-field-help">Punto de alerta de reposición cuando no hay regla específica.</span>
+              </div>
+
+              <div className="settings-field">
+                <label>Días Stock Máximo Global (por defecto)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="365"
+                  className="settings-input"
+                  value={mrpDraft.defaultMaxDays}
+                  onChange={e => setMrpDraft({ ...mrpDraft, defaultMaxDays: e.target.value })}
+                />
+                <span className="settings-field-help">Objetivo de cobertura total al realizar un pedido de reposición.</span>
+              </div>
+            </div>
+
+            <div className="settings-toggle-row">
+              <div>
+                <strong>Redondear Mín/Máx hacia arriba al formato de compra (purchase_format)</strong>
+                <p>
+                  Si el cálculo exige 1.200 g y compras en bolsas de 1.000 g, redondea hacia arriba al múltiplo exacto del envase (2.000 g).
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={mrpDraft.roundToPurchaseFormat}
+                className={`settings-switch ${mrpDraft.roundToPurchaseFormat ? 'is-on' : ''}`}
+                onClick={() => setMrpDraft(prev => ({ ...prev, roundToPurchaseFormat: !prev.roundToPurchaseFormat }))}
+              >
+                <span className="settings-switch-thumb" />
+              </button>
+            </div>
+
+            {/* Excepciones por Categoría de Insumo */}
+            <div className="mrp-overrides-block">
+              <div className="mrp-overrides-head">
+                <h4>Cobertura por Categoría de Insumo</h4>
+                <span>Deja vacío para usar los días globales ({mrpDraft.defaultMinDays}d / {mrpDraft.defaultMaxDays}d)</span>
+              </div>
+              <div className="mrp-overrides-table">
+                {(categories || []).map(cat => {
+                  const ov = mrpDraft.categoryOverrides?.[cat.id] || {};
+                  return (
+                    <div key={cat.id} className={`mrp-override-row ${(ov.minDays !== undefined || ov.maxDays !== undefined) ? 'is-custom' : ''}`}>
+                      <span className="mrp-override-name">
+                        <Folder size={14} /> {cat.name}
+                      </span>
+                      <div className="mrp-override-inputs">
+                        <label>
+                          <span>Mín (d)</span>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.5"
+                            max="180"
+                            placeholder={String(mrpDraft.defaultMinDays)}
+                            value={ov.minDays ?? ''}
+                            onChange={e => handleMrpOverrideChange('categoryOverrides', cat.id, 'minDays', e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          <span>Máx (d)</span>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.5"
+                            max="365"
+                            placeholder={String(mrpDraft.defaultMaxDays)}
+                            value={ov.maxDays ?? ''}
+                            onChange={e => handleMrpOverrideChange('categoryOverrides', cat.id, 'maxDays', e.target.value)}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Excepciones por Proveedor (Prioridad 1) */}
+            <div className="mrp-overrides-block">
+              <div className="mrp-overrides-head">
+                <h4>Cobertura por Proveedor (Prioridad máxima)</h4>
+                <span>Si un proveedor tiene días definidos, prevalecen sobre la categoría y el global</span>
+              </div>
+              <div className="mrp-overrides-table">
+                {(providers || []).map(prov => {
+                  const ov = mrpDraft.providerOverrides?.[prov.id] || {};
+                  return (
+                    <div key={prov.id} className={`mrp-override-row ${(ov.minDays !== undefined || ov.maxDays !== undefined) ? 'is-custom' : ''}`}>
+                      <span className="mrp-override-name">
+                        <Truck size={14} /> {prov.name}
+                      </span>
+                      <div className="mrp-override-inputs">
+                        <label>
+                          <span>Mín (d)</span>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.5"
+                            max="180"
+                            placeholder="Cat / Global"
+                            value={ov.minDays ?? ''}
+                            onChange={e => handleMrpOverrideChange('providerOverrides', prov.id, 'minDays', e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          <span>Máx (d)</span>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.5"
+                            max="365"
+                            placeholder="Cat / Global"
+                            value={ov.maxDays ?? ''}
+                            onChange={e => handleMrpOverrideChange('providerOverrides', prov.id, 'maxDays', e.target.value)}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="settings-card-footer">
+              <button type="submit" className="settings-btn-primary" disabled={savingKey === 'mrp_stock_config'}>
+                {savingKey === 'mrp_stock_config' ? <Loader2 size={16} className="settings-spin" /> : <Save size={16} />}
+                <span>Guardar Reglas MRP</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Tarjeta 5B: Reglas generales de Inventario, Proveedores y UX */}
+          <form className="settings-card" onSubmit={handleSaveOpsUx}>
             <div className="settings-card-head">
               <div>
                 <h2>Reglas de Inventario, Proveedores y Preferencias UX</h2>
@@ -1271,8 +1472,8 @@ export default function CatalogSettings() {
                 <span>Guardar Preferencias</span>
               </button>
             </div>
-          </div>
-        </form>
+          </form>
+        </div>
       )}
 
       {/* ═════════════════════════════════════════════════════════════
