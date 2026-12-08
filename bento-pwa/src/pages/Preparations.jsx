@@ -980,208 +980,39 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   };
 
   return (
-    <div className="page-container fade-in">
-      <div className="flex justify-between items-center mb-8">
+    <div className="page-container recipe-editor-wide fade-in">
+      <div className="cockpit-topbar">
         <button onClick={onClose} className="premium-ghost-btn">
           <ArrowLeft size={18} />
           <span>Volver al listado</span>
         </button>
+
+        <h2 className="cockpit-topbar-title" title={bentoName || 'Nueva Elaboración'}>
+          {bentoName || 'Nueva Elaboración'}
+        </h2>
+
+        <button
+          disabled={isSaving || isSaved}
+          onClick={handleSave}
+          className={`btn-primary bento-save-btn-top hidden md:inline-flex shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`}
+          style={{ opacity: (isSaving || isSaved) ? 0.8 : 1 }}
+        >
+          {isSaving ? (
+            <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Guardando...</span>
+          ) : isSaved ? (
+            <span className="flex items-center gap-2"><CheckCircle2 size={18} /> ¡Guardado!</span>
+          ) : (
+            <span className="flex items-center gap-2"><Save size={18} /> Guardar Elaboración</span>
+          )}
+        </button>
       </div>
 
-      <div className="preparations-editor-layout">
-        {/* PANEL IZQUIERDO: DATOS GENERALES */}
-          <div className="editor-left-panel space-y-6">
-            <div className="premium-form-card">
-              {showPhoto && (
-                <div className="mobile-only-photo animate-in fade-in zoom-in-95 duration-200">
-                  <PhotoSelector 
-                    imageUrl={imageUrl}
-                    onUpload={handleUpload}
-                    onRemove={handleRemoveImage}
-                    onHide={() => setShowPhoto(false)}
-                    isCircular={false}
-                    placeholder="Subir foto de la elaboración"
-                  />
-                </div>
-              )}
-              
-              <div className="form-group mb-4">
-                <label className="form-label">Nombre de la elaboración <span className="text-rose-500">*</span></label>
-                <input 
-                  type="text" 
-                  value={bentoName} 
-                  onChange={e => setBentoName(e.target.value)}
-                  className="form-input-premium"
-                  placeholder="Ej: Salsa Teriyaki..."
-                />
-              </div>
-              
-              <div className="form-group mb-6">
-                <label className="form-label">Categoría de Mise en Place <span className="text-rose-500">*</span></label>
-                <select 
-                  value={prepCategoryId}
-                  onChange={e => setPrepCategoryId(e.target.value)}
-                  className="form-input-premium form-select-premium"
-                >
-                  <option value="">Selecciona categoría...</option>
-                  {(prepCats || []).map(cat => <option key={cat.id} value={cat.id}>{cat.Name}</option>)}
-                </select>
-              </div>
-
-              {/* ESCENARIO DE SALIDA - BACK TO LEFT */}
-              <div className="form-group mb-6">
-                <label className="form-label">Escenario de Salida</label>
-                <div className="segmented-control">
-                  <button 
-                    className={`segment-btn ${yieldScenario === 'weight' ? 'active' : ''}`}
-                    onClick={() => setYieldScenario('weight')}
-                  >
-                    <div className="icon-bg">
-                      <Scale size={18} />
-                    </div>
-                    <span className="segment-label">Peso (Kg/L)</span>
-                  </button>
-                  <button 
-                    className={`segment-btn ${yieldScenario === 'units' ? 'active' : ''}`}
-                    onClick={() => setYieldScenario('units')}
-                  >
-                    <div className="icon-bg">
-                      <Package size={18} />
-                    </div>
-                    <span className="segment-label">Unidades (Pzs)</span>
-                  </button>
-                </div>
-              </div>
-
-              {yieldScenario === 'weight' && (
-                <div className="space-y-4 mb-6 p-4 bg-sky-50/50 rounded-2xl border border-sky-100/50 scale-in">
-                  <div className="form-group">
-                    <span className="form-label uppercase text-[10px] opacity-60">Peso Bruto (Suma)</span>
-                    <div className="read-only-value">
-                      {totals.totalGrossWeight} g
-                    </div>
-                  </div>
-                  
-                  <div className="form-group">
-                    <label className="form-label flex justify-between">
-                      <span>% Merma / Cocción</span>
-                      <span className={adjustmentPercent < 0 ? 'text-rose-500' : 'text-emerald-500'} style={{ fontWeight: 900 }}>
-                        {adjustmentPercent > 0 ? '+' : ''}{adjustmentPercent}%
-                      </span>
-                    </label>
-                    <input 
-                      type="range"
-                      min="-50"
-                      max="100"
-                      step="5"
-                      value={adjustmentPercent}
-                      onChange={e => setAdjustmentPercent(Number(e.target.value))}
-                      className="w-full accent-navy"
-                      style={{ height: '4px' }}
-                    />
-                    <div className="flex justify-between text-[8px] font-bold text-slate-400 mt-1 uppercase">
-                      <span>Merma (-50%)</span>
-                      <span>Hidratación (+100%)</span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between items-center pt-2 border-t border-sky-100">
-                    <span className="text-[10px] font-bold text-sky-600 uppercase">Peso Neto Final</span>
-                    <span className="text-lg font-black text-sky-700">{(totals.finalNetYield / 1000).toFixed(2)} Kg/L</span>
-                  </div>
-                </div>
-              )}
-
-              {yieldScenario === 'units' && (
-                <div className="grid grid-cols-2 gap-4 mb-6 p-4 bg-slate-50 rounded-2xl border border-slate-100 scale-in">
-                  <div className="form-group">
-                    <label className="form-label">Rendimiento (Piezas)</label>
-                    <input 
-                      type="number" 
-                      value={portions || ''} 
-                      onChange={e => setPortions(e.target.value === '' ? '' : e.target.value)}
-                      className="form-input-premium"
-                      placeholder="Cant. piezas"
-                      step="any"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Unidad</label>
-                    <select
-                      value={unitId}
-                      onChange={e => setUnitId(e.target.value)}
-                      className="form-input-premium form-select-premium"
-                    >
-                      <option value="">Unidad...</option>
-                      {(units || []).map(u => (
-                        <option key={u.id} value={u.id}>{u.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              {/* COST SUMMARY - ALWAYS AT END OF LEFT */}
-              <div className="mt-10 pt-8 border-t border-slate-100">
-                <div className="cost-summary-card">
-                  <div className="cost-item primary">
-                    <span className="label">Coste por {yieldScenario === 'weight' ? 'KG' : 'Ración'}</span>
-                    <span className={`value ${totals.costPerPortion > 500 ? 'text-rose-600' : ''}`}>
-                      {totals.costPerPortion.toFixed(2)} €
-                    </span>
-                  </div>
-                  
-                  {Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
-                    <div className="warning-banner mb-4 animate-in fade-in slide-in-from-top-2" style={{ backgroundColor: '#fff1f2', color: '#be123c', padding: '12px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #ffe4e6' }}>
-                      <AlertCircle size={16} />
-                      <div className="flex-1 text-[10px] font-bold uppercase">
-                        ¡Precios actualizados! 
-                        <span className="opacity-60 ml-1">Antes: {initialCost.toFixed(2)}€</span>
-                      </div>
-                    </div>
-                  )}
-                  {totals.costPerPortion > 500 && (
-                    <div className="warning-banner">
-                      <AlertCircle size={18} />
-                      <span>Revisar cantidades: Coste excesivo</span>
-                    </div>
-                  )}
-                  <div className="cost-item secondary">
-                    <span className="label">Coste Total de Receta</span>
-                    <span className="value">{totals.totalCost.toFixed(2)} €</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Desktop Save Button */}
-              <div className="hidden md:block mt-8">
-                <button 
-                  disabled={isSaving || isSaved}
-                  onClick={handleSave}
-                  className={`btn-primary w-full py-4 text-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`}
-                  style={{ 
-                    borderRadius: '16px', 
-                    fontFamily: 'var(--font-serif)',
-                    opacity: (isSaving || isSaved) ? 0.8 : 1
-                  }}
-                >
-                  {isSaving ? (
-                    <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Guardando...</span>
-                  ) : isSaved ? (
-                    <span className="flex items-center gap-2"><CheckCircle2 size={20} /> Guardado con éxito</span>
-                  ) : (
-                    <span className="flex items-center gap-2"><Save size={20} /> Guardar Elaboración</span>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-
-        {/* PANEL DERECHO: PLATOS Y COMPONENTES */}
-        <div className="editor-right-panel">
-          {showPhoto && (
-            <div className="desktop-only-photo">
-              <div className="premium-form-card mb-6" style={{ padding: '24px' }}>
+      <div className="cockpit-grid prep-cockpit">
+        {/* ZONA IZQUIERDA (Sticky 310px desktop / 320px tablet): Foto + Datos Generales + Escenario */}
+        <div className="cockpit-zone-identity">
+          <div className="premium-form-card">
+            {showPhoto && (
+              <div className="mb-5 animate-in fade-in zoom-in-95 duration-200">
                 <PhotoSelector 
                   imageUrl={imageUrl}
                   onUpload={handleUpload}
@@ -1191,11 +1022,164 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                   placeholder="Subir foto de la elaboración"
                 />
               </div>
+            )}
+            
+            <div className="form-group mb-4">
+              <label className="form-label">Nombre de la elaboración <span className="text-rose-500">*</span></label>
+              <input 
+                type="text" 
+                value={bentoName} 
+                onChange={e => setBentoName(e.target.value)}
+                className="form-input-premium"
+                placeholder="Ej: Salsa Teriyaki..."
+              />
             </div>
-          )}
+            
+            <div className="form-group mb-5">
+              <label className="form-label">Categoría de Mise en Place <span className="text-rose-500">*</span></label>
+              <select 
+                value={prepCategoryId}
+                onChange={e => setPrepCategoryId(e.target.value)}
+                className="form-input-premium form-select-premium"
+              >
+                <option value="">Selecciona categoría...</option>
+                {(prepCats || []).map(cat => <option key={cat.id} value={cat.id}>{cat.Name}</option>)}
+              </select>
+            </div>
+
+            {/* ESCENARIO DE SALIDA */}
+            <div className="form-group mb-4">
+              <label className="form-label">Escenario de Salida</label>
+              <div className="segmented-control">
+                <button 
+                  className={`segment-btn ${yieldScenario === 'weight' ? 'active' : ''}`}
+                  onClick={() => setYieldScenario('weight')}
+                >
+                  <div className="icon-bg">
+                    <Scale size={18} />
+                  </div>
+                  <span className="segment-label">Peso (Kg/L)</span>
+                </button>
+                <button 
+                  className={`segment-btn ${yieldScenario === 'units' ? 'active' : ''}`}
+                  onClick={() => setYieldScenario('units')}
+                >
+                  <div className="icon-bg">
+                    <Package size={18} />
+                  </div>
+                  <span className="segment-label">Unidades (Pzs)</span>
+                </button>
+              </div>
+            </div>
+
+            {yieldScenario === 'weight' && (
+              <div className="space-y-4 p-4 bg-sky-50/50 rounded-2xl border border-sky-100/50 scale-in">
+                <div className="form-group">
+                  <span className="form-label uppercase text-[10px] opacity-60">Peso Bruto (Suma)</span>
+                  <div className="read-only-value">
+                    {totals.totalGrossWeight} g
+                  </div>
+                </div>
+                
+                <div className="form-group">
+                  <label className="form-label flex justify-between">
+                    <span>% Merma / Cocción</span>
+                    <span className={adjustmentPercent < 0 ? 'text-rose-500' : 'text-emerald-500'} style={{ fontWeight: 900 }}>
+                      {adjustmentPercent > 0 ? '+' : ''}{adjustmentPercent}%
+                    </span>
+                  </label>
+                  <input 
+                    type="range"
+                    min="-50"
+                    max="100"
+                    step="5"
+                    value={adjustmentPercent}
+                    onChange={e => setAdjustmentPercent(Number(e.target.value))}
+                    className="w-full accent-navy"
+                    style={{ height: '4px' }}
+                  />
+                  <div className="flex justify-between text-[8px] font-bold text-slate-400 mt-1 uppercase">
+                    <span>Merma (-50%)</span>
+                    <span>Hidratación (+100%)</span>
+                  </div>
+                </div>
+
+                <div className="flex justify-between items-center pt-2 border-t border-sky-100">
+                  <span className="text-[10px] font-bold text-sky-600 uppercase">Peso Neto Final</span>
+                  <span className="text-lg font-black text-sky-700">{(totals.finalNetYield / 1000).toFixed(2)} Kg/L</span>
+                </div>
+              </div>
+            )}
+
+            {yieldScenario === 'units' && (
+              <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-100 scale-in">
+                <div className="form-group">
+                  <label className="form-label">Rendimiento (Piezas)</label>
+                  <input 
+                    type="number" 
+                    value={portions || ''} 
+                    onChange={e => setPortions(e.target.value === '' ? '' : e.target.value)}
+                    className="form-input-premium"
+                    placeholder="Cant. piezas"
+                    step="any"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Unidad</label>
+                  <select
+                    value={unitId}
+                    onChange={e => setUnitId(e.target.value)}
+                    className="form-input-premium form-select-premium"
+                  >
+                    <option value="">Unidad...</option>
+                    {(units || []).map(u => (
+                      <option key={u.id} value={u.id}>{u.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ZONA DERECHA (Desktop sticky 320px) / TOP+DERECHA (Tablet): Costes + Alérgenos */}
+        <aside className="cockpit-right-rail">
+          <div className="cockpit-zone-costs">
+            <div className="cost-summary-card prep-cockpit-cost-card">
+              <div className="prep-cost-metrics-row">
+                <div className="cost-item primary">
+                  <span className="label">Coste por {yieldScenario === 'weight' ? 'KG' : 'Ración'}</span>
+                  <span className={`value ${totals.costPerPortion > 500 ? 'text-rose-600' : ''}`}>
+                    {totals.costPerPortion.toFixed(2)} €
+                  </span>
+                </div>
+
+                <div className="cost-item secondary">
+                  <span className="label">Coste Total de Receta</span>
+                  <span className="value">{totals.totalCost.toFixed(2)} €</span>
+                </div>
+              </div>
+              
+              {Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
+                <div className="warning-banner animate-in fade-in slide-in-from-top-2" style={{ backgroundColor: '#fff1f2', color: '#be123c', padding: '10px 12px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #ffe4e6', marginTop: 0 }}>
+                  <AlertCircle size={16} />
+                  <div className="flex-1 text-[10px] font-bold uppercase">
+                    ¡Precios actualizados! 
+                    <span className="opacity-60 ml-1">Antes: {initialCost.toFixed(2)}€</span>
+                  </div>
+                </div>
+              )}
+              {totals.costPerPortion > 500 && (
+                <div className="warning-banner" style={{ marginTop: 0 }}>
+                  <AlertCircle size={18} />
+                  <span>Revisar cantidades: Coste excesivo</span>
+                </div>
+              )}
+            </div>
+          </div>
 
           {/* ALÉRGENOS DE LA ELABORACIÓN (HERENCIA + AJUSTE MANUAL) */}
-          <div className="mb-6">
+          <div className="cockpit-zone-allergens">
             <AllergenSelector
               mode="recipe"
               inherited={liveAllergens.inherited}
@@ -1208,9 +1192,12 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
               }}
             />
           </div>
+        </aside>
 
-          {/* PLATOS SUGERIDOS - PREMIUM STYLE ON RIGHT */}
-          <div className="form-group mb-6">
+        {/* ZONA CENTRAL (Protagonista 1fr): Platos Sugeridos + Buscador + Ingredientes */}
+        <div className="cockpit-zone-components prep-components-panel">
+          {/* PLATOS SUGERIDOS */}
+          <div className="form-group mb-5">
             <div 
               className="platos-sugeridos-premium-banner"
               onClick={() => openNumPad('platos', 'Platos Sugeridos')}

@@ -1,7 +1,7 @@
 .page-container {
   max-width: 100vw;
   box-sizing: border-box;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .bento-layout {
@@ -11,7 +11,7 @@
   align-items: start;
   max-width: 100vw;
   box-sizing: border-box;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .bento-sidebar {
@@ -909,5 +909,231 @@
   .bento-left-column,
   .bento-right-column {
     width: 100% !important;
+  }
+}
+
+/* ==========================================
+   PROPUESTA B: COCKPIT PANORÁMICO 3 ZONAS
+   Desktop >= 1200px (3 cols: 310px | 1fr | 320px)
+   Tablet 768-1199px (2 cols: 320px | 1fr + costes arriba)
+   Móvil < 768px (apilado vertical táctil intacto)
+   ========================================== */
+.recipe-editor-wide.page-container {
+  max-width: 100%;
+  width: 100%;
+  overflow-x: clip;
+}
+
+.cockpit-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+
+.cockpit-topbar-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 850;
+  color: var(--color-navy, #0c1c2e);
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .cockpit-topbar-title {
+    display: none;
+  }
+}
+
+/* Grid principal del Cockpit */
+.cockpit-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+  align-items: start;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* En móvil y tablet, right-rail se disuelve para ubicar costs y allergens por separado */
+.cockpit-right-rail {
+  display: contents;
+}
+
+.cockpit-zone-identity,
+.cockpit-zone-components,
+.cockpit-zone-costs,
+.cockpit-zone-allergens {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Orden vertical en móvil (< 768px): preserva exactamente el orden actual */
+.bento-cockpit {
+  grid-template-areas:
+    "costs"
+    "allergens"
+    "identity"
+    "components";
+}
+
+.prep-cockpit {
+  grid-template-areas:
+    "identity"
+    "costs"
+    "allergens"
+    "components";
+}
+
+.cockpit-zone-identity   { grid-area: identity; }
+.cockpit-zone-components { grid-area: components; }
+.cockpit-zone-costs      { grid-area: costs; }
+.cockpit-zone-allergens  { grid-area: allergens; }
+
+/* ── TABLET / iPAD (768px – 1199px): 2 Columnas + Costes arriba ── */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .recipe-editor-wide.page-container {
+    padding: 16px 8px 32px;
+  }
+
+  .cockpit-grid {
+    grid-template-columns: 320px minmax(0, 1fr);
+    grid-template-areas:
+      "costs costs"
+      "identity allergens"
+      "identity components";
+    gap: 18px;
+    align-items: start;
+  }
+
+  .cockpit-zone-identity {
+    position: sticky;
+    top: 84px;
+    align-self: start;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .cockpit-zone-costs .bento-horizontal-analysis {
+    margin-bottom: 0 !important;
+  }
+
+  .cockpit-zone-components .bento-component-name {
+    max-width: none;
+  }
+
+  .cockpit-zone-identity .photo-selector-container:not(.is-circular) .photo-box {
+    min-height: 180px;
+    max-height: 210px;
+    aspect-ratio: 16 / 10;
+  }
+}
+
+/* ── ESCRITORIO (>= 1200px): COCKPIT PANORÁMICO 3 ZONAS ────────── */
+@media (min-width: 1200px) {
+  .recipe-editor-wide.page-container {
+    padding: 12px 8px 36px;
+  }
+
+  .cockpit-grid {
+    grid-template-columns: 310px minmax(0, 1fr) 320px;
+    grid-template-areas: "identity components right-rail";
+    gap: 20px;
+    align-items: start;
+  }
+
+  .cockpit-zone-identity {
+    grid-area: identity;
+    position: sticky;
+    top: 84px;
+    align-self: start;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .cockpit-zone-components {
+    grid-area: components;
+  }
+
+  .cockpit-right-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    grid-area: right-rail;
+    position: sticky;
+    top: 84px;
+    align-self: start;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  /* Foto compacta en columna izquierda 310px */
+  .cockpit-zone-identity .photo-selector-container:not(.is-circular) .photo-box {
+    min-height: 175px;
+    max-height: 196px;
+    aspect-ratio: 16 / 10;
+  }
+
+  /* Nombres de componentes completos sin recorte artificial en columna central */
+  .cockpit-zone-components .bento-component-name {
+    max-width: none;
+  }
+
+  /* Análisis de Costes adaptado al panel derecho de 320px (2 cols + Margen Real ancho completo) */
+  .cockpit-right-rail .bento-horizontal-analysis {
+    margin-bottom: 0 !important;
+    padding: 16px;
+  }
+
+  .cockpit-right-rail .analysis-pills-container {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .cockpit-right-rail .analysis-pill-column {
+    padding: 10px 11px;
+  }
+
+  .cockpit-right-rail .analysis-pill-column:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .cockpit-right-rail .analysis-pill-column .bento-analysis-value-large {
+    font-size: 19px !important;
+  }
+
+  .cockpit-right-rail .bento-info-icon .bento-tooltip-text {
+    right: 0;
+    left: auto;
+    width: 210px;
+  }
+
+  /* Alérgenos en columna derecha 320px: cuadrícula limpia de 2 columnas */
+  .cockpit-right-rail .allergen-grid-14 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .cockpit-right-rail .allergen-tile {
+    padding: 6px 8px;
+    min-height: 38px;
+    font-size: 0.7rem;
+  }
+
+  .cockpit-right-rail .allergen-selector-card {
+    padding: 13px 14px;
   }
 }

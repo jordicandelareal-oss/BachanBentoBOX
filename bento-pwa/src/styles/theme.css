@@ -66,6 +66,21 @@ body {
   }
 }
 
+/* Expansión acotada únicamente para fichas técnicas de Elaboraciones y Bentos */
+@media (min-width: 768px) {
+  .container:has(.recipe-editor-wide) {
+    width: 96%;
+    max-width: 1160px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .container:has(.recipe-editor-wide) {
+    width: 96%;
+    max-width: 1480px;
+  }
+}
+
 .nav-header {
   background: rgba(12, 28, 46, 0.85); /* Navy with 85% opacity for glass effect */
   backdrop-filter: blur(16px) saturate(180%);

@@ -150,13 +150,17 @@ export default function BentoMaker({ recipe = null, onClose }) {
   };
 
   return (
-    <div className="page-container fade-in">
-      <div className="bento-header-actions flex justify-between items-center mb-6">
+    <div className="page-container recipe-editor-wide fade-in">
+      <div className="bento-header-actions cockpit-topbar">
         {onClose && (
           <button onClick={onClose} className="bento-back-btn flex items-center gap-2">
             <ChevronRight className="rotate-180" size={18} /> Volver al listado
           </button>
         )}
+
+        <h2 className="cockpit-topbar-title" title={bentoName || 'Nuevo Producto'}>
+          {bentoName || 'Nuevo Producto'}
+        </h2>
         
         <button 
           className={`btn-primary bento-save-btn-top shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`} 
@@ -175,7 +179,7 @@ export default function BentoMaker({ recipe = null, onClose }) {
       </div>
 
       {Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
-        <div className="mb-6 p-4 rounded-2xl animate-in fade-in slide-in-from-top-2 bg-amber-500/10 border border-amber-500/20">
+        <div className="mb-4 p-4 rounded-2xl animate-in fade-in slide-in-from-top-2 bg-amber-500/10 border border-amber-500/20">
           <div className="flex items-center gap-3 mb-2">
             <div className="w-6 h-6 rounded-full bg-amber-500/20 flex items-center justify-center">
               <TrendingUp size={14} className="text-amber-400" />
@@ -188,115 +192,120 @@ export default function BentoMaker({ recipe = null, onClose }) {
         </div>
       )}
 
-      {/* Dynamic top-level horizontal Análisis de Costes bar */}
-      <div className="bento-horizontal-analysis mb-6">
-        <h3 className="section-title mb-4 flex items-center gap-2">
-          <Calculator size={18} /> Análisis de Costes
-        </h3>
-        
-        <div className="analysis-pills-container">
-          {/* Column 1: Inversión Materia Prima */}
-          <div className="analysis-pill-column">
-            <div className="bento-analysis-label-row">
-              <span className="text-[10px] text-white/50">Materia Prima</span>
-              <DollarSign size={12} className="opacity-50" />
-            </div>
-            <div className="bento-analysis-value-large mt-1">
-              {totals.totalCost.toFixed(2)}<span>€</span>
-            </div>
-          </div>
+      <div className="cockpit-grid bento-cockpit">
+        {/* ZONA DERECHA (Desktop sticky 320px) / TOP+DERECHA (Tablet) / TOP (Móvil) */}
+        <aside className="cockpit-right-rail">
+          {/* Dynamic Análisis de Costes */}
+          <div className="cockpit-zone-costs">
+            <div className="bento-horizontal-analysis">
+              <h3 className="section-title mb-4 flex items-center gap-2">
+                <Calculator size={18} /> Análisis de Costes
+              </h3>
+              
+              <div className="analysis-pills-container">
+                {/* Column 1: Inversión Materia Prima */}
+                <div className="analysis-pill-column">
+                  <div className="bento-analysis-label-row">
+                    <span className="text-[10px] text-white/50">Materia Prima</span>
+                    <DollarSign size={12} className="opacity-50" />
+                  </div>
+                  <div className="bento-analysis-value-large mt-1">
+                    {totals.totalCost.toFixed(2)}<span>€</span>
+                  </div>
+                </div>
 
-          {/* Column 2: Factor Tiempo */}
-          <div className="analysis-pill-column">
-            <div className="bento-analysis-label-row">
-              <span className="text-[10px] text-white/50">Factor Tiempo</span>
-              <select
-                value={prepTime}
-                onChange={(e) => setPrepTime(Number(e.target.value))}
-                className="bento-prep-time-select-horizontal text-[9px] font-bold"
-                style={{ padding: '2px 4px', minWidth: '60px', height: '18px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)', borderRadius: '6px', color: '#fff' }}
-              >
-                <option value={5}>5 min</option>
-                <option value={10}>10 min</option>
-                <option value={15}>15 min</option>
-                <option value={20}>20 min</option>
-                <option value={25}>25 min</option>
-                <option value={30}>30 min</option>
-                <option value={45}>45 min</option>
-                <option value={60}>60 min</option>
-              </select>
-            </div>
-            <div className="bento-analysis-value-large mt-1 text-slate-300">
-              {(prepTime * 0.10).toFixed(2)}<span>€</span>
-            </div>
-          </div>
+                {/* Column 2: Factor Tiempo */}
+                <div className="analysis-pill-column">
+                  <div className="bento-analysis-label-row">
+                    <span className="text-[10px] text-white/50">Factor Tiempo</span>
+                    <select
+                      value={prepTime}
+                      onChange={(e) => setPrepTime(Number(e.target.value))}
+                      className="bento-prep-time-select-horizontal text-[9px] font-bold"
+                      style={{ padding: '2px 4px', minWidth: '60px', height: '18px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)', borderRadius: '6px', color: '#fff' }}
+                    >
+                      <option value={5}>5 min</option>
+                      <option value={10}>10 min</option>
+                      <option value={15}>15 min</option>
+                      <option value={20}>20 min</option>
+                      <option value={25}>25 min</option>
+                      <option value={30}>30 min</option>
+                      <option value={45}>45 min</option>
+                      <option value={60}>60 min</option>
+                    </select>
+                  </div>
+                  <div className="bento-analysis-value-large mt-1 text-slate-300">
+                    {(prepTime * 0.10).toFixed(2)}<span>€</span>
+                  </div>
+                </div>
 
-          {/* Column 3: Costo Total Estimado */}
-          <div className="analysis-pill-column">
-            <div className="bento-analysis-label-row">
-              <span className="text-[10px] text-white/50">Costo Total Est.</span>
-              <DollarSign size={12} className="opacity-50" />
-            </div>
-            <div className="bento-analysis-value-large mt-1 text-sky-400">
-              {(totals.totalCost + (prepTime * 0.10)).toFixed(2)}<span>€</span>
-            </div>
-          </div>
+                {/* Column 3: Costo Total Estimado */}
+                <div className="analysis-pill-column">
+                  <div className="bento-analysis-label-row">
+                    <span className="text-[10px] text-white/50">Costo Total Est.</span>
+                    <DollarSign size={12} className="opacity-50" />
+                  </div>
+                  <div className="bento-analysis-value-large mt-1 text-sky-400">
+                    {(totals.totalCost + (prepTime * 0.10)).toFixed(2)}<span>€</span>
+                  </div>
+                </div>
 
-          {/* Column 4: PVP Recomendado */}
-          <div className="analysis-pill-column">
-            <div className="bento-analysis-label-row">
-              <span className="text-[10px] text-white/50">PVP Recomendado</span>
-              <span className="bento-info-icon cursor-pointer">
-                <Info size={12} className="text-emerald-400/80 hover:text-emerald-400 transition-colors" />
-                <span className="bento-tooltip-text">
-                  El PVP recomendado se calcula sumando el Costo de la Materia Prima y el Costo del Tiempo de Elaboración, aplicando el multiplicador necesario para garantizar nuestro objetivo de margen comercial del 70%.
-                </span>
-              </span>
-            </div>
-            <div className="bento-analysis-value-large mt-1 text-emerald-400">
-              {((totals.totalCost + (prepTime * 0.10)) / 0.30).toFixed(2)}<span>€</span>
-            </div>
-          </div>
+                {/* Column 4: PVP Recomendado */}
+                <div className="analysis-pill-column">
+                  <div className="bento-analysis-label-row">
+                    <span className="text-[10px] text-white/50">PVP Recomendado</span>
+                    <span className="bento-info-icon cursor-pointer">
+                      <Info size={12} className="text-emerald-400/80 hover:text-emerald-400 transition-colors" />
+                      <span className="bento-tooltip-text">
+                        El PVP recomendado se calcula sumando el Costo de la Materia Prima y el Costo del Tiempo de Elaboración, aplicando el multiplicador necesario para garantizar nuestro objetivo de margen comercial del 70%.
+                      </span>
+                    </span>
+                  </div>
+                  <div className="bento-analysis-value-large mt-1 text-emerald-400">
+                    {((totals.totalCost + (prepTime * 0.10)) / 0.30).toFixed(2)}<span>€</span>
+                  </div>
+                </div>
 
-          {/* Column 5: Margen Real */}
-          <div className="analysis-pill-column">
-            <div className="bento-analysis-label-row">
-              <span className="text-[10px] text-white/50">Margen Real</span>
-              <span className="bento-info-icon cursor-pointer">
-                <Info size={12} className="text-sky-400/80 hover:text-sky-400 transition-colors" />
-                <span className="bento-tooltip-text">
-                  Para BaChan, el éxito está en un margen del 70%. Ajusta tus precios o recetas para optimizar el beneficio.
-                </span>
-              </span>
-            </div>
-            <div className="flex justify-between items-center mt-1">
-              <div className="bento-analysis-value-large">{totals.margin.toFixed(1)}<span>%</span></div>
-              <div className={`margin-indicator-horizontal ${totals.margin >= 70 ? 'good' : 'warning'}`}>
-                {totals.margin >= 70 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+                {/* Column 5: Margen Real */}
+                <div className="analysis-pill-column">
+                  <div className="bento-analysis-label-row">
+                    <span className="text-[10px] text-white/50">Margen Real</span>
+                    <span className="bento-info-icon cursor-pointer">
+                      <Info size={12} className="text-sky-400/80 hover:text-sky-400 transition-colors" />
+                      <span className="bento-tooltip-text">
+                        Para BaChan, el éxito está en un margen del 70%. Ajusta tus precios o recetas para optimizar el beneficio.
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center mt-1">
+                    <div className="bento-analysis-value-large">{totals.margin.toFixed(1)}<span>%</span></div>
+                    <div className={`margin-indicator-horizontal ${totals.margin >= 70 ? 'good' : 'warning'}`}>
+                      {totals.margin >= 70 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* ALÉRGENOS DEL BENTO (HERENCIA AUTOMÁTICA + AJUSTE MANUAL) */}
-      <div className="mb-6">
-        <AllergenSelector
-          mode="recipe"
-          inherited={liveAllergens.inherited}
-          added={allergensAdded}
-          removed={allergensRemoved}
-          origins={liveAllergens.origins}
-          onChangeOverrides={({ added, removed }) => {
-            setAllergensAdded(added);
-            setAllergensRemoved(removed);
-          }}
-        />
-      </div>
+          {/* ALÉRGENOS DEL BENTO (HERENCIA AUTOMÁTICA + AJUSTE MANUAL) */}
+          <div className="cockpit-zone-allergens">
+            <AllergenSelector
+              mode="recipe"
+              inherited={liveAllergens.inherited}
+              added={allergensAdded}
+              removed={allergensRemoved}
+              origins={liveAllergens.origins}
+              onChangeOverrides={({ added, removed }) => {
+                setAllergensAdded(added);
+                setAllergensRemoved(removed);
+              }}
+            />
+          </div>
+        </aside>
 
-      <div className="bento-split-layout">
-        {/* Columna Izquierda (50%): Emplatado Final */}
-        <div className="bento-left-column premium-form-card">
+        {/* ZONA IZQUIERDA (Sticky 310px desktop / 320px tablet): Emplatado Final */}
+        <div className="cockpit-zone-identity bento-left-column premium-form-card">
           <h3 className="section-title mb-4">
             <CookingPot size={20} className="text-sky-500" /> Emplatado Final
           </h3>
@@ -392,8 +401,8 @@ export default function BentoMaker({ recipe = null, onClose }) {
           </div>
         </div>
 
-        {/* Columna Derecha (50%): Componentes del Bento */}
-        <div className="bento-right-column bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+        {/* ZONA CENTRAL (Protagonista 1fr): Componentes del Bento */}
+        <div className="cockpit-zone-components bento-right-column bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
           <div className="section-header p-6 pb-0 mb-0 border-none flex justify-between items-center">
             <h3 className="section-title">
               <LayoutGrid size={20} className="text-sky-500" /> Componentes del Bento
