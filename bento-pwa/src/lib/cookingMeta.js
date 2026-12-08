@@ -84,3 +84,35 @@ export function normalizeUtensilsList(arr) {
   }
   return out;
 }
+
+/**
+ * Fuente única de verdad en Frontend para el coste unitario de venta en carta/TPV.
+ * Mantiene cost_per_portion en €/kg para sub-recetas (yield_scenario = 'weight')
+ * y calcula el coste real de 1 ración vendida según serving_weight_g (fallback: net_yield).
+ */
+export function computeRecipeSaleCost({
+  yield_scenario,
+  cost_per_portion,
+  serving_weight_g,
+  net_yield,
+} = {}) {
+  const baseCost = Number(cost_per_portion) || 0;
+  if (yield_scenario === 'weight') {
+    const servingW = Number(serving_weight_g) || 0;
+    if (servingW > 0) {
+      return (baseCost / 1000) * servingW;
+    }
+    const netY = Number(net_yield) || 0;
+    if (netY > 0) {
+      return (baseCost / 1000) * netY;
+    }
+  }
+  return baseCost;
+}
+
+export function computePlatosPerBatch(netYieldG, servingWeightG) {
+  const ny = Number(netYieldG) || 0;
+  const sw = Number(servingWeightG) || 0;
+  if (ny <= 0 || sw <= 0) return 0;
+  return Math.round((ny / sw) * 10) / 10;
+}

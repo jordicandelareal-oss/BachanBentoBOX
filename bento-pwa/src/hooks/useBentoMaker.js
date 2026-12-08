@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { normalizeCookingTypes } from '../lib/cookingMeta'
+import { normalizeCookingTypes, computeRecipeSaleCost, computePlatosPerBatch } from '../lib/cookingMeta'
 
 export const normalizeUnit = (unit) => {
   if (!unit) return 'g';
@@ -26,6 +26,13 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
   const [yieldScenario, setYieldScenario] = useState(initialRecipe?.yield_scenario || 'units')
   const [adjustmentPercent, setAdjustmentPercent] = useState(initialRecipe?.adjustment_percent || 0)
   const [netYield, setNetYield] = useState(initialRecipe?.net_yield || null)
+  const [servingWeightG, setServingWeightG] = useState(
+    initialRecipe?.serving_weight_g !== null &&
+    initialRecipe?.serving_weight_g !== undefined &&
+    Number(initialRecipe.serving_weight_g) > 0
+      ? String(initialRecipe.serving_weight_g)
+      : ''
+  )
   const [platosEstimados, setPlatosEstimados] = useState(initialRecipe?.platos_estimados || 0)
   const [imageUrl, setImageUrl] = useState(initialRecipe?.image_url || '')
   const [notes, setNotes] = useState(initialRecipe?.notes || '')
@@ -91,16 +98,32 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
       costPerPortion = (Number(portions) > 0) ? (totalCost / Number(portions)) : totalCost
     }
 
-    const margin = salePrice > 0 ? ((salePrice - totalCost) / salePrice) * 100 : 0
+    const parsedServingWeight = yieldScenario === 'weight' ? (Number(servingWeightG) || 0) : 0;
+    const saleCostPerPortion = computeRecipeSaleCost({
+      yield_scenario: yieldScenario,
+      cost_per_portion: costPerPortion,
+      serving_weight_g: parsedServingWeight > 0 ? parsedServingWeight : null,
+      net_yield: finalNetYield,
+    });
+    const autoPlatosEstimados =
+      yieldScenario === 'weight' && parsedServingWeight > 0 && finalNetYield > 0
+        ? computePlatosPerBatch(finalNetYield, parsedServingWeight)
+        : null;
+    const numericSalePrice = Number(salePrice) || 0;
+    const margin = numericSalePrice > 0 ? ((numericSalePrice - totalCost) / numericSalePrice) * 100 : 0;
+    const saleMargin = numericSalePrice > 0 ? ((numericSalePrice - saleCostPerPortion) / numericSalePrice) * 100 : 0;
 
     return { 
       totalCost, 
       costPerPortion, 
+      saleCostPerPortion,
+      autoPlatosEstimados,
       margin, 
+      saleMargin,
       totalGrossWeight,
       finalNetYield
     }
-  }, [items, salePrice, portions, yieldScenario, adjustmentPercent])
+  }, [items, salePrice, portions, yieldScenario, adjustmentPercent, servingWeightG])
 
   const addItem = (item) => {
     setItems(prev => [...prev, { ...item, _key: Math.random().toString(36).substring(7) }])
@@ -122,12 +145,24 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
         ? Math.max(0, Math.round(Number(prepTimeMinutes)))
         : null;
 
+    const parsedServingWeight =
+      yieldScenario === 'weight' && servingWeightG !== '' && servingWeightG !== null && servingWeightG !== undefined
+        ? Number(servingWeightG)
+        : null;
+    const validServingWeight =
+      Number.isFinite(parsedServingWeight) && parsedServingWeight > 0 ? parsedServingWeight : null;
+    const computedPlatos =
+      yieldScenario === 'weight' && validServingWeight && totals.finalNetYield > 0
+        ? computePlatosPerBatch(totals.finalNetYield, validServingWeight)
+        : platosEstimados;
+
     // 1. Prepare data and preserve Bento&Teishoku family category (Bentos / E-Bentos / Teishoku)
+    // FIX: Preservar sale_price también en elaboraciones (evita borrar el PVP de platos ya publicados en TPV)
     const dataToSave = { 
       id: initialRecipe?.id || undefined, // Clave única para evitar fallos de desincronización (v2.2.8)
       name: bentoName, 
       recipe_type: recipeType,
-      sale_price: recipeType === 'elaboracion' ? 0 : salePrice,
+      sale_price: Number(salePrice || 0),
       // FIX DEFINITIVO (I MAYÚSCULA): Sincronización obligatoria con la DB (Línea 109)
       "preparation_category_Id": recipeType === 'bento' ? (prepCategoryId || BENTO_CATEGORY_ID) : (prepCategoryId || null),
       menu_category_id: menuCategoryId || null,
@@ -136,8 +171,9 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
       yield_scenario: yieldScenario,
       adjustment_percent: adjustmentPercent,
       net_yield: yieldScenario === 'weight' ? totals.finalNetYield : null,
+      serving_weight_g: validServingWeight,
       cost_per_portion: totals.costPerPortion,
-      platos_estimados: platosEstimados,
+      platos_estimados: computedPlatos,
       image_url: imageUrl || null,
       notes: notes?.trim() ? notes.trim() : null,
       prep_time_minutes: Number.isFinite(parsedPrepMins) && parsedPrepMins > 0 ? parsedPrepMins : null,
@@ -207,6 +243,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
 
     // 4. Sync with menu_items if it is already published
     if (recipeData.is_published) {
+      const unitSaleCost = Number(totals.saleCostPerPortion.toFixed(4));
       // Find all existing menu_items for this recipe (base + packs)
       const { data: existingMenuItems } = await supabase
         .from('menu_items')
@@ -221,7 +258,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
             name: mult > 1 ? `${recipeData.name} (${mult} uds)` : recipeData.name,
             description: recipeData.description || '',
             price: Number(recipeData.sale_price || 0) * mult,
-            cost: totals.costPerPortion * mult,
+            cost: Number((unitSaleCost * mult).toFixed(4)),
             image_url: recipeData.image_url || '',
             menu_category_id: recipeData.menu_category_id || null,
             active: true
@@ -233,7 +270,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
           name: recipeData.name,
           description: recipeData.description || '',
           price: Number(recipeData.sale_price || 0),
-          cost: totals.costPerPortion,
+          cost: unitSaleCost,
           image_url: recipeData.image_url || '',
           recipe_id: recipeId,
           menu_category_id: recipeData.menu_category_id || null,
@@ -306,9 +343,17 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
     
     // Set scenario and adjustments from initialRecipe
     if (initialRecipe) {
+      setSalePrice(initialRecipe.sale_price || 0);
       setYieldScenario(initialRecipe.yield_scenario || 'units');
       setAdjustmentPercent(initialRecipe.adjustment_percent || 0);
       setNetYield(initialRecipe.net_yield || null);
+      setServingWeightG(
+        initialRecipe.serving_weight_g !== null &&
+        initialRecipe.serving_weight_g !== undefined &&
+        Number(initialRecipe.serving_weight_g) > 0
+          ? String(initialRecipe.serving_weight_g)
+          : ''
+      );
       setPlatosEstimados(initialRecipe.platos_estimados || 0);
       setImageUrl(initialRecipe.image_url || '');
       setMenuCategoryId(initialRecipe.menu_category_id || '');
@@ -341,6 +386,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
     yieldScenario, setYieldScenario,
     adjustmentPercent, setAdjustmentPercent,
     netYield, setNetYield,
+    servingWeightG, setServingWeightG,
     platosEstimados, setPlatosEstimados,
     imageUrl, setImageUrl,
     notes, setNotes,

@@ -138,6 +138,63 @@ function formatCookingTypesES(val: unknown): string {
   return cleanStr(val);
 }
 
+function computeRecipeSaleCost(rec: {
+  yield_scenario?: string | null;
+  cost_per_portion?: unknown;
+  serving_weight_g?: unknown;
+  net_yield?: unknown;
+}): number {
+  const costPerPortion = toNum(rec.cost_per_portion, 0);
+  if (rec.yield_scenario === "weight") {
+    const servingWeight = toNum(rec.serving_weight_g, 0);
+    if (servingWeight > 0) {
+      return Number(((costPerPortion / 1000) * servingWeight).toFixed(4));
+    }
+    const netYield = toNum(rec.net_yield, 0);
+    if (netYield > 0) {
+      return Number(((costPerPortion / 1000) * netYield).toFixed(4));
+    }
+  }
+  return Number(costPerPortion.toFixed(4));
+}
+
+function formatRecipeCostRef(rec: {
+  yield_scenario?: string | null;
+  cost_per_portion?: unknown;
+  serving_weight_g?: unknown;
+  net_yield?: unknown;
+}): string {
+  const yieldScenario = rec.yield_scenario === "weight" ? "weight" : "units";
+  const costPerPortion = toNum(rec.cost_per_portion, 0);
+  const servingWeight = toNum(rec.serving_weight_g, 0);
+  if (yieldScenario === "weight" && servingWeight > 0) {
+    const saleCost = computeRecipeSaleCost(rec);
+    return `${costPerPortion.toFixed(4)} €/kg · ${saleCost.toFixed(4)} €/rac (${Math.round(servingWeight)}g)`;
+  }
+  return `${costPerPortion.toFixed(4)} (${yieldScenario})`;
+}
+
+function computeRecipeSheetSaleCostCell(rec: {
+  recipe_type?: string | null;
+  yield_scenario?: string | null;
+  cost_per_portion?: unknown;
+  serving_weight_g?: unknown;
+  net_yield?: unknown;
+  is_published?: boolean | null;
+  sale_price?: unknown;
+}): number | string {
+  const yieldScenario = rec.yield_scenario === "weight" ? "weight" : "units";
+  const servingWeight = toNum(rec.serving_weight_g, 0);
+  const salePrice = toNum(rec.sale_price, 0);
+  if (yieldScenario === "weight" && rec.recipe_type === "elaboracion") {
+    if (servingWeight > 0 || rec.is_published || salePrice > 0) {
+      return computeRecipeSaleCost(rec);
+    }
+    return "";
+  }
+  return computeRecipeSaleCost(rec);
+}
+
 // ─── Interfaz de Transporte (Apps Script vs Google Sheets API v4) ────────────
 
 interface ValueRange {
@@ -808,9 +865,9 @@ async function syncRecipeEvent(
   };
 
   const clearHeaderRow = (r: number) => {
-    // Borrado visual limpio de O:W y AA:AD sin usar deleteRow() (no desplaza B:M)
+    // Borrado visual limpio de O:W y AA:AE sin usar deleteRow() (no desplaza B:M)
     batch.raw.push({ range: `Recetas!O${r}:W${r}`, values: [["", "", "", "", "", "", "", "", ""]] });
-    batch.raw.push({ range: `Recetas!AA${r}:AD${r}`, values: [["", "", "", ""]] });
+    batch.raw.push({ range: `Recetas!AA${r}:AE${r}`, values: [["", "", "", "", ""]] });
     index.recetaHeadersByRecipeId.delete(entityId);
     index.freeRecetaHeaderRows.push(r);
   };
@@ -911,10 +968,24 @@ async function syncRecipeEvent(
       batch.raw.push({ range: `Recetas!V${hRow}:V${hRow}`, values: [[utensilsText]] });
     }
   }
+  const costRefText = formatRecipeCostRef(rec);
+  const sheetSaleCostCell = computeRecipeSheetSaleCostCell(rec);
+
   batch.raw.push({
     range: `Recetas!AA${hRow}:AD${hRow}`,
-    values: [[rec.id, `${costPerPortion.toFixed(4)} (${yieldScenario})`, ts, cookingTypeText]],
+    values: [[rec.id, costRefText, ts, cookingTypeText]],
   });
+  if (typeof sheetSaleCostCell === "number") {
+    batch.userEntered.push({
+      range: `Recetas!AE${hRow}:AE${hRow}`,
+      values: [[sheetSaleCostCell]],
+    });
+  } else {
+    batch.raw.push({
+      range: `Recetas!AE${hRow}:AE${hRow}`,
+      values: [[""]],
+    });
+  }
 
   const baseRations =
     yieldScenario === "weight"
@@ -1193,11 +1264,52 @@ serve(async (req) => {
       );
     }
 
+    if (mode === "serving_cost_sync") {
+      // Inicializa cabecera Recetas!AE4 ("Coste Ración Carta (€)") y sincroniza AB (coste_app_ref dual) + AE (numérico)
+      const { data: recs } = await supabase
+        .from("recipes")
+        .select("id, recipe_type, yield_scenario, cost_per_portion, serving_weight_g, net_yield, is_published, sale_price");
+
+      const recMap = new Map<string, Record<string, unknown>>();
+      for (const r of recs || []) recMap.set(r.id, r);
+
+      const maxHdr = Math.max(5, index.nextRecetaHeaderRow - 1);
+      const abCol: string[][] = [];
+      const aeCol: (number | string)[][] = [];
+      const hdrRowToId = new Map<number, string>();
+      for (const [id, r] of index.recetaHeadersByRecipeId.entries()) hdrRowToId.set(r, id);
+
+      for (let r = 5; r <= maxHdr; r++) {
+        const id = hdrRowToId.get(r);
+        const rec = id ? recMap.get(id) : undefined;
+        abCol.push([rec ? formatRecipeCostRef(rec) : ""]);
+        aeCol.push([rec ? computeRecipeSheetSaleCostCell(rec) : ""]);
+      }
+
+      batch.raw.push({ range: "Recetas!AE4:AE4", values: [["Coste Ración Carta (€)"]] });
+      batch.raw.push({ range: `Recetas!AB5:AB${maxHdr}`, values: abCol });
+      batch.userEntered.push({ range: `Recetas!AE5:AE${maxHdr}`, values: aeCol });
+
+      await transport.batchWrite(batch.raw, batch.userEntered);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "serving_cost_sync",
+          transport: transport.kind,
+          syncedHeaders: index.recetaHeadersByRecipeId.size,
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (mode === "full_sync") {
-      // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1) y Tipo de cocción (Recetas!AD4)
+      // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), Tipo de cocción (Recetas!AD4) y Coste Ración Carta (Recetas!AE4)
       batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
       batch.raw.push({ range: "Subrecetas_Ref!I1:I1", values: [["Alérgenos"]] });
       batch.raw.push({ range: "Recetas!AD4:AD4", values: [["Tipo de cocción"]] });
+      batch.raw.push({ range: "Recetas!AE4:AE4", values: [["Coste Ración Carta (€)"]] });
 
       const [{ data: provs }, { data: ings }, { data: recs }] = await Promise.all([
         supabase.from("providers").select("id").order("name"),

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { computeRecipeSaleCost, computePlatosPerBatch } from '../lib/cookingMeta'
 
 export function useRecipes(type = null) {
   const [recipes, setRecipes] = useState([])
@@ -23,7 +24,7 @@ export function useRecipes(type = null) {
       let recipesQuery = supabase
         .from('recipes')
         .select(`
-          id, name, recipe_type, cost_per_portion, portions, net_yield, yield_scenario, 
+          id, name, recipe_type, cost_per_portion, portions, net_yield, yield_scenario, serving_weight_g,
           "Unid_Id", preparation_category_Id, menu_category_id, is_published, 
           image_url, reference_image_url, platos_estimados, sale_price,
           notes, prep_time_minutes, utensils, cooking_type,
@@ -94,7 +95,8 @@ export function useRecipes(type = null) {
 
   // Toggle public visibility
   // menuCategoryId: optional, persisted to recipes.menu_category_id when publishing
-  async function togglePublish(recipeId, currentStatus, salePrice = null, menuCategoryId = undefined) {
+  // servingWeightG: optional, persisted to recipes.serving_weight_g for weight-based elaboraciones
+  async function togglePublish(recipeId, currentStatus, salePrice = null, menuCategoryId = undefined, servingWeightG = undefined) {
     try {
       const newStatus = !currentStatus;
       
@@ -105,6 +107,10 @@ export function useRecipes(type = null) {
       }
       if (menuCategoryId !== undefined) {
         updateData.menu_category_id = menuCategoryId || null;
+      }
+      if (servingWeightG !== undefined) {
+        const parsedSW = servingWeightG === '' || servingWeightG === null ? null : Number(servingWeightG);
+        updateData.serving_weight_g = Number.isFinite(parsedSW) && parsedSW > 0 ? parsedSW : null;
       }
       
       const { error: recipeError } = await supabase
@@ -126,6 +132,16 @@ export function useRecipes(type = null) {
         if (fetchErr) throw fetchErr;
 
         if (recipe) {
+          // Autocalcular platos_estimados si es elaboración por peso con gramaje de ración definido
+          if (recipe.yield_scenario === 'weight' && Number(recipe.serving_weight_g) > 0 && Number(recipe.net_yield) > 0) {
+            const autoPlatos = computePlatosPerBatch(recipe.net_yield, recipe.serving_weight_g);
+            if (Number(recipe.platos_estimados || 0) !== autoPlatos) {
+              await supabase.from('recipes').update({ platos_estimados: autoPlatos }).eq('id', recipeId);
+            }
+          }
+
+          const saleCost = Number(computeRecipeSaleCost(recipe).toFixed(4));
+
           // Check if a base item (multiplier 1) already exists for this recipe
           const { data: existing } = await supabase
             .from('menu_items')
@@ -138,7 +154,7 @@ export function useRecipes(type = null) {
             name: recipe.name,
             description: recipe.description || '',
             price: Number(recipe.sale_price || 0),
-            cost: Number(recipe.cost_per_portion || 0),
+            cost: saleCost,
             image_url: recipe.image_url || '',
             recipe_id: recipeId,
             menu_category_id: recipe.menu_category_id || null,

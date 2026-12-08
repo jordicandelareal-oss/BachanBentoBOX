@@ -15,7 +15,7 @@ import NumPad from '../components/Common/NumPad';
 import AllergenSelector from '../components/Common/AllergenSelector';
 import { AllergenBadges } from '../components/Common/AllergenBadges';
 import { computeRecipeAllergens } from '../lib/allergens';
-import { COOKING_TYPES, COOKING_TYPE_MAP, SUGGESTED_UTENSILS, isBentoFamilyCategory, formatPrepTime, normalizeUtensilsList, normalizeCookingTypes } from '../lib/cookingMeta';
+import { COOKING_TYPES, COOKING_TYPE_MAP, SUGGESTED_UTENSILS, isBentoFamilyCategory, formatPrepTime, normalizeUtensilsList, normalizeCookingTypes, computeRecipeSaleCost, computePlatosPerBatch } from '../lib/cookingMeta';
 import BentoMaker from '../components/BentoMaker/BentoMaker';
 import { compressImage, uploadImage } from '../lib/imageUtils';
 import '../styles/Common.css';
@@ -294,10 +294,22 @@ export function Preparations({ mode = 'elaboraciones' }) {
   const handleToggleStore = async (recipe) => {
     if (!recipe.is_published) {
       // Open rich PVP modal before publishing
+      const defaultServingW =
+        recipe.yield_scenario === 'weight'
+          ? (Number(recipe.serving_weight_g) > 0
+              ? String(recipe.serving_weight_g)
+              : Number(recipe.net_yield) > 0
+                ? String(Math.round(Number(recipe.net_yield)))
+                : '')
+          : '';
       setPublishAction({
         id: recipe.id,
         price: recipe.sale_price?.toString() || '0',
-        cost: recipe.cost_per_portion || 0,
+        cost: computeRecipeSaleCost(recipe),
+        costPerKg: Number(recipe.cost_per_portion || 0),
+        yieldScenario: recipe.yield_scenario || 'units',
+        netYield: Number(recipe.net_yield || 0),
+        servingWeightG: defaultServingW,
         name: recipe.name,
         menuCategoryId: recipe.menu_category_id || ''
       });
@@ -315,7 +327,17 @@ export function Preparations({ mode = 'elaboraciones' }) {
   const handleConfirmPublish = async () => {
     if (!publishAction) return;
     setSaving(true);
-    const res = await togglePublish(publishAction.id, false, publishAction.price, publishAction.menuCategoryId);
+    const servingArg =
+      publishAction.yieldScenario === 'weight'
+        ? publishAction.servingWeightG
+        : undefined;
+    const res = await togglePublish(
+      publishAction.id,
+      false,
+      publishAction.price,
+      publishAction.menuCategoryId,
+      servingArg
+    );
     await fetchRecipes();
     setSaving(false);
     setPvpModalOpen(false);
@@ -499,6 +521,10 @@ export function Preparations({ mode = 'elaboraciones' }) {
             const cost = Number(recipe?.cost_per_portion || 0);
             const pvp = Number(recipe?.sale_price || 0);
             const isPublished = Boolean(recipe?.is_published);
+            const isWeight = recipe?.yield_scenario === 'weight';
+            const servingW = Number(recipe?.serving_weight_g || 0);
+            const saleCost = computeRecipeSaleCost(recipe);
+            const hasDualSaleCost = isWeight && (servingW > 0 || isPublished);
             const cookingMetaList = normalizeCookingTypes(recipe?.cooking_type)
               .map(ct => COOKING_TYPE_MAP[ct])
               .filter(Boolean);
@@ -531,6 +557,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
                     <h3 className="prep-card-title">{recipe?.name || 'Receta sin nombre'}</h3>
                     <p className="prep-card-meta">
                       RINDE: {yieldText}
+                      {(isWeight && servingW > 0) && ` · ${Math.round(servingW)}g/rac`}
                       {(recipe?.platos_estimados > 0) && ` · 🍽️ ${recipe?.platos_estimados} platos`}
                     </p>
                     {(cookingMetaList.length > 0 || prepTimeLabel) && (
@@ -560,9 +587,19 @@ export function Preparations({ mode = 'elaboraciones' }) {
 
                   <div className="prep-card-footer" onClick={(e) => e.stopPropagation()}>
                     <div className="prep-card-costs">
-                      <span className="financial-pill">
+                      <span
+                        className="financial-pill"
+                        title={hasDualSaleCost ? `Coste ración: ${saleCost.toFixed(2)}€ · Sub-receta: ${cost.toFixed(2)}€/kg` : undefined}
+                      >
                         <span className="pill-label">C:</span>
-                        <span>{cost > 0 ? `${cost.toFixed(2)}€` : '0.00€'}</span>
+                        {hasDualSaleCost ? (
+                          <>
+                            <span>{saleCost.toFixed(2)}€</span>
+                            <span className="financial-pill-sub">({cost.toFixed(2)}€/kg)</span>
+                          </>
+                        ) : (
+                          <span>{cost > 0 ? `${cost.toFixed(2)}€${isWeight ? '/kg' : ''}` : '0.00€'}</span>
+                        )}
                       </span>
                       {isPublished && pvp > 0 && (
                         <span className="financial-pill published-pvp">
@@ -648,6 +685,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
                     </div>
                     <p className="prep-list-meta">
                       RINDE: {yieldText}
+                      {(isWeight && servingW > 0) && ` · ${Math.round(servingW)}g/rac`}
                       {(recipe?.platos_estimados > 0) && ` · 🍽️ ${recipe?.platos_estimados} platos`}
                     </p>
                     {Array.isArray(recipe?.allergens) && recipe.allergens.length > 0 && (
@@ -658,7 +696,14 @@ export function Preparations({ mode = 'elaboraciones' }) {
                     <div className="prep-list-pills-mobile" onClick={(e) => e.stopPropagation()}>
                       <span className="financial-pill">
                         <span className="pill-label">C:</span>
-                        <span>{cost > 0 ? `${cost.toFixed(2)}€` : '0.00€'}</span>
+                        {hasDualSaleCost ? (
+                          <>
+                            <span>{saleCost.toFixed(2)}€</span>
+                            <span className="financial-pill-sub">({cost.toFixed(2)}€/kg)</span>
+                          </>
+                        ) : (
+                          <span>{cost > 0 ? `${cost.toFixed(2)}€${isWeight ? '/kg' : ''}` : '0.00€'}</span>
+                        )}
                       </span>
                       {isPublished && pvp > 0 && (
                         <span className="financial-pill published-pvp">
@@ -672,9 +717,19 @@ export function Preparations({ mode = 'elaboraciones' }) {
 
                 <div className="prep-list-right" onClick={(e) => e.stopPropagation()}>
                   <div className="prep-list-pills-desktop">
-                    <span className="financial-pill">
+                    <span
+                      className="financial-pill"
+                      title={hasDualSaleCost ? `Coste ración: ${saleCost.toFixed(2)}€ · Sub-receta: ${cost.toFixed(2)}€/kg` : undefined}
+                    >
                       <span className="pill-label">C:</span>
-                      <span>{cost > 0 ? `${cost.toFixed(2)}€` : '0.00€'}</span>
+                      {hasDualSaleCost ? (
+                        <>
+                          <span>{saleCost.toFixed(2)}€</span>
+                          <span className="financial-pill-sub">({cost.toFixed(2)}€/kg)</span>
+                        </>
+                      ) : (
+                        <span>{cost > 0 ? `${cost.toFixed(2)}€${isWeight ? '/kg' : ''}` : '0.00€'}</span>
+                      )}
                     </span>
                     {isPublished && pvp > 0 && (
                       <span className="financial-pill published-pvp">
@@ -792,6 +847,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
 function PreparationEditor({ recipe, onClose, prepCats }) {
   const { 
     bentoName, setBentoName, 
+    salePrice, setSalePrice,
     portions, setPortions,
     unitId, setUnitId,
     prepCategoryId, setPrepCategoryId,
@@ -799,6 +855,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
     items, addItem, updateItemQuantity, removeItem,
     yieldScenario, setYieldScenario,
     adjustmentPercent, setAdjustmentPercent,
+    servingWeightG, setServingWeightG,
     totals, saveBento, loadRecipeItems,
     imageUrl, setImageUrl,
     notes, setNotes,
@@ -841,6 +898,9 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   const [numPad, setNumPad] = useState(null);
   const [showPhoto, setShowPhoto] = useState(true);
   const [utensilInput, setUtensilInput] = useState('');
+  const [showServingBox, setShowServingBox] = useState(
+    () => Boolean(Number(recipe?.serving_weight_g) > 0 || recipe?.is_published || Number(recipe?.sale_price) > 0)
+  );
   const [openSections, setOpenSections] = useState({
     ingredients: true,
     preparation: true,
@@ -910,6 +970,8 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
       setPortions(val === '' ? '' : val);
     } else if (numPad.field === 'platos') {
       setPlatosEstimados(val === '' ? 0 : val);
+    } else if (numPad.field === 'servingWeight') {
+      setServingWeightG(val === '' ? '' : val);
     } else {
       // ingredient quantity
       updateItemQuantity(numPad.field, val);
@@ -920,6 +982,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
     if (!numPad) return '0';
     if (numPad.field === 'portions') return String(portions || '');
     if (numPad.field === 'platos') return String(platosEstimados || '');
+    if (numPad.field === 'servingWeight') return String(servingWeightG || '');
     const item = items.find(i => i._key === numPad.field);
     return String(item?.quantity || '');
   };
@@ -1290,17 +1353,143 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
             <div className="cost-summary-card prep-cockpit-cost-card">
               <div className="prep-cost-metrics-row">
                 <div className="cost-item primary">
-                  <span className="label">Coste por {yieldScenario === 'weight' ? 'KG' : 'Ración'}</span>
+                  <span className="label">
+                    {yieldScenario === 'weight' ? 'Coste por KG (Sub-receta)' : 'Coste por Ración'}
+                  </span>
                   <span className={`value ${totals.costPerPortion > 500 ? 'text-rose-600' : ''}`}>
                     {totals.costPerPortion.toFixed(2)} €
                   </span>
                 </div>
 
                 <div className="cost-item secondary">
-                  <span className="label">Coste Total de Receta</span>
+                  <span className="label">Coste Total de Lote</span>
                   <span className="value">{totals.totalCost.toFixed(2)} €</span>
                 </div>
               </div>
+
+              {/* DOBLE USO (SOLO WEIGHT): RACIÓN DE VENTA INDIVIDUAL EN CARTA / TPV */}
+              {yieldScenario === 'weight' && (
+                <div className="prep-serving-divider">
+                  {!showServingBox ? (
+                    <button
+                      type="button"
+                      className="prep-serving-activate-btn"
+                      onClick={() => setShowServingBox(true)}
+                    >
+                      <Plus size={14} />
+                      <span>Definir ración para venta en carta (g)</span>
+                    </button>
+                  ) : (
+                    <>
+                      <div className="prep-serving-header">
+                        <span className="prep-serving-title">
+                          <Store size={12} /> Venta en Carta / Ración
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {totals.autoPlatosEstimados > 0 && (
+                            <span className="prep-serving-badge">
+                              {totals.autoPlatosEstimados} platos/lote
+                            </span>
+                          )}
+                          {!recipe?.is_published && (
+                            <button
+                              type="button"
+                              className="prep-serving-clear-btn"
+                              onClick={() => {
+                                setServingWeightG('');
+                                setShowServingBox(false);
+                              }}
+                              title="Ocultar y limpiar gramaje de ración"
+                              aria-label="Quitar gramaje de ración"
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="prep-serving-input-row">
+                        <div className="prep-serving-gram-box">
+                          <input
+                            type="number"
+                            min="1"
+                            step="5"
+                            value={servingWeightG}
+                            onChange={e => setServingWeightG(e.target.value)}
+                            className="prep-serving-gram-input"
+                            placeholder={totals.finalNetYield > 0 ? String(Math.round(totals.finalNetYield)) : '150'}
+                            aria-label="Gramaje de ración en carta (gramos)"
+                          />
+                          <span className="prep-serving-gram-unit">g</span>
+                        </div>
+                        {[100, 150, 200].map(preset => (
+                          <button
+                            key={preset}
+                            type="button"
+                            className={`prep-serving-preset-btn ${Number(servingWeightG) === preset ? 'active' : ''}`}
+                            onClick={() => setServingWeightG(String(preset))}
+                          >
+                            {preset}g
+                          </button>
+                        ))}
+                        {totals.finalNetYield > 0 && (
+                          <button
+                            type="button"
+                            className={`prep-serving-preset-btn ${Number(servingWeightG) === Math.round(totals.finalNetYield) ? 'active' : ''}`}
+                            onClick={() => setServingWeightG(String(Math.round(totals.finalNetYield)))}
+                            title={`Usar el lote completo (${Math.round(totals.finalNetYield)} g)`}
+                          >
+                            Lote
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="prep-serving-kpis">
+                        <div className="prep-serving-kpi">
+                          <span className="prep-serving-kpi-label">Coste Ración</span>
+                          <span className="prep-serving-kpi-value">
+                            {totals.saleCostPerPortion.toFixed(2)} €
+                          </span>
+                        </div>
+
+                        <div className="prep-serving-kpi">
+                          <span className="prep-serving-kpi-label">PVP Carta</span>
+                          <div className="prep-serving-pvp-wrap">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.10"
+                              value={salePrice || ''}
+                              onChange={e => setSalePrice(e.target.value === '' ? 0 : e.target.value)}
+                              className="prep-serving-pvp-input"
+                              placeholder="0.00"
+                              aria-label="PVP en carta (€)"
+                            />
+                            <span className="prep-serving-gram-unit">€</span>
+                          </div>
+                        </div>
+
+                        <div className="prep-serving-kpi">
+                          <span className="prep-serving-kpi-label">Margen Real</span>
+                          <span
+                            className={`prep-serving-kpi-value ${
+                              Number(salePrice) <= 0
+                                ? ''
+                                : totals.saleMargin >= 70
+                                  ? 'accent'
+                                  : totals.saleMargin > 0
+                                    ? 'warn'
+                                    : 'danger'
+                            }`}
+                          >
+                            {Number(salePrice) > 0 ? `${totals.saleMargin.toFixed(1)}%` : '—'}
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
               
               {Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
                 <div className="warning-banner animate-in fade-in slide-in-from-top-2" style={{ backgroundColor: '#fff1f2', color: '#be123c', padding: '10px 12px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #ffe4e6', marginTop: 0 }}>
@@ -1581,24 +1770,43 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
 
         {/* ZONA CENTRAL (Protagonista 1fr): Platos Sugeridos + Buscador + Ingredientes */}
         <div className="cockpit-zone-components prep-components-panel">
-          {/* PLATOS SUGERIDOS */}
+          {/* PLATOS SUGERIDOS / RACIONES POR LOTE */}
           <div className="form-group mb-5">
             <div 
               className="platos-sugeridos-premium-banner"
-              onClick={() => openNumPad('platos', 'Platos Sugeridos')}
+              onClick={() => {
+                if (yieldScenario === 'weight' && Number(servingWeightG) > 0) {
+                  setShowServingBox(true);
+                  openNumPad('servingWeight', 'Gramaje por Ración en Carta (g)');
+                } else {
+                  openNumPad('platos', 'Platos Sugeridos');
+                }
+              }}
             >
               <div className="flex items-center gap-3">
                 <div className="platos-icon-box">
                   <ChefHat size={16} />
                 </div>
                 <div className="flex flex-col">
-                  <span className="platos-label">Platos Sugeridos (Ref.)</span>
-                  <span className="platos-helper">* Valor informativo, no afecta costes.</span>
+                  <span className="platos-label">
+                    {yieldScenario === 'weight' && totals.autoPlatosEstimados > 0
+                      ? `Raciones por Lote (${Math.round(Number(servingWeightG))} g/plato)`
+                      : 'Platos Sugeridos (Ref.)'}
+                  </span>
+                  <span className="platos-helper">
+                    {yieldScenario === 'weight' && totals.autoPlatosEstimados > 0
+                      ? `Calculado automáticamente: ${Math.round(totals.finalNetYield)} g ÷ ${Math.round(Number(servingWeightG))} g · Coste plato ${totals.saleCostPerPortion.toFixed(2)} €`
+                      : '* Valor informativo, no afecta costes.'}
+                  </span>
                 </div>
               </div>
               
               <div className="platos-counter-badge">
-                <span className="platos-number">{platosEstimados || '0'}</span>
+                <span className="platos-number">
+                  {yieldScenario === 'weight' && totals.autoPlatosEstimados > 0
+                    ? totals.autoPlatosEstimados
+                    : (platosEstimados || '0')}
+                </span>
                 <span className="platos-unit">platos</span>
               </div>
             </div>
@@ -1875,8 +2083,19 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
 
 // ─── PVP Publish Modal
 function PvpPublishModal({ item, menuCats, saving, onChange, onClose, onConfirm }) {
+  const isWeight = item.yieldScenario === 'weight';
   const pvp = parseFloat(item.price) || 0;
-  const cost = parseFloat(item.cost) || 0;
+  const cost = isWeight
+    ? computeRecipeSaleCost({
+        yield_scenario: 'weight',
+        cost_per_portion: item.costPerKg,
+        serving_weight_g: item.servingWeightG,
+        net_yield: item.netYield,
+      })
+    : parseFloat(item.cost) || 0;
+  const platosPerBatch = isWeight
+    ? computePlatosPerBatch(item.netYield, item.servingWeightG)
+    : 0;
   const margin = pvp > 0 ? ((pvp - cost) / pvp) * 100 : 0;
   const isGood = margin >= 70;
 
@@ -1900,9 +2119,15 @@ function PvpPublishModal({ item, menuCats, saving, onChange, onClose, onConfirm 
           <div className="tpv-modal-financial-grid">
             {/* Cost Badge Card */}
             <div className="tpv-modal-financial-card">
-              <span className="tpv-modal-financial-label">Coste Insumos</span>
+              <span className="tpv-modal-financial-label">
+                {isWeight ? 'Coste Ración Carta' : 'Coste Insumos'}
+              </span>
               <span className="tpv-modal-financial-value">{cost.toFixed(2)}€</span>
-              <span className="tpv-modal-financial-meta">Fijo calculado</span>
+              <span className="tpv-modal-financial-meta">
+                {isWeight
+                  ? `${Number(item.costPerKg || 0).toFixed(2)}€/kg · ${Number(item.servingWeightG) > 0 ? `${Math.round(Number(item.servingWeightG))}g` : `${Math.round(Number(item.netYield || 0))}g lote`}`
+                  : 'Fijo calculado'}
+              </span>
             </div>
 
             {/* Gross Benefit Badge Card */}
@@ -1924,6 +2149,31 @@ function PvpPublishModal({ item, menuCats, saving, onChange, onClose, onConfirm 
               </span>
             </div>
           </div>
+
+          {/* Gramaje de ración para elaboraciones por peso */}
+          {isWeight && (
+            <div className="tpv-modal-form-group">
+              <label className="tpv-modal-label">
+                Gramaje de la ración en carta (g)
+              </label>
+              <div className="tpv-modal-input-wrapper">
+                <span className="tpv-modal-input-currency" style={{ fontSize: '15px' }}>g</span>
+                <input
+                  type="number"
+                  min="1"
+                  step="5"
+                  value={item.servingWeightG}
+                  onChange={e => onChange({ servingWeightG: e.target.value })}
+                  className="tpv-modal-input"
+                  placeholder={item.netYield > 0 ? String(Math.round(item.netYield)) : '150'}
+                />
+              </div>
+              <span className="tpv-modal-serving-helper">
+                Lote neto: {Math.round(Number(item.netYield || 0))} g
+                {platosPerBatch > 0 ? ` → ${platosPerBatch} platos/lote` : ''} · Mantiene {Number(item.costPerKg || 0).toFixed(2)}€/kg en Bentos
+              </span>
+            </div>
+          )}
 
           {/* PVP Input */}
           <div className="tpv-modal-form-group">
