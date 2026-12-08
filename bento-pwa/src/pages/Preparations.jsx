@@ -5,7 +5,7 @@ import { useIngredients } from '../hooks/useIngredients';
 import { useUnits } from '../hooks/useUnits';
 import { usePrepCategories } from '../hooks/usePrepCategories';
 import { useMenuCategories } from '../hooks/useMenuCategories';
-import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, LayoutGrid, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown } from 'lucide-react';
+import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2 } from 'lucide-react';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
@@ -18,6 +18,8 @@ import '../styles/Common.css';
 import './Ingredients.css'; 
 import './Preparations.css';
 
+const VIEW_MODE_STORAGE_KEY = 'bachan_preparations_view_mode';
+
 const normalizeSearchText = (text) =>
   (text || '')
     .toString()
@@ -26,6 +28,129 @@ const normalizeSearchText = (text) =>
     .toLowerCase()
     .trim();
 
+const getInitialViewMode = () => {
+  try {
+    const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    if (saved === 'grid' || saved === 'list') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+    return 'grid';
+  }
+  return 'list';
+};
+
+const getRecipePhotoUrl = (recipe) => {
+  const main = typeof recipe?.image_url === 'string' ? recipe.image_url.trim() : '';
+  if (main) return main;
+  const ref = typeof recipe?.reference_image_url === 'string' ? recipe.reference_image_url.trim() : '';
+  return ref || null;
+};
+
+const getRecipeInitials = (name) => {
+  const words = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'BC';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+};
+
+function RecipeMedia({ recipe, mode, isPublished, pvp, categoryBadge, onOpenLightbox }) {
+  const photoUrl = getRecipePhotoUrl(recipe);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [photoUrl]);
+
+  const hasValidPhoto = Boolean(photoUrl) && !imgFailed;
+  const isBento = recipe?.recipe_type === 'bento';
+
+  if (mode === 'grid') {
+    return (
+      <div className={`prep-card-media ${hasValidPhoto ? 'has-photo' : 'no-photo'}`}>
+        {hasValidPhoto ? (
+          <>
+            <img
+              src={photoUrl}
+              alt={recipe?.name || 'Elaboración'}
+              className="prep-card-img"
+              loading="lazy"
+              decoding="async"
+              onError={() => setImgFailed(true)}
+            />
+            <button
+              type="button"
+              className="prep-zoom-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenLightbox(photoUrl, recipe?.name || 'Elaboración');
+              }}
+              aria-label={`Ampliar foto de ${recipe?.name || 'elaboración'}`}
+              title="Ver foto ampliada"
+            >
+              <Maximize2 size={14} />
+            </button>
+          </>
+        ) : (
+          <div className="prep-media-placeholder">
+            <div className="prep-placeholder-emblem">
+              {isBento ? <ChefHat size={24} /> : <CookingPot size={24} />}
+            </div>
+            <span className="prep-placeholder-tag">Sin foto</span>
+          </div>
+        )}
+
+        <div className="prep-media-badges">
+          {isPublished && (
+            <span className="prep-media-badge tpv">
+              <Store size={11} />
+              {pvp > 0 ? `TPV · ${pvp.toFixed(2)}€` : 'EN TPV'}
+            </span>
+          )}
+          {categoryBadge && (
+            <span className="prep-media-badge cat">{categoryBadge}</span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Modo Lista Enriquecida: miniatura protagonista cuadrada
+  return (
+    <div
+      className={`prep-list-thumb ${hasValidPhoto ? 'has-photo' : 'no-photo'}`}
+      onClick={(e) => {
+        if (!hasValidPhoto) return;
+        e.stopPropagation();
+        onOpenLightbox(photoUrl, recipe?.name || 'Elaboración');
+      }}
+      title={hasValidPhoto ? 'Ver foto ampliada' : undefined}
+    >
+      {hasValidPhoto ? (
+        <>
+          <img
+            src={photoUrl}
+            alt={recipe?.name || 'Elaboración'}
+            className="prep-list-thumb-img"
+            loading="lazy"
+            decoding="async"
+            onError={() => setImgFailed(true)}
+          />
+          <span className="prep-thumb-zoom-indicator" aria-hidden="true">
+            <Maximize2 size={10} />
+          </span>
+        </>
+      ) : (
+        <div className="prep-thumb-placeholder">
+          {isBento ? <ChefHat size={18} /> : <CookingPot size={18} />}
+          <span className="prep-thumb-initials">{getRecipeInitials(recipe?.name)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Preparations() {
   const { recipes, loading, deleteRecipe, fetchRecipes, togglePublish } = useRecipes(['elaboracion', 'bento']);
   const { categories: prepCats, reorderCategories: reorderPrepCategories } = usePrepCategories();
@@ -33,7 +158,17 @@ export function Preparations() {
   const [editingRecipe, setEditingRecipe] = useState(null);
   const [activeTabId, setActiveTabId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [viewMode, setViewMode] = useState(getInitialViewMode);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+
+  const handleViewModeChange = useCallback((mode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [lightbox, setLightbox] = useState({ isOpen: false, imageUrl: '', title: '' });
   // publishAction: { id, price, cost, name, menuCategoryId }
@@ -182,13 +317,33 @@ export function Preparations() {
   }
 
   return (
-    <div className="page-container fade-in">
-      <div className="page-header">
+    <div className="page-container prep-page fade-in">
+      <div className="page-header prep-page-header">
         <div>
           <h1 className="page-title">Elaboraciones</h1>
           <p className="page-subtitle">Gestiona la mise en place, recetas base y precios de venta (TPV)</p>
         </div>
-        <div className="flex gap-3 items-center">
+        <div className="prep-header-actions">
+          <div className="prep-view-toggle" role="group" aria-label="Modo de visualización">
+            <button
+              type="button"
+              className={`prep-view-btn ${viewMode === 'list' ? 'active' : ''}`}
+              onClick={() => handleViewModeChange('list')}
+              aria-pressed={viewMode === 'list'}
+              title="Vista lista compacta con miniaturas"
+            >
+              <List size={17} />
+            </button>
+            <button
+              type="button"
+              className={`prep-view-btn ${viewMode === 'grid' ? 'active' : ''}`}
+              onClick={() => handleViewModeChange('grid')}
+              aria-pressed={viewMode === 'grid'}
+              title="Vista cuadrícula con fotos protagonistas"
+            >
+              <LayoutGrid size={17} />
+            </button>
+          </div>
           <button
             type="button"
             className="btn-reorder-categories"
@@ -198,7 +353,7 @@ export function Preparations() {
             <ArrowUpDown size={18} />
             <span>Ordenar</span>
           </button>
-          <button className="btn-icon-main" onClick={() => handleOpenEditor()}>
+          <button className="btn-icon-main" onClick={() => handleOpenEditor()} title="Nueva elaboración">
             <Plus size={24} />
           </button>
         </div>
@@ -257,111 +412,215 @@ export function Preparations() {
       </div>
 
       {loading ? (
-        <div className="card-grid">
-          {[1, 2, 3, 4, 5].map(i => (
-            <div key={i} className="skeleton-card">
-              <div className="skeleton-icon shimmer"></div>
-              <div>
-                <div className="skeleton-text-main shimmer"></div>
-                <div className="skeleton-text-sub shimmer"></div>
-              </div>
-              <div className="skeleton-price shimmer"></div>
+        <div className={viewMode === 'grid' ? 'prep-grid' : 'prep-list'}>
+          {[1, 2, 3, 4, 5, 6].map(i => (
+            <div key={i} className={viewMode === 'grid' ? 'prep-skeleton-grid-card' : 'skeleton-card'}>
+              {viewMode === 'grid' ? (
+                <>
+                  <div className="prep-skeleton-media shimmer" />
+                  <div className="prep-skeleton-body">
+                    <div className="skeleton-text-main shimmer" />
+                    <div className="skeleton-text-sub shimmer" />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="skeleton-icon shimmer" />
+                  <div>
+                    <div className="skeleton-text-main shimmer" />
+                    <div className="skeleton-text-sub shimmer" />
+                  </div>
+                  <div className="skeleton-price shimmer" />
+                </>
+              )}
             </div>
           ))}
         </div>
       ) : (
-        <div className="card-grid">
+        <div className={viewMode === 'grid' ? 'prep-grid' : 'prep-list'}>
           {(filteredRecipes || []).map((recipe, index) => {
             const recipeCategoryName = prepCatNameById[recipe?.preparation_category_Id] || (recipe?.recipe_type === 'bento' ? 'Bentos' : '');
-            const isBentoCard = recipe?.recipe_type === 'bento';
+            const cost = Number(recipe?.cost_per_portion || 0);
+            const pvp = Number(recipe?.sale_price || 0);
+            const isPublished = Boolean(recipe?.is_published);
+            const yieldText = recipe?.yield_scenario === 'weight'
+              ? (recipe.net_yield >= 1000 ? `${(recipe.net_yield / 1000).toFixed(2)} Kg` : `${recipe.net_yield || 0} g`)
+              : `${recipe?.portions || 0} ${recipe?.unit_name || 'ud'}`;
 
-            return (
-            <div key={recipe?.id || index} className="elaboracion-card" onClick={() => handleOpenEditor(recipe)}>
-              <div className="ingredient-info">
-                <div className="card-icon-wrapper">
-                  {isBentoCard ? <ChefHat size={20} /> : <CookingPot size={20} />}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="card-title">{recipe?.name || 'Receta sin nombre'}</h3>
-                    {isSearching && recipeCategoryName && (
-                      <span className="preparations-category-pill">{recipeCategoryName}</span>
-                    )}
+            const openLightbox = (imageUrl, title) =>
+              setLightbox({ isOpen: true, imageUrl, title });
+
+            if (viewMode === 'grid') {
+              return (
+                <article
+                  key={recipe?.id || index}
+                  className={`prep-grid-card ${isPublished ? 'is-published' : ''}`}
+                  onClick={() => handleOpenEditor(recipe)}
+                >
+                  <RecipeMedia
+                    recipe={recipe}
+                    mode="grid"
+                    isPublished={isPublished}
+                    pvp={pvp}
+                    categoryBadge={isSearching ? recipeCategoryName : ''}
+                    onOpenLightbox={openLightbox}
+                  />
+
+                  <div className="prep-card-body">
+                    <h3 className="prep-card-title">{recipe?.name || 'Receta sin nombre'}</h3>
+                    <p className="prep-card-meta">
+                      RINDE: {yieldText}
+                      {(recipe?.platos_estimados > 0) && ` · 🍽️ ${recipe?.platos_estimados} platos`}
+                    </p>
                   </div>
-                  <p className="card-meta">
-                    RINDE: {recipe?.yield_scenario === 'weight' 
-                      ? (recipe.net_yield >= 1000 ? `${(recipe.net_yield / 1000).toFixed(2)} Kg` : `${recipe.net_yield || 0} g`)
-                      : `${recipe?.portions || 0} ${recipe?.unit_name || 'ud'}`
-                    }
-                    {(recipe?.platos_estimados > 0) && ` | 🍽️ ${recipe?.platos_estimados} platos`}
-                  </p>
-                </div>
-              </div>
-              
-              {(() => {
-                const cost = Number(recipe?.cost_per_portion || 0);
-                const pvp = Number(recipe?.sale_price || 0);
-                const isPublished = recipe?.is_published;
-                
-                return (
-                  <div className="elaboracion-card-right-container">
-                    <div className="financial-pill" onClick={(e) => e.stopPropagation()}>
-                      <span className="pill-label">C:</span>
-                      <span>{cost > 0 ? `${cost.toFixed(2)}€` : '0.00€'}</span>
+
+                  <div className="prep-card-footer" onClick={(e) => e.stopPropagation()}>
+                    <div className="prep-card-costs">
+                      <span className="financial-pill">
+                        <span className="pill-label">C:</span>
+                        <span>{cost > 0 ? `${cost.toFixed(2)}€` : '0.00€'}</span>
+                      </span>
+                      {isPublished && pvp > 0 && (
+                        <span className="financial-pill published-pvp">
+                          <span className="pill-label">PVP:</span>
+                          <span>{pvp.toFixed(2)}€</span>
+                        </span>
+                      )}
                     </div>
 
-                    {/* Actions container */}
-                    <div className="ml-auto flex items-center gap-2 flex-shrink-0 pr-2" onClick={(e) => e.stopPropagation()}>
-                      {/* TPV Store Toggle — central control */}
-                      <button 
+                    <div className="prep-card-actions">
+                      <button
+                        type="button"
                         className={`tpv-store-btn ${isPublished ? 'active' : ''}`}
-                        style={{ border: 'none' }}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleToggleStore(recipe);
                         }}
-                        title={isPublished ? `Publicado en TPV · PVP ${pvp.toFixed(2)}€ — Click para despublicar` : "Publicar en TPV (configura PVP)"}
+                        title={isPublished ? `Publicado en TPV · PVP ${pvp.toFixed(2)}€ — Click para despublicar` : 'Publicar en TPV (configura PVP)'}
+                        aria-label={isPublished ? 'Despublicar del TPV' : 'Publicar en TPV'}
                       >
-                        {saving && publishAction?.id === recipe.id 
-                          ? <Loader2 size={16} className="animate-spin" /> 
+                        {saving && publishAction?.id === recipe.id
+                          ? <Loader2 size={16} className="animate-spin" />
                           : <Store size={16} />}
                       </button>
-                      
-                      {recipe?.image_url && (
-                        <button 
-                          className="p-1.5 md:p-2 text-sky-500 hover:bg-sky-50 rounded-xl transition-colors border border-transparent"
-                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setLightbox({ isOpen: true, imageUrl: recipe.image_url, title: recipe.name });
-                          }}
-                        >
-                          <Camera size={16} />
-                        </button>
-                      )}
-                      
-                      <button 
-                        className="delete-btn-subtle"
+
+                      <span className="prep-action-divider" aria-hidden="true" />
+
+                      <button
+                        type="button"
+                        className="prep-delete-btn"
                         onClick={(e) => {
                           e.stopPropagation();
                           setConfirmDelete(recipe?.id);
                         }}
+                        title="Eliminar elaboración"
+                        aria-label={`Eliminar ${recipe?.name || 'elaboración'}`}
                       >
                         <Trash2 size={16} />
                       </button>
                     </div>
-
-                    <ChevronRight size={16} className="text-slate-300 hidden sm:block" />
                   </div>
-                );
-              })()}
+                </article>
+              );
+            }
 
-            </div>
+            // Vista Lista Enriquecida con miniatura protagonista
+            return (
+              <article
+                key={recipe?.id || index}
+                className={`prep-list-card ${isPublished ? 'is-published' : ''}`}
+                onClick={() => handleOpenEditor(recipe)}
+              >
+                <div className="prep-list-left">
+                  <RecipeMedia
+                    recipe={recipe}
+                    mode="list"
+                    isPublished={isPublished}
+                    pvp={pvp}
+                    categoryBadge=""
+                    onOpenLightbox={openLightbox}
+                  />
+
+                  <div className="prep-list-info">
+                    <div className="prep-list-title-row">
+                      <h3 className="prep-list-title">{recipe?.name || 'Receta sin nombre'}</h3>
+                      {isSearching && recipeCategoryName && (
+                        <span className="preparations-category-pill">{recipeCategoryName}</span>
+                      )}
+                    </div>
+                    <p className="prep-list-meta">
+                      RINDE: {yieldText}
+                      {(recipe?.platos_estimados > 0) && ` · 🍽️ ${recipe?.platos_estimados} platos`}
+                    </p>
+                    <div className="prep-list-pills-mobile" onClick={(e) => e.stopPropagation()}>
+                      <span className="financial-pill">
+                        <span className="pill-label">C:</span>
+                        <span>{cost > 0 ? `${cost.toFixed(2)}€` : '0.00€'}</span>
+                      </span>
+                      {isPublished && pvp > 0 && (
+                        <span className="financial-pill published-pvp">
+                          <span className="pill-label">PVP:</span>
+                          <span>{pvp.toFixed(2)}€</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="prep-list-right" onClick={(e) => e.stopPropagation()}>
+                  <div className="prep-list-pills-desktop">
+                    <span className="financial-pill">
+                      <span className="pill-label">C:</span>
+                      <span>{cost > 0 ? `${cost.toFixed(2)}€` : '0.00€'}</span>
+                    </span>
+                    {isPublished && pvp > 0 && (
+                      <span className="financial-pill published-pvp">
+                        <span className="pill-label">PVP:</span>
+                        <span>{pvp.toFixed(2)}€</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="prep-card-actions">
+                    <button
+                      type="button"
+                      className={`tpv-store-btn ${isPublished ? 'active' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleStore(recipe);
+                      }}
+                      title={isPublished ? `Publicado en TPV · PVP ${pvp.toFixed(2)}€ — Click para despublicar` : 'Publicar en TPV (configura PVP)'}
+                      aria-label={isPublished ? 'Despublicar del TPV' : 'Publicar en TPV'}
+                    >
+                      {saving && publishAction?.id === recipe.id
+                        ? <Loader2 size={16} className="animate-spin" />
+                        : <Store size={16} />}
+                    </button>
+
+                    <span className="prep-action-divider" aria-hidden="true" />
+
+                    <button
+                      type="button"
+                      className="prep-delete-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDelete(recipe?.id);
+                      }}
+                      title="Eliminar elaboración"
+                      aria-label={`Eliminar ${recipe?.name || 'elaboración'}`}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+
+                  <ChevronRight size={16} className="prep-list-chevron" aria-hidden="true" />
+                </div>
+              </article>
             );
           })}
 
           {(!filteredRecipes || filteredRecipes.length === 0) && (
-            <div className="col-span-full py-16 bg-slate-50/50 rounded-[32px] border border-dashed border-slate-200 fade-in" style={{ textAlign: 'center' }}>
+            <div className="col-span-full py-16 bg-slate-50/50 rounded-[32px] border border-dashed border-slate-200 fade-in" style={{ textAlign: 'center', gridColumn: '1 / -1' }}>
               <div className="w-16 h-16 bg-white text-slate-200 rounded-full flex items-center justify-center mb-4 mx-auto shadow-sm">
                 {isSearching ? <Search size={30} /> : <CookingPot size={32} />}
               </div>

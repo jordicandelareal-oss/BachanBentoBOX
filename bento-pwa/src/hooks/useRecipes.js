@@ -25,7 +25,7 @@ export function useRecipes(type = null) {
         .select(`
           id, name, recipe_type, cost_per_portion, portions, net_yield, yield_scenario, 
           "Unid_Id", preparation_category_Id, menu_category_id, is_published, 
-          image_url, platos_estimados, sale_price,
+          image_url, reference_image_url, platos_estimados, sale_price,
           unit:units!Unid_Id(name)
         `)
         .order('name')
