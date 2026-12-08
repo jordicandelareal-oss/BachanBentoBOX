@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { getCustomers, createCustomer, pickContactFromPhone, pastePhoneFromClipboard } from '../lib/customerService';
 import {
@@ -47,10 +47,30 @@ import './BusinessAnalytics.css';
 
 export default function BusinessAnalytics() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeMainTab, setActiveMainTab] = useState('sales'); // 'sales' | 'financial' | 'mrp'
+  const [activeMainTab, setActiveMainTab] = useState(() => {
+    const t = searchParams.get('tab');
+    return t === 'mrp' || t === 'financial' ? t : 'sales';
+  }); // 'sales' | 'financial' | 'mrp'
   const [period, setPeriod] = useState('today'); // today, 7d, 30d, all
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t === 'mrp' || t === 'financial' || t === 'sales') {
+      setActiveMainTab(t);
+    }
+  }, [searchParams]);
+
+  const handleSelectMainTab = (nextTab) => {
+    setActiveMainTab(nextTab);
+    if (nextTab === 'sales') {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ tab: nextTab }, { replace: true });
+    }
+  };
   const [menuItems, setMenuItems] = useState([]);
   const [customerList, setCustomerList] = useState([]);
   const [expanded, setExpanded] = useState({
@@ -392,7 +412,7 @@ export default function BusinessAnalytics() {
           role="tab"
           aria-selected={activeMainTab === 'sales'}
           className={`analytics-main-tab ${activeMainTab === 'sales' ? 'active' : ''}`}
-          onClick={() => setActiveMainTab('sales')}
+          onClick={() => handleSelectMainTab('sales')}
         >
           <BarChart3 size={16} />
           <span>Resumen y Ventas</span>
@@ -402,7 +422,7 @@ export default function BusinessAnalytics() {
           role="tab"
           aria-selected={activeMainTab === 'financial'}
           className={`analytics-main-tab ${activeMainTab === 'financial' ? 'active' : ''}`}
-          onClick={() => setActiveMainTab('financial')}
+          onClick={() => handleSelectMainTab('financial')}
         >
           <Wallet size={16} />
           <span>Control Financiero</span>
@@ -412,7 +432,7 @@ export default function BusinessAnalytics() {
           role="tab"
           aria-selected={activeMainTab === 'mrp'}
           className={`analytics-main-tab ${activeMainTab === 'mrp' ? 'active' : ''}`}
-          onClick={() => setActiveMainTab('mrp')}
+          onClick={() => handleSelectMainTab('mrp')}
         >
           <Package size={16} />
           <span>Previsión y Stock (MRP)</span>

@@ -205,6 +205,8 @@ export const DEFAULT_MRP_STOCK_CONFIG = {
   roundToPurchaseFormat: true,
   categoryOverrides: {},
   providerOverrides: {},
+  lastAppliedAt: null,
+  lastUpdatedCount: null,
 };
 
 export const DEFAULT_APP_SETTINGS = {
@@ -350,6 +352,11 @@ export function normalizeMrpStockConfig(raw) {
     roundToPurchaseFormat: src.roundToPurchaseFormat !== undefined ? Boolean(src.roundToPurchaseFormat) : true,
     categoryOverrides: normalizeMrpOverrides(src.categoryOverrides),
     providerOverrides: normalizeMrpOverrides(src.providerOverrides),
+    lastAppliedAt: typeof src.lastAppliedAt === 'string' && src.lastAppliedAt ? src.lastAppliedAt : null,
+    lastUpdatedCount:
+      src.lastUpdatedCount !== null && src.lastUpdatedCount !== undefined && Number.isFinite(Number(src.lastUpdatedCount))
+        ? Math.max(0, Math.round(Number(src.lastUpdatedCount)))
+        : null,
   };
 }
 

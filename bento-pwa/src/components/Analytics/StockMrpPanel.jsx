@@ -32,7 +32,7 @@ const formatQty = (val, unit) => {
 
 export default function StockMrpPanel({ orders = [], menuItems = [] }) {
   const navigate = useNavigate();
-  const { mrpStockConfig } = useAppSettings();
+  const { mrpStockConfig, updateSetting } = useAppSettings();
   const resultsRef = useRef(null);
 
   // Datos de recetas e insumos para explosión recursiva
@@ -242,6 +242,14 @@ export default function StockMrpPanel({ orders = [], menuItems = [] }) {
 
       const failed = results.filter(r => r.error);
       const updatedCount = targets.length - failed.length;
+
+      if (updatedCount > 0) {
+        await updateSetting('mrp_stock_config', {
+          ...mrpStockConfig,
+          lastAppliedAt: new Date().toISOString(),
+          lastUpdatedCount: updatedCount,
+        });
+      }
 
       // Actualizar estado local para que Actual === Calculado
       const updatedMap = new Map(targets.map(t => [t.ingredientId, t]));

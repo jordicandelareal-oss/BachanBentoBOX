@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
@@ -7,21 +8,55 @@ import {
   PackageSearch, ShoppingCart, FileText, Plus, Search,
   TrendingUp, PackageMinus, ChevronDown, ChevronUp, 
   CheckCircle2, AlertTriangle, ListOrdered, Carrot,
-  Loader2
+  Loader2, Calculator, Clock
 } from 'lucide-react';
 import '../styles/theme.css';
 import '../styles/Common.css';
 import './Ingredients.css';
 
+const formatMrpTimestamp = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('es-ES', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
 export default function Operations() {
+  const navigate = useNavigate();
+  const { mrpStockConfig } = useAppSettings();
   const [activeTab, setActiveTab] = useState('stock');
+
+  const lastMrpTime = formatMrpTimestamp(mrpStockConfig?.lastAppliedAt);
+  const lastMrpCount = mrpStockConfig?.lastUpdatedCount;
 
   return (
     <div className="page-container fade-in">
-      <div className="page-header flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+      <div className="page-header operations-header-row">
         <div>
           <h1 className="page-title">Gestión de Operaciones</h1>
           <p className="page-subtitle">Compras, Stock y Facturación</p>
+        </div>
+
+        <div className="operations-mrp-cta-wrap">
+          <button
+            type="button"
+            className="btn-primary operations-mrp-btn"
+            onClick={() => navigate('/analytics?tab=mrp')}
+          >
+            <Calculator size={17} />
+            <span>Calcular Mín/Máx (MRP)</span>
+          </button>
+          <span className="operations-mrp-meta">
+            <Clock size={12} />
+            {lastMrpTime
+              ? `Último cálculo MRP: ${lastMrpTime}${lastMrpCount !== null && lastMrpCount !== undefined ? ` · ${lastMrpCount} insumos` : ''}`
+              : 'Sin cálculo MRP aplicado todavía'}
+          </span>
         </div>
       </div>
 
