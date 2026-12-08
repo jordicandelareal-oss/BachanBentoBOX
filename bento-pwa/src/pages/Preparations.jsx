@@ -5,7 +5,7 @@ import { useIngredients } from '../hooks/useIngredients';
 import { useUnits } from '../hooks/useUnits';
 import { usePrepCategories } from '../hooks/usePrepCategories';
 import { useMenuCategories } from '../hooks/useMenuCategories';
-import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen } from 'lucide-react';
+import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, ChevronDown, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen } from 'lucide-react';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
@@ -841,6 +841,16 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   const [numPad, setNumPad] = useState(null);
   const [showPhoto, setShowPhoto] = useState(true);
   const [utensilInput, setUtensilInput] = useState('');
+  const [openSections, setOpenSections] = useState({
+    ingredients: true,
+    preparation: true,
+    cookingType: true,
+    utensils: false,
+  });
+
+  const toggleSection = (sectionKey) => {
+    setOpenSections(prev => ({ ...prev, [sectionKey]: !prev[sectionKey] }));
+  };
 
   const handleAddUtensil = (rawValue) => {
     const clean = (rawValue || '').trim();
@@ -862,6 +872,11 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   const selectedCookingTypes = useMemo(
     () => normalizeCookingTypes(cookingType),
     [cookingType]
+  );
+
+  const selectedCookingMeta = useMemo(
+    () => selectedCookingTypes.map(ct => COOKING_TYPE_MAP[ct]).filter(Boolean),
+    [selectedCookingTypes]
   );
 
   const handleToggleCookingType = (value) => {
@@ -1323,36 +1338,84 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
           {/* DATOS DE PRODUCCIÓN EN COCINA: COCCIÓN (MULTI), TIEMPO Y UTENSILIOS */}
           <div className="cockpit-zone-tech">
             <div className="prep-production-card">
-              {/* 1. Tipo de cocción (selección múltiple) */}
+              {/* 1. Tipo de cocción (selección múltiple · expandida por defecto) */}
               <div className="prep-production-section">
-                <div className="prep-label-between mb-2">
-                  <span className="prep-field-label-inline">
-                    <Flame size={13} className="text-amber-600" />
-                    Tipo de cocción
-                  </span>
-                  {selectedCookingTypes.length > 0 && (
-                    <span className="prep-time-preview-pill">
-                      {selectedCookingTypes.length} {selectedCookingTypes.length === 1 ? 'tipo' : 'tipos'}
+                <div
+                  className="tech-collapsible-header"
+                  onClick={() => toggleSection('cookingType')}
+                >
+                  <button
+                    type="button"
+                    className="tech-collapsible-trigger"
+                    aria-expanded={openSections.cookingType}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSection('cookingType');
+                    }}
+                  >
+                    <span className="prep-field-label-inline">
+                      <Flame size={13} className="text-amber-600" />
+                      Tipo de cocción
                     </span>
-                  )}
+                    {selectedCookingTypes.length > 0 ? (
+                      <span className="tech-collapsible-pill">
+                        {selectedCookingTypes.length} {selectedCookingTypes.length === 1 ? 'tipo' : 'tipos'}
+                      </span>
+                    ) : (
+                      !openSections.cookingType && (
+                        <span className="tech-collapsible-pill status-muted">Sin definir</span>
+                      )
+                    )}
+                  </button>
+                  <span
+                    className={`tech-collapsible-chevron ${openSections.cookingType ? 'is-open' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <ChevronDown size={16} />
+                  </span>
                 </div>
-                <div className="cooking-type-grid" role="group" aria-label="Tipos de cocción (selección múltiple)">
-                  {COOKING_TYPES.map(ct => {
-                    const isActive = selectedCookingTypes.includes(ct.value);
-                    return (
-                      <button
-                        key={ct.value}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => handleToggleCookingType(ct.value)}
-                        className={`cooking-type-pill ${isActive ? 'active' : ''}`}
-                        style={isActive ? { background: ct.bg, color: ct.color, borderColor: ct.border } : undefined}
+
+                {!openSections.cookingType && selectedCookingMeta.length > 0 && (
+                  <div className="tech-collapsible-summary-row">
+                    {selectedCookingMeta.map(cm => (
+                      <span
+                        key={cm.value}
+                        className="prep-tech-chip"
+                        style={{ background: cm.bg, color: cm.color, borderColor: cm.border }}
                       >
-                        <span>{ct.emoji}</span>
-                        <span>{ct.label}</span>
-                      </button>
-                    );
-                  })}
+                        {cm.emoji} {cm.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div
+                  className={`tech-collapsible-body ${openSections.cookingType ? 'is-open' : ''}`}
+                  aria-hidden={!openSections.cookingType}
+                  inert={!openSections.cookingType}
+                >
+                  <div className="tech-collapsible-inner">
+                    <div className="tech-collapsible-inner-pad">
+                      <div className="cooking-type-grid" role="group" aria-label="Tipos de cocción (selección múltiple)">
+                        {COOKING_TYPES.map(ct => {
+                          const isActive = selectedCookingTypes.includes(ct.value);
+                          return (
+                            <button
+                              key={ct.value}
+                              type="button"
+                              aria-pressed={isActive}
+                              onClick={() => handleToggleCookingType(ct.value)}
+                              className={`cooking-type-pill ${isActive ? 'active' : ''}`}
+                              style={isActive ? { background: ct.bg, color: ct.color, borderColor: ct.border } : undefined}
+                            >
+                              <span>{ct.emoji}</span>
+                              <span>{ct.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1390,28 +1453,51 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                 </div>
               </div>
 
-              {/* 3. Utensilios necesarios */}
+              {/* 3. Utensilios necesarios (contraída por defecto) */}
               <div className="prep-production-section">
-                <div className="prep-label-between mb-2">
-                  <span className="prep-field-label-inline">
-                    <Wrench size={13} className="text-slate-500" />
-                    Utensilios necesarios
-                  </span>
-                  {(utensils || []).length > 0 && (
-                    <span className="prep-time-preview-pill">
-                      {utensils.length}
+                <div
+                  className="tech-collapsible-header"
+                  onClick={() => toggleSection('utensils')}
+                >
+                  <button
+                    type="button"
+                    className="tech-collapsible-trigger"
+                    aria-expanded={openSections.utensils}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSection('utensils');
+                    }}
+                  >
+                    <span className="prep-field-label-inline">
+                      <Wrench size={13} className="text-slate-500" />
+                      Utensilios necesarios
                     </span>
-                  )}
+                    <span className={`tech-collapsible-pill ${(utensils || []).length === 0 ? 'status-muted' : ''}`}>
+                      {(utensils || []).length === 0
+                        ? '0 utensilios'
+                        : `${utensils.length} ${utensils.length === 1 ? 'utensilio' : 'utensilios'}`}
+                    </span>
+                  </button>
+                  <span
+                    className={`tech-collapsible-chevron ${openSections.utensils ? 'is-open' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <ChevronDown size={16} />
+                  </span>
                 </div>
 
-                {(utensils || []).length > 0 && (
-                  <div className="utensils-active-chips">
+                {/* Vista resumida cuando está contraída: solo los utensilios asignados */}
+                {!openSections.utensils && (utensils || []).length > 0 && (
+                  <div className="tech-collapsible-summary-row">
                     {utensils.map(u => (
                       <span key={u} className="utensil-chip active">
                         <span>{u}</span>
                         <button
                           type="button"
-                          onClick={() => handleRemoveUtensil(u)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveUtensil(u);
+                          }}
                           aria-label={`Quitar ${u}`}
                         >
                           <X size={12} />
@@ -1421,45 +1507,72 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                   </div>
                 )}
 
-                <div className="utensils-input-row">
-                  <input
-                    type="text"
-                    value={utensilInput}
-                    onChange={e => setUtensilInput(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddUtensil(utensilInput);
-                      }
-                    }}
-                    className="form-input-premium"
-                    placeholder="Añadir utensilio (Enter)..."
-                  />
-                  <button
-                    type="button"
-                    className="btn-add-item-small"
-                    onClick={() => handleAddUtensil(utensilInput)}
-                    disabled={!utensilInput.trim()}
-                    title="Añadir utensilio"
-                    aria-label="Añadir utensilio"
-                  >
-                    <Plus size={14} />
-                  </button>
-                </div>
+                <div
+                  className={`tech-collapsible-body ${openSections.utensils ? 'is-open' : ''}`}
+                  aria-hidden={!openSections.utensils}
+                  inert={!openSections.utensils}
+                >
+                  <div className="tech-collapsible-inner">
+                    <div className="tech-collapsible-inner-pad">
+                      {(utensils || []).length > 0 && (
+                        <div className="utensils-active-chips">
+                          {utensils.map(u => (
+                            <span key={u} className="utensil-chip active">
+                              <span>{u}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveUtensil(u)}
+                                aria-label={`Quitar ${u}`}
+                              >
+                                <X size={12} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
 
-                <div className="utensils-suggestions">
-                  {SUGGESTED_UTENSILS.filter(
-                    s => !(utensils || []).some(u => u.toLowerCase() === s.toLowerCase())
-                  ).map(sugg => (
-                    <button
-                      key={sugg}
-                      type="button"
-                      className="utensil-chip suggestion"
-                      onClick={() => handleAddUtensil(sugg)}
-                    >
-                      + {sugg}
-                    </button>
-                  ))}
+                      <div className="utensils-input-row">
+                        <input
+                          type="text"
+                          value={utensilInput}
+                          onChange={e => setUtensilInput(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddUtensil(utensilInput);
+                            }
+                          }}
+                          className="form-input-premium"
+                          placeholder="Añadir utensilio (Enter)..."
+                        />
+                        <button
+                          type="button"
+                          className="btn-add-item-small"
+                          onClick={() => handleAddUtensil(utensilInput)}
+                          disabled={!utensilInput.trim()}
+                          title="Añadir utensilio"
+                          aria-label="Añadir utensilio"
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
+
+                      <div className="utensils-suggestions">
+                        {SUGGESTED_UTENSILS.filter(
+                          s => !(utensils || []).some(u => u.toLowerCase() === s.toLowerCase())
+                        ).map(sugg => (
+                          <button
+                            key={sugg}
+                            type="button"
+                            className="utensil-chip suggestion"
+                            onClick={() => handleAddUtensil(sugg)}
+                          >
+                            + {sugg}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1491,15 +1604,35 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
             </div>
           </div>
           
-          <div className="section-header flex justify-between items-center mb-4">
-            <div className="flex items-center gap-3">
+          <div
+            className="section-header tech-collapsible-header mb-2"
+            onClick={() => toggleSection('ingredients')}
+          >
+            <button
+              type="button"
+              className="tech-collapsible-trigger"
+              aria-expanded={openSections.ingredients}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleSection('ingredients');
+              }}
+            >
               <h3 className="section-title">
                 <CookingPot size={20} className="text-sky-500" /> Ingredientes
               </h3>
+              <span className={`tech-collapsible-pill ${items.length === 0 ? 'status-muted' : ''}`}>
+                {items.length} {items.length === 1 ? 'ítem' : 'ítems'}
+              </span>
+            </button>
+
+            <div className="tech-collapsible-actions">
               {!showPhoto && (
                 <button 
                   type="button" 
-                  onClick={() => setShowPhoto(true)} 
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowPhoto(true);
+                  }} 
                   className="btn-show-photo-pill animate-in fade-in slide-in-from-left-4 duration-200"
                   title="Mostrar foto"
                 >
@@ -1507,23 +1640,44 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                   <span>Ver Foto</span>
                 </button>
               )}
+              <button
+                type="button"
+                className="btn-add-item-small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpenSections(prev => ({ ...prev, ingredients: true }));
+                  setShowSelector(true);
+                }}
+              >
+                <Plus size={14} /> Añadir
+              </button>
+              <span
+                className={`tech-collapsible-chevron ${openSections.ingredients ? 'is-open' : ''}`}
+                aria-hidden="true"
+              >
+                <ChevronDown size={17} />
+              </span>
             </div>
-            <button className="btn-add-item-small" onClick={() => setShowSelector(true)}>
-              <Plus size={14} /> Añadir
-            </button>
           </div>
 
-          <div className="internal-search">
-            <Search size={16} />
-            <input 
-              type="text" 
-              placeholder="Filtrar ingredientes en esta receta..." 
-              value={internalSearch}
-              onChange={(e) => setInternalSearch(e.target.value)}
-            />
-          </div>
+          <div
+            className={`tech-collapsible-body ${openSections.ingredients ? 'is-open' : ''}`}
+            aria-hidden={!openSections.ingredients}
+            inert={!openSections.ingredients}
+          >
+            <div className="tech-collapsible-inner">
+              <div className="tech-collapsible-inner-pad">
+                <div className="internal-search">
+                  <Search size={16} />
+                  <input 
+                    type="text" 
+                    placeholder="Filtrar ingredientes en esta receta..." 
+                    value={internalSearch}
+                    onChange={(e) => setInternalSearch(e.target.value)}
+                  />
+                </div>
 
-          <div className="ingredients-scroll-area">
+                <div className="ingredients-scroll-area">
             {filteredItems.length === 0 ? (
               <div className="text-center py-10 bg-white rounded-3xl border border-dashed border-slate-200">
                  <Scale className="mx-auto text-slate-100 mb-2" size={48} />
@@ -1606,23 +1760,70 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                 ))}
               </div>
             )}
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* ELABORACIÓN / PREPARACIÓN PASO A PASO (COLUMNA CENTRAL) */}
+          {/* ELABORACIÓN / PREPARACIÓN PASO A PASO (COLUMNA CENTRAL · expandida por defecto) */}
           <div className="prep-kitchen-sheet">
-            <div className="prep-kitchen-sheet-header">
-              <BookOpen size={17} className="text-sky-600" />
-              <h4>Elaboración / Preparación (Paso a paso)</h4>
+            <div
+              className="tech-collapsible-header"
+              onClick={() => toggleSection('preparation')}
+            >
+              <button
+                type="button"
+                className="tech-collapsible-trigger"
+                aria-expanded={openSections.preparation}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleSection('preparation');
+                }}
+              >
+                <span className="prep-kitchen-sheet-header" style={{ marginBottom: 0 }}>
+                  <BookOpen size={17} className="text-sky-600" />
+                  <h4>Elaboración / Preparación (Paso a paso)</h4>
+                </span>
+                {!openSections.preparation && (
+                  (notes || '').trim() ? (
+                    <span className="tech-collapsible-pill status-done">Completada</span>
+                  ) : (
+                    <span className="tech-collapsible-pill status-muted">Sin notas</span>
+                  )
+                )}
+              </button>
+              <span
+                className={`tech-collapsible-chevron ${openSections.preparation ? 'is-open' : ''}`}
+                aria-hidden="true"
+              >
+                <ChevronDown size={17} />
+              </span>
             </div>
 
-            <div className="form-group">
-              <textarea
-                rows={7}
-                value={notes}
-                onChange={e => setNotes(e.target.value)}
-                className="form-input-premium prep-notes-textarea"
-                placeholder="Describe el procedimiento paso a paso, temperaturas, tiempos de reposo y puntos críticos en cocina..."
-              />
+            {!openSections.preparation && (notes || '').trim() && (
+              <div className="tech-collapsible-summary-row">
+                <p className="tech-collapsible-summary-note">{notes.trim()}</p>
+              </div>
+            )}
+
+            <div
+              className={`tech-collapsible-body ${openSections.preparation ? 'is-open' : ''}`}
+              aria-hidden={!openSections.preparation}
+              inert={!openSections.preparation}
+            >
+              <div className="tech-collapsible-inner">
+                <div className="tech-collapsible-inner-pad-lg">
+                  <div className="form-group">
+                    <textarea
+                      rows={7}
+                      value={notes}
+                      onChange={e => setNotes(e.target.value)}
+                      className="form-input-premium prep-notes-textarea"
+                      placeholder="Describe el procedimiento paso a paso, temperaturas, tiempos de reposo y puntos críticos en cocina..."
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
