@@ -17,12 +17,21 @@ import '../styles/Common.css';
 import './Ingredients.css'; 
 import './Preparations.css';
 
+const normalizeSearchText = (text) =>
+  (text || '')
+    .toString()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
 export function Preparations() {
   const { recipes, loading, deleteRecipe, fetchRecipes, togglePublish } = useRecipes(['elaboracion', 'bento']);
   const { categories: prepCats } = usePrepCategories();
   const { categories: menuCats } = useMenuCategories();
   const [editingRecipe, setEditingRecipe] = useState(null);
   const [activeTabId, setActiveTabId] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [lightbox, setLightbox] = useState({ isOpen: false, imageUrl: '', title: '' });
   // publishAction: { id, price, cost, name, menuCategoryId }
@@ -34,11 +43,22 @@ export function Preparations() {
     (prepCats || []).find(c => c.id === activeTabId)?.Name || '',
     [prepCats, activeTabId]
   );
+
+  const prepCatNameById = useMemo(() => {
+    const map = {};
+    (prepCats || []).forEach(c => {
+      if (c?.id) map[c.id] = c.Name || '';
+    });
+    return map;
+  }, [prepCats]);
   
   const isBentosTab = useMemo(() => 
     activeTabName.toLowerCase() === 'bentos',
     [activeTabName]
   );
+
+  const normalizedQuery = useMemo(() => normalizeSearchText(searchTerm), [searchTerm]);
+  const isSearching = normalizedQuery.length > 0;
 
   useEffect(() => {
     if (prepCats && prepCats.length > 0 && !activeTabId) {
@@ -61,11 +81,35 @@ export function Preparations() {
 
   const filteredRecipes = useMemo(() => {
     if (!recipes || !Array.isArray(recipes)) return [];
+
+    if (isSearching) {
+      const startsWithMatches = [];
+      const containsMatches = [];
+
+      for (const r of recipes) {
+        const normName = normalizeSearchText(r?.name);
+        if (!normName) continue;
+        if (normName.startsWith(normalizedQuery)) {
+          startsWithMatches.push(r);
+        } else if (normName.includes(normalizedQuery)) {
+          containsMatches.push(r);
+        }
+      }
+
+      const byAlphaAsc = (a, b) =>
+        (a?.name || '').localeCompare(b?.name || '', 'es', { sensitivity: 'base' });
+
+      startsWithMatches.sort(byAlphaAsc);
+      containsMatches.sort(byAlphaAsc);
+
+      return [...startsWithMatches, ...containsMatches];
+    }
+
     return recipes.filter(r => 
       r.preparation_category_Id === activeTabId && 
       (isBentosTab ? r.recipe_type === 'bento' : r.recipe_type === 'elaboracion')
     );
-  }, [recipes, activeTabId, isBentosTab]);
+  }, [recipes, activeTabId, isBentosTab, isSearching, normalizedQuery]);
 
   const handleDelete = useCallback(async () => {
     if (!confirmDelete) return;
@@ -149,13 +193,51 @@ export function Preparations() {
         </div>
       </div>
 
-      <div className="category-tabs-wrapper">
+      <div className="preparations-search-section">
+        <div className="search-wrapper preparations-search-wrapper">
+          <Search
+            className="preparations-search-icon"
+            size={18}
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            placeholder="Buscar elaboración por nombre..."
+            aria-label="Buscar elaboración por nombre"
+            className="search-input preparations-search-input"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              className="preparations-search-clear"
+              onClick={() => setSearchTerm('')}
+              aria-label="Limpiar búsqueda"
+              title="Limpiar búsqueda"
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
+        {isSearching && (
+          <p className="preparations-search-meta" role="status" aria-live="polite">
+            Buscando en todas las categorías · {filteredRecipes.length}{' '}
+            {filteredRecipes.length === 1 ? 'resultado' : 'resultados'}
+          </p>
+        )}
+      </div>
+
+      <div className={`category-tabs-wrapper ${isSearching ? 'preparations-tabs-dimmed' : ''}`}>
         <div className="category-tabs">
           {(prepCats || []).map((cat, index) => (
             <button 
               key={cat?.id || index} 
-              className={`category-tab ${activeTabId === cat?.id ? 'active' : ''}`}
-              onClick={() => setActiveTabId(cat?.id)}
+              className={`category-tab ${!isSearching && activeTabId === cat?.id ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTabId(cat?.id);
+                if (isSearching) setSearchTerm('');
+              }}
             >
               {cat?.Name || 'Sin Nombre'}
             </button>
@@ -178,15 +260,22 @@ export function Preparations() {
         </div>
       ) : (
         <div className="card-grid">
-          {(filteredRecipes || []).map((recipe, index) => (
+          {(filteredRecipes || []).map((recipe, index) => {
+            const recipeCategoryName = prepCatNameById[recipe?.preparation_category_Id] || (recipe?.recipe_type === 'bento' ? 'Bentos' : '');
+            const isBentoCard = recipe?.recipe_type === 'bento';
+
+            return (
             <div key={recipe?.id || index} className="elaboracion-card" onClick={() => handleOpenEditor(recipe)}>
               <div className="ingredient-info">
                 <div className="card-icon-wrapper">
-                  {isBentosTab ? <ChefHat size={20} /> : <CookingPot size={20} />}
+                  {isBentoCard ? <ChefHat size={20} /> : <CookingPot size={20} />}
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="card-title">{recipe?.name || 'Receta sin nombre'}</h3>
+                    {isSearching && recipeCategoryName && (
+                      <span className="preparations-category-pill">{recipeCategoryName}</span>
+                    )}
                   </div>
                   <p className="card-meta">
                     RINDE: {recipe?.yield_scenario === 'weight' 
@@ -257,17 +346,32 @@ export function Preparations() {
               })()}
 
             </div>
-          ))}
+            );
+          })}
 
           {(!filteredRecipes || filteredRecipes.length === 0) && (
             <div className="col-span-full py-16 bg-slate-50/50 rounded-[32px] border border-dashed border-slate-200 fade-in" style={{ textAlign: 'center' }}>
               <div className="w-16 h-16 bg-white text-slate-200 rounded-full flex items-center justify-center mb-4 mx-auto shadow-sm">
-                <CookingPot size={32} />
+                {isSearching ? <Search size={30} /> : <CookingPot size={32} />}
               </div>
-              <h3 className="text-slate-400 font-bold text-sm mb-1">No hay elaboraciones</h3>
-              <p className="text-slate-300 text-xs max-w-[240px] mx-auto">
-                No se encontraron recetas para la categoría {activeTabName || 'seleccionada'}.
+              <h3 className="text-slate-400 font-bold text-sm mb-1">
+                {isSearching ? 'Sin coincidencias' : 'No hay elaboraciones'}
+              </h3>
+              <p className="text-slate-400 text-xs max-w-[280px] mx-auto">
+                {isSearching
+                  ? `No se encontró ninguna elaboración cuyo nombre coincida con "${searchTerm.trim()}".`
+                  : `No se encontraron recetas para la categoría ${activeTabName || 'seleccionada'}.`}
               </p>
+              {isSearching && (
+                <button
+                  type="button"
+                  className="preparations-empty-clear-btn"
+                  onClick={() => setSearchTerm('')}
+                >
+                  <X size={14} />
+                  Limpiar búsqueda
+                </button>
+              )}
             </div>
           )}
         </div>
