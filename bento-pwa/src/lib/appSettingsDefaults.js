@@ -161,6 +161,9 @@ export const DEFAULT_BUSINESS_CONFIG = {
   publicLunchEnd: '16:00',
   publicDinnerStart: '20:00',
   publicDinnerEnd: '23:30',
+  qrOrderingPaused: false,
+  qrPauseMessage: 'Cocina a máxima capacidad en este momento. Vuelve a intentarlo en unos minutos o avisa a tu camarero.',
+  qrEstimatedWaitMin: 15,
 };
 
 export const DEFAULT_OPERATIONS_UX_CONFIG = {
@@ -308,6 +311,11 @@ export function normalizeBusinessConfig(raw) {
     publicLunchEnd: typeof src.publicLunchEnd === 'string' && src.publicLunchEnd ? src.publicLunchEnd : DEFAULT_BUSINESS_CONFIG.publicLunchEnd,
     publicDinnerStart: typeof src.publicDinnerStart === 'string' && src.publicDinnerStart ? src.publicDinnerStart : DEFAULT_BUSINESS_CONFIG.publicDinnerStart,
     publicDinnerEnd: typeof src.publicDinnerEnd === 'string' && src.publicDinnerEnd ? src.publicDinnerEnd : DEFAULT_BUSINESS_CONFIG.publicDinnerEnd,
+    qrOrderingPaused: Boolean(src.qrOrderingPaused ?? DEFAULT_BUSINESS_CONFIG.qrOrderingPaused),
+    qrPauseMessage: typeof src.qrPauseMessage === 'string' && src.qrPauseMessage.trim()
+      ? src.qrPauseMessage.trim()
+      : DEFAULT_BUSINESS_CONFIG.qrPauseMessage,
+    qrEstimatedWaitMin: Math.round(clampNumber(src.qrEstimatedWaitMin, 0, 180, DEFAULT_BUSINESS_CONFIG.qrEstimatedWaitMin)),
   };
 }
 

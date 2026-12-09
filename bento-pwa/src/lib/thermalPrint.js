@@ -337,6 +337,22 @@ export function printCustomerReceipt(
     })
     .join('');
 
+  const paymentsList = Array.isArray(order?.payments_summary) && order.payments_summary.length > 0
+    ? order.payments_summary
+    : null;
+  const paymentsHtml = paymentsList && (paymentsList.length > 1 || paymentsList.some((p) => Number(p.change_given || 0) > 0))
+    ? `<div class="sep"></div>
+       <div class="bold" style="font-size:11px;">DESGLOSE DE PAGO</div>
+       ${paymentsList
+         .map((p) => {
+           const chg = Number(p.change_given || 0);
+           const tend = Number(p.tendered_amount || 0);
+           const extra = chg > 0 && tend > 0 ? `<div class="row" style="font-size:10px;"><span>  Entregado: ${escapeHtml(fmtEur(tend))}</span><span>Cambio: ${escapeHtml(fmtEur(chg))}</span></div>` : '';
+           return `<div class="row"><span>${escapeHtml(resolvePaymentLabel(p.method))}</span><span class="bold">${escapeHtml(fmtEur(p.amount))}</span></div>${extra}`;
+         })
+         .join('')}`
+    : '';
+
   const bodyHtml = `
     <div class="center">
       ${isCopy ? '<div class="banner-invert">*** COPIA TICKET ***</div>' : ''}
@@ -356,6 +372,7 @@ export function printCustomerReceipt(
     <div class="row"><span>Base Imponible</span><span>${escapeHtml(fmtEur(baseImp))}</span></div>
     <div class="row"><span>IVA (${taxRate}%)</span><span>${escapeHtml(fmtEur(taxVal))}</span></div>
     <div class="row total"><span>TOTAL</span><span>${escapeHtml(fmtEur(total))}</span></div>
+    ${paymentsHtml}
     <div class="sep"></div>
     <div class="foot">¡Gracias por su visita! · Arigatou gozaimasu</div>
   `;

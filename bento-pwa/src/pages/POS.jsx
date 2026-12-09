@@ -37,6 +37,11 @@ import {
   RotateCcw,
   FileText,
   Clock,
+  Scissors,
+  ArrowRightLeft,
+  QrCode,
+  PauseCircle,
+  Ban,
 } from 'lucide-react';
 import { getCustomers, checkBirthdayStatus } from '../lib/customerService';
 import { ALLERGENS, ALLERGEN_MAP, matchCustomerAllergens, normalizeAllergenList } from '../lib/allergens';
@@ -46,6 +51,7 @@ import { useStaffSession } from '../hooks/useStaffSession';
 import { useRestaurantTables } from '../hooks/useRestaurantTables';
 import CashRegisterModal from '../components/POS/CashRegisterModal';
 import TableMapModal from '../components/POS/TableMapModal';
+import SplitTransferModal from '../components/POS/SplitTransferModal';
 import {
   printKitchenTicket,
   printCustomerReceipt,
@@ -228,13 +234,15 @@ export default function POS() {
   const [pendingModifierProduct, setPendingModifierProduct] = useState(null);
   const [entryQuantity, setEntryQuantity] = useState('');
   
-  const { businessConfig } = useAppSettings();
+  const { businessConfig, updateSetting } = useAppSettings();
   const { activeStaff, permissions } = useStaffSession();
   const canApplyDiscounts = Boolean(permissions?.can_apply_discounts);
   const canManageCash = Boolean(permissions?.can_manage_cash_register);
   const canSeeHome = Boolean(permissions?.sections?.home);
+  const canManageServiceControls = ['admin', 'head_chef', 'floor_manager'].includes(activeStaff?.role_id || 'admin');
   const tpvTaxRatePct = Number(businessConfig?.tpvTaxRatePct ?? 10);
   const brandName = businessConfig?.brandName || 'BaChan';
+  const qrOrderingPaused = Boolean(businessConfig?.qrOrderingPaused);
 
   const { tables: restaurantTables } = useRestaurantTables();
 
@@ -265,6 +273,16 @@ export default function POS() {
 
   const [showTableMap, setShowTableMap] = useState(false);
   const [openOrdersList, setOpenOrdersList] = useState([]);
+
+  // Fase 2 — Pago Mixto, Calculadora de Cambio, Split/Merge, Modo 86 y Pausa QR
+  const [checkoutMode, setCheckoutMode] = useState('quick'); // 'quick' | 'mixed'
+  const [cashTendered, setCashTendered] = useState('');
+  const [mixedPayments, setMixedPayments] = useState([]); // [{ id, method, amount, tendered_amount, change_given }]
+  const [mixedMethodDraft, setMixedMethodDraft] = useState('cash');
+  const [mixedAmountDraft, setMixedAmountDraft] = useState('');
+  const [splitModal, setSplitModal] = useState({ open: false, tab: 'split_items' });
+  const [is86Mode, setIs86Mode] = useState(false);
+  const [togglingQrPause, setTogglingQrPause] = useState(false);
 
   // Cola Offline + Historial Impresión + Toast no bloqueante
   const [outboxQueue, setOutboxQueue] = useState([]);
@@ -712,7 +730,96 @@ export default function POS() {
   );
 
   // 3. CART LOGIC (con line_id estable y control de sent_qty para rondas incrementales)
+  const toggleProduct86 = async (product) => {
+    const nextSoldOut = !Boolean(product.is_sold_out);
+    setProducts((prev) =>
+      prev.map((p) => (p.id === product.id ? { ...p, is_sold_out: nextSoldOut } : p))
+    );
+    const { error } = await supabase
+      .from('menu_items')
+      .update({
+        is_sold_out: nextSoldOut,
+        ...(nextSoldOut ? {} : product.daily_stock_remaining === 0 ? { daily_stock_remaining: null } : {}),
+      })
+      .eq('id', product.id);
+    if (error) {
+      showPosToast(`Error actualizando 86 en ${product.name}: ${error.message}`, 'error');
+      fetchProducts();
+    } else {
+      showPosToast(
+        nextSoldOut ? `🚫 ${product.name} marcado como 86 / AGOTADO (oculto en QR)` : `✅ ${product.name} disponible de nuevo`,
+        nextSoldOut ? 'warning' : 'success',
+        2600
+      );
+    }
+  };
+
+  const handleSetDailyLimit = async (e, product) => {
+    e.stopPropagation();
+    const cur = product.daily_stock_remaining ?? '';
+    const input = window.prompt(
+      `Tirada diaria disponible para "${product.name}" (deja vacío para ilimitado):`,
+      String(cur)
+    );
+    if (input === null) return;
+    const trimmed = input.trim();
+    const nextVal = trimmed === '' ? null : Math.max(0, Math.round(Number(trimmed)));
+    if (trimmed !== '' && Number.isNaN(nextVal)) return;
+    const nextSoldOut = nextVal === 0 ? true : false;
+
+    const { error } = await supabase
+      .from('menu_items')
+      .update({ daily_stock_remaining: nextVal, is_sold_out: nextSoldOut })
+      .eq('id', product.id);
+
+    if (error) {
+      showPosToast(`Error guardando límite: ${error.message}`, 'error');
+    } else {
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === product.id ? { ...p, daily_stock_remaining: nextVal, is_sold_out: nextSoldOut } : p
+        )
+      );
+      showPosToast(
+        nextVal === null
+          ? `♾️ ${product.name}: sin límite diario`
+          : `📦 ${product.name}: tirada fijada en ${nextVal} uds`,
+        'success',
+        2600
+      );
+    }
+  };
+
+  const handleToggleQrPause = async () => {
+    setTogglingQrPause(true);
+    const nextPaused = !qrOrderingPaused;
+    const res = await updateSetting('business_config', {
+      ...businessConfig,
+      qrOrderingPaused: nextPaused,
+    });
+    setTogglingQrPause(false);
+    if (res?.success) {
+      showPosToast(
+        nextPaused
+          ? '⏸️ Pedidos desde Carta QR PAUSADOS en tiempo real.'
+          : '▶️ Pedidos desde Carta QR REACTIVADOS.',
+        nextPaused ? 'warning' : 'success',
+        3200
+      );
+    } else {
+      showPosToast(res?.error || 'No se pudo cambiar el estado QR', 'error');
+    }
+  };
+
   const addToCart = (product, modifier = null) => {
+    if (is86Mode) {
+      toggleProduct86(product);
+      return;
+    }
+    if (product.is_sold_out) {
+      showPosToast(`🚫 "${product.name}" está marcado como 86 (Agotado). Desactiva 86 para venderlo.`, 'warning', 3200);
+      return;
+    }
     if (product.modifiers && product.modifiers.length > 0 && !modifier) {
       setPendingModifierProduct(product);
       return;
@@ -974,7 +1081,7 @@ export default function POS() {
     [cart]
   );
 
-  const handleSaveOrder = async (action, method = null) => {
+  const handleSaveOrder = async (action, method = null, customPayments = null) => {
     const isCharge = action === 'charge';
 
     if (cart.length === 0) {
@@ -1174,9 +1281,36 @@ export default function POS() {
       return;
     }
 
-    // ── COBRAR Y CERRAR TICKET (numeración fiscal SOLO aquí + stock pendiente + offline-ready) ──
+    // ── COBRAR Y CERRAR TICKET (numeración fiscal SOLO aquí + pagos mixtos + stock pendiente + offline-ready) ──
     const closeClientTxId = activeOrderClientTxId || generateUUID();
     const soldAtIso = new Date().toISOString();
+    const normalizedPayments = Array.isArray(customPayments) && customPayments.length > 0
+      ? customPayments.map((p) => ({
+          method: p.method || 'cash',
+          amount: Math.round(Number(p.amount || 0) * 100) / 100,
+          tendered_amount: p.tendered_amount ? Math.round(Number(p.tendered_amount) * 100) / 100 : null,
+          change_given: Math.round(Number(p.change_given || 0) * 100) / 100,
+          client_tx_id: p.client_tx_id || generateUUID(),
+        }))
+      : [
+          {
+            method: method || 'cash',
+            amount: Math.round(cartTotal * 100) / 100,
+            tendered_amount:
+              method === 'cash' && Number(cashTendered) > 0
+                ? Math.round(Number(cashTendered) * 100) / 100
+                : null,
+            change_given:
+              method === 'cash' && Number(cashTendered) > cartTotal
+                ? Math.round((Number(cashTendered) - cartTotal) * 100) / 100
+                : 0,
+            client_tx_id: generateUUID(),
+          },
+        ];
+
+    const distinctMethods = Array.from(new Set(normalizedPayments.map((p) => p.method)));
+    const resolvedMethod = distinctMethods.length > 1 ? 'mixed' : distinctMethods[0] || method || 'cash';
+
     const closeParams = {
       p_order_id: !isOfflineCreatedOrder ? activeOrderId : null,
       p_expected_version: !isOfflineCreatedOrder ? activeOrderVersion : null,
@@ -1194,11 +1328,13 @@ export default function POS() {
       p_discount_type: discountType,
       p_delivery_cost: effectiveDeliveryCost,
       p_tax_rate_pct: tpvTaxRatePct,
-      p_payment_method: method || 'cash',
+      p_payment_method: resolvedMethod,
       p_staff_id: activeStaff?.id || null,
       p_staff_name: activeStaff?.name || null,
       p_client_tx_id: closeClientTxId,
       p_sold_at: soldAtIso,
+      p_payments: normalizedPayments,
+      p_cash_session_id: cashOpenSession?.id || null,
     };
 
     const commitCloseOffline = async () => {
@@ -1219,7 +1355,8 @@ export default function POS() {
         items: serializedItems,
         notes: orderNotes.trim() || null,
         status: 'completed',
-        payment_method: method || 'cash',
+        payment_method: resolvedMethod,
+        payments_summary: normalizedPayments,
         sold_at: soldAtIso,
         created_at: soldAtIso,
         staff_id: activeStaff?.id || null,
@@ -1529,6 +1666,48 @@ export default function POS() {
                   )}
                 </div>
 
+                {/* Fase 2: Controles de Servicio (Modo 86 / Agotado + Pausa Emergencia Carta QR) */}
+                {canManageServiceControls && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIs86Mode((prev) => {
+                          const next = !prev;
+                          showPosToast(
+                            next
+                              ? '🚫 Modo 86 activo: toca cualquier plato para marcarlo Agotado o Disponible.'
+                              : '✅ Modo 86 desactivado. Vuelves al modo venta normal.',
+                            next ? 'warning' : 'info',
+                            3000
+                          );
+                          return next;
+                        });
+                      }}
+                      className={`pos-86-btn ${is86Mode ? 'active' : ''}`}
+                      title="Marcar platos agotados (86) o fijar tirada diaria en 1 toque"
+                    >
+                      <Ban size={14} />
+                      <span>{is86Mode ? 'Salir 86' : '86 / Stock'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleQrPause}
+                      disabled={togglingQrPause}
+                      className={`pos-qr-btn ${qrOrderingPaused ? 'is-paused' : ''}`}
+                      title={
+                        qrOrderingPaused
+                          ? 'Pedidos desde Carta Digital / QR pausados. Pulsa para reactivar.'
+                          : 'Pedidos desde Carta Digital / QR activos. Pulsa para pausar en pico de saturación.'
+                      }
+                    >
+                      {qrOrderingPaused ? <PauseCircle size={14} /> : <QrCode size={14} />}
+                      <span>{qrOrderingPaused ? 'QR Pausado' : 'QR Activo'}</span>
+                    </button>
+                  </>
+                )}
+
                 {canManageCash ? (
                   <button
                     type="button"
@@ -1692,7 +1871,7 @@ export default function POS() {
                               const conflictIds = excludedAllergens.filter(a => productAllergens.includes(a));
                               const hasConflict = conflictIds.length > 0;
                               return (
-                                <div className={`pos-card ${hasConflict ? 'allergen-conflict' : ''}`}>
+                                <div className={`pos-card ${hasConflict ? 'allergen-conflict' : ''} ${p.is_sold_out ? 'is-sold-out' : ''} ${is86Mode ? 'is-86-editing' : ''}`}>
                                    {/* Foto del Producto */}
                                    {p.image_url ? (
                                       <img 
@@ -1704,6 +1883,26 @@ export default function POS() {
                                       <div className="pos-card-placeholder">
                                         {p.name.split(' ').slice(0,2).join('\n')}
                                       </div>
+                                   )}
+
+                                   {/* Ribbon 86 / Agotado o Tirada Diaria */}
+                                   {p.is_sold_out && (
+                                     <div className="pos-card-86-ribbon">86 · AGOTADO</div>
+                                   )}
+                                   {!p.is_sold_out && p.daily_stock_remaining !== null && p.daily_stock_remaining !== undefined && (
+                                     <div className="pos-card-stock-pill">Quedan {p.daily_stock_remaining}</div>
+                                   )}
+                                   {is86Mode && (
+                                     <button
+                                       type="button"
+                                       className="pos-card-limit-btn"
+                                       onClick={(e) => handleSetDailyLimit(e, p)}
+                                       title="Fijar tirada máxima diaria para este plato"
+                                     >
+                                       {p.daily_stock_remaining !== null && p.daily_stock_remaining !== undefined
+                                         ? `Límite: ${p.daily_stock_remaining}`
+                                         : '+ Límite'}
+                                     </button>
                                    )}
 
                                    {/* Iconos de alérgenos en cabecera de tarjeta */}
@@ -1799,6 +1998,28 @@ export default function POS() {
                </button>
              </div>
          </header>
+
+         {/* ACCIONES DE MESA ABIERTA: SEPARAR CUENTA / UNIR MESAS / TRASPASAR */}
+         {activeOrderId && !String(activeOrderId).startsWith('offline-') && cart.length > 0 && (
+           <div className="pos-table-ops-bar">
+             <button
+               type="button"
+               className="pos-table-op-btn"
+               onClick={() => setSplitModal({ open: true, tab: 'split_items' })}
+               title="Separar cuenta por platos o dividir a partes iguales"
+             >
+               <Scissors size={13} /> Separar Cuenta
+             </button>
+             <button
+               type="button"
+               className="pos-table-op-btn"
+               onClick={() => setSplitModal({ open: true, tab: 'transfer' })}
+               title="Unir mesas o traspasar platos a otra mesa"
+             >
+               <ArrowRightLeft size={13} /> Unir / Traspasar
+             </button>
+           </div>
+         )}
 
          {/* RONDAS MARCHADAS A COCINA (CON REIMPRESIÓN COPIA EN 1 TOQUE) */}
          {activeOrderRounds.length > 0 && (
@@ -2258,7 +2479,19 @@ export default function POS() {
                    </>
                  )}
                </button>
-               <button disabled={cart.length === 0 || isProcessing} onClick={() => { setShowCheckout(true); setShowMobileCart(false); }} className="pos-btn pos-btn-cobrar">
+               <button
+                 disabled={cart.length === 0 || isProcessing}
+                 onClick={() => {
+                   setCheckoutMode('quick');
+                   setCashTendered('');
+                   setMixedPayments([]);
+                   setMixedMethodDraft('cash');
+                   setMixedAmountDraft(cartTotal.toFixed(2));
+                   setShowCheckout(true);
+                   setShowMobileCart(false);
+                 }}
+                 className="pos-btn pos-btn-cobrar"
+               >
                  {isProcessing ? <RefreshCw className="animate-spin" size={16}/> : <><CreditCard size={16}/><span>Cobrar</span></>}
                </button>
             </div>
@@ -2377,11 +2610,185 @@ export default function POS() {
                       })}
                     </div>
                     
-                    <div className="pos-payment-grid">
-                       <button onClick={() => handleSaveOrder('charge', 'cash')} disabled={isProcessing} className="pos-payment-btn cash"><Banknote size={40}/> Efectivo</button>
-                       <button onClick={() => handleSaveOrder('charge', 'card')} disabled={isProcessing} className="pos-payment-btn card"><CreditCard size={40}/> Tarjeta</button>
-                       <button onClick={() => handleSaveOrder('charge', 'bizum')} disabled={isProcessing} className="pos-payment-btn bizum"><Coffee size={40}/> Bizum</button>
+                    {/* Selector Modo Cobro Rápido (1 toque) vs Pago Mixto / Parcial */}
+                    <div className="pos-checkout-mode-tabs">
+                      <button
+                        type="button"
+                        className={checkoutMode === 'quick' ? 'active' : ''}
+                        onClick={() => setCheckoutMode('quick')}
+                      >
+                        ⚡ Cobro Rápido (1 toque)
+                      </button>
+                      <button
+                        type="button"
+                        className={checkoutMode === 'mixed' ? 'active' : ''}
+                        onClick={() => {
+                          setCheckoutMode('mixed');
+                          const paidSoFar = mixedPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+                          const rem = Math.max(0, Math.round((cartTotal - paidSoFar) * 100) / 100);
+                          setMixedAmountDraft(rem.toFixed(2));
+                        }}
+                      >
+                        💳 Pago Mixto / Parcial
+                      </button>
                     </div>
+
+                    {checkoutMode === 'quick' ? (
+                      <>
+                        {/* Calculadora rápida de entrega / cambio en efectivo */}
+                        <div className="pos-change-calc">
+                          <div className="pos-change-row">
+                            <span>Efectivo recibido (opcional):</span>
+                            <input
+                              type="number"
+                              step="0.50"
+                              min="0"
+                              placeholder={cartTotal.toFixed(2)}
+                              value={cashTendered}
+                              onChange={(e) => setCashTendered(e.target.value)}
+                              className="pos-change-input"
+                            />
+                          </div>
+                          <div className="pos-change-presets">
+                            <button type="button" onClick={() => setCashTendered(cartTotal.toFixed(2))}>Exacto</button>
+                            {[10, 20, 50].map((bill) => (
+                              <button key={bill} type="button" onClick={() => setCashTendered(String(bill))}>{bill} €</button>
+                            ))}
+                          </div>
+                          {Number(cashTendered) > cartTotal && (
+                            <div className="pos-change-result">
+                              Cambio a devolver: <strong>{(Number(cashTendered) - cartTotal).toFixed(2).replace('.', ',')} €</strong>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="pos-payment-grid">
+                           <button onClick={() => handleSaveOrder('charge', 'cash')} disabled={isProcessing} className="pos-payment-btn cash"><Banknote size={40}/> Efectivo</button>
+                           <button onClick={() => handleSaveOrder('charge', 'card')} disabled={isProcessing} className="pos-payment-btn card"><CreditCard size={40}/> Tarjeta</button>
+                           <button onClick={() => handleSaveOrder('charge', 'bizum')} disabled={isProcessing} className="pos-payment-btn bizum"><Coffee size={40}/> Bizum</button>
+                        </div>
+                      </>
+                    ) : (
+                      (() => {
+                        const paidSoFar = Math.round(mixedPayments.reduce((s, p) => s + Number(p.amount || 0), 0) * 100) / 100;
+                        const remaining = Math.max(0, Math.round((cartTotal - paidSoFar) * 100) / 100);
+                        const draftNum = Math.max(0, parseFloat(mixedAmountDraft) || 0);
+                        const draftChange = mixedMethodDraft === 'cash' && draftNum > remaining ? Math.round((draftNum - remaining) * 100) / 100 : 0;
+
+                        const addMixedLine = () => {
+                          if (draftNum <= 0 || remaining <= 0) return;
+                          const appliedAmount = mixedMethodDraft === 'cash' ? Math.min(draftNum, remaining) : Math.min(draftNum, remaining);
+                          const nextList = [
+                            ...mixedPayments,
+                            {
+                              id: generateUUID(),
+                              method: mixedMethodDraft,
+                              amount: Math.round(appliedAmount * 100) / 100,
+                              tendered_amount: mixedMethodDraft === 'cash' ? Math.round(draftNum * 100) / 100 : null,
+                              change_given: draftChange,
+                            },
+                          ];
+                          setMixedPayments(nextList);
+                          const nextRem = Math.max(0, Math.round((cartTotal - nextList.reduce((s, p) => s + p.amount, 0)) * 100) / 100);
+                          setMixedAmountDraft(nextRem.toFixed(2));
+                          if (mixedMethodDraft === 'cash') setMixedMethodDraft('card');
+                        };
+
+                        return (
+                          <div className="pos-mixed-box">
+                            <div className="pos-mixed-status">
+                              <span>Cobrado: <strong>{paidSoFar.toFixed(2).replace('.', ',')} €</strong></span>
+                              <span className={remaining > 0 ? 'is-due' : 'is-done'}>
+                                Pendiente: <strong>{remaining.toFixed(2).replace('.', ',')} €</strong>
+                              </span>
+                            </div>
+
+                            {mixedPayments.length > 0 && (
+                              <div className="pos-mixed-lines">
+                                {mixedPayments.map((mp) => (
+                                  <div key={mp.id} className="pos-mixed-line">
+                                    <span>
+                                      {mp.method === 'cash' ? '💵 Efectivo' : mp.method === 'bizum' ? '📱 Bizum' : '💳 Tarjeta'}
+                                      {mp.change_given > 0 && ` (entregado ${mp.tendered_amount.toFixed(2)}€ · cambio ${mp.change_given.toFixed(2)}€)`}
+                                    </span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                      <strong>{mp.amount.toFixed(2).replace('.', ',')} €</strong>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = mixedPayments.filter((x) => x.id !== mp.id);
+                                          setMixedPayments(next);
+                                          const nextRem = Math.max(0, Math.round((cartTotal - next.reduce((s, p) => s + p.amount, 0)) * 100) / 100);
+                                          setMixedAmountDraft(nextRem.toFixed(2));
+                                        }}
+                                        style={{ border: 'none', background: '#fee2e2', color: '#b91c1c', borderRadius: '6px', padding: '2px 6px', cursor: 'pointer', fontWeight: 900 }}
+                                      >
+                                        ×
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {remaining > 0.009 && (
+                              <div className="pos-mixed-add-panel">
+                                <div className="pos-mixed-methods">
+                                  {[
+                                    { id: 'cash', label: 'Efectivo' },
+                                    { id: 'card', label: 'Tarjeta' },
+                                    { id: 'bizum', label: 'Bizum' },
+                                  ].map((m) => (
+                                    <button
+                                      key={m.id}
+                                      type="button"
+                                      className={mixedMethodDraft === m.id ? 'active' : ''}
+                                      onClick={() => setMixedMethodDraft(m.id)}
+                                    >
+                                      {m.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <div className="pos-mixed-input-row">
+                                  <input
+                                    type="number"
+                                    step="0.50"
+                                    min="0.01"
+                                    value={mixedAmountDraft}
+                                    onChange={(e) => setMixedAmountDraft(e.target.value)}
+                                    className="pos-change-input"
+                                  />
+                                  {mixedMethodDraft === 'cash' && [10, 20, 50].map((bill) => (
+                                    <button key={bill} type="button" className="pos-mini-bill" onClick={() => setMixedAmountDraft(String(bill))}>
+                                      {bill}€
+                                    </button>
+                                  ))}
+                                  <button type="button" className="pos-mixed-add-btn" onClick={addMixedLine}>
+                                    + Añadir pago
+                                  </button>
+                                </div>
+                                {draftChange > 0 && (
+                                  <div className="pos-change-result">
+                                    Cambio a devolver: <strong>{draftChange.toFixed(2).replace('.', ',')} €</strong>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            <button
+                              type="button"
+                              className="pos-btn pos-btn-cobrar"
+                              style={{ width: '100%', padding: '16px', marginTop: '10px', justifyContent: 'center' }}
+                              disabled={isProcessing || remaining > 0.01 || mixedPayments.length === 0}
+                              onClick={() => handleSaveOrder('charge', 'mixed', mixedPayments)}
+                            >
+                              {isProcessing ? <RefreshCw className="animate-spin" size={18} /> : <CheckCircle2 size={18} />}
+                              <span>Confirmar Cobro Mixto ({cartTotal.toFixed(2).replace('.', ',')} €)</span>
+                            </button>
+                          </div>
+                        );
+                      })()
+                    )}
 
                     {/* BOTÓN VOLVER (NUEVO v2.0.9) */}
                     <button 
@@ -2396,6 +2803,52 @@ export default function POS() {
             </div>
          </div>
       )}
+
+      {/* MODAL DE SEPARAR CUENTA (SPLIT BILL) / UNIR MESAS / TRASPASAR PLATOS */}
+      <SplitTransferModal
+        isOpen={splitModal.open}
+        initialTab={splitModal.tab}
+        onClose={() => setSplitModal((prev) => ({ ...prev, open: false }))}
+        order={
+          activeOrderId
+            ? {
+                ...(openOrdersList.find((o) => o.id === activeOrderId) || {}),
+                id: activeOrderId,
+                version: activeOrderVersion,
+                table_ref_id: activeTableRefId,
+                table_id: tableId,
+                channel,
+                diners_count: dinersCount,
+                customer_name: customerName,
+                total: cartTotal,
+                items: serializeCartItems(),
+              }
+            : null
+        }
+        tables={restaurantTables}
+        openOrders={openOrdersList}
+        brandName={brandName}
+        taxRatePct={tpvTaxRatePct}
+        activeStaff={activeStaff}
+        onCompleted={({ type, sourceOrder, targetOrder, sourceClosed }) => {
+          fetchOpenOrders(true);
+          fetchTicketSeq();
+          if (type === 'transfer') {
+            if (targetOrder) {
+              loadOpenOrder(targetOrder);
+            } else if (sourceClosed) {
+              resetActiveTicketToBar();
+            }
+            showPosToast('✅ Traspaso / fusión de mesa completado atómicamente.', 'success');
+          } else if (sourceClosed) {
+            resetActiveTicketToBar();
+            showPosToast('✅ Mesa saldada completamente mediante cobros separados.', 'success');
+          } else if (sourceOrder) {
+            loadOpenOrder(sourceOrder);
+            showPosToast('✅ Parte cobrada. La mesa sigue abierta con los artículos restantes.', 'success');
+          }
+        }}
+      />
 
       {/* PLANO DE MESAS Y CUENTAS ABIERTAS (TIEMPO REAL) */}
       <TableMapModal

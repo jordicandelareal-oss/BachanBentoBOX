@@ -1808,3 +1808,310 @@
 .pos-toast-banner.is-success { background: #047857; }
 .pos-toast-banner.is-warning { background: #c2410c; }
 .pos-toast-banner.is-error   { background: #b91c1c; }
+
+/* ═══════════════════════════════════════════════════════════════
+   FASE 2 TPV — Pagos Mixtos, Cambio, Split/Merge, Modo 86 y QR
+   ═══════════════════════════════════════════════════════════════ */
+
+.pos-86-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pos-86-btn.active {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.pos-qr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1.5px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pos-qr-btn.is-paused {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.pos-card.is-sold-out {
+  filter: grayscale(0.85);
+  opacity: 0.72;
+}
+
+.pos-card.is-86-editing {
+  outline: 2px dashed #ef4444;
+  outline-offset: -2px;
+}
+
+.pos-card-86-ribbon {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  right: 6px;
+  transform: translateY(-50%);
+  z-index: 25;
+  background: rgba(185, 28, 28, 0.94);
+  color: #ffffff;
+  text-align: center;
+  padding: 5px 6px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
+.pos-card-stock-pill {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 24;
+  background: #0f172a;
+  color: #fde047;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 900;
+}
+
+.pos-card-limit-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 26;
+  background: #0c1c2e;
+  color: #f5e6c8;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  padding: 3px 7px;
+  font-size: 0.65rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.pos-table-ops-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 8px 16px;
+  background: #eff6ff;
+  border-bottom: 1px solid #bfdbfe;
+}
+
+.pos-table-op-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid #93c5fd;
+  background: #ffffff;
+  color: #1e3a8a;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pos-table-op-btn:hover {
+  background: #dbeafe;
+}
+
+.pos-checkout-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.pos-checkout-mode-tabs button {
+  padding: 10px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pos-checkout-mode-tabs button.active {
+  background: #0c1c2e;
+  border-color: #0c1c2e;
+  color: #f5e6c8;
+}
+
+.pos-change-calc {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pos-change-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.pos-change-input {
+  width: 110px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  font-size: 1rem;
+  font-weight: 900;
+  text-align: right;
+  color: #0f172a;
+}
+
+.pos-change-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.pos-change-presets button {
+  padding: 7px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pos-change-result {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.pos-mixed-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-mixed-status {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.88rem;
+  color: #334155;
+}
+
+.pos-mixed-status .is-due { color: #b45309; }
+.pos-mixed-status .is-done { color: #047857; }
+
+.pos-mixed-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pos-mixed-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 0.82rem;
+}
+
+.pos-mixed-add-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pos-mixed-methods {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.pos-mixed-methods button {
+  padding: 8px;
+  border-radius: 9px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  font-weight: 800;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.pos-mixed-methods button.active {
+  background: #0c1c2e;
+  border-color: #0c1c2e;
+  color: #ffffff;
+}
+
+.pos-mixed-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pos-mini-bill {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-weight: 800;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.pos-mixed-add-btn {
+  flex: 1;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: none;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.82rem;
+  cursor: pointer;
+}

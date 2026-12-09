@@ -16,6 +16,7 @@ import POS             from './pages/POS'
 import BusinessAnalytics from './pages/BusinessAnalytics'
 import AdminRoute      from './components/AdminRoute'
 import Flyers          from './pages/Flyers'
+import OrderingPortal  from './components/OrderingPortal'
 
 import './styles/theme.css'
 import './styles/animations.css'
@@ -88,6 +89,10 @@ function App() {
             <BrowserRouter>
             <Routes>
               <Route path="/login" element={<Navigate to="/" replace />} />
+
+              {/* Rutas públicas de Carta Digital / QR (sin login de dispositivo ni Layout admin) */}
+              <Route path="/carta" element={<OrderingPortal />} />
+              <Route path="/qr/:tableCode" element={<OrderingPortal />} />
 
               {/* Dashboard directo — sin SplashScreen, sin portal cliente */}
               <Route path="/" element={<Layout />}>

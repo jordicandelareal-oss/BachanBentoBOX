@@ -7,7 +7,7 @@ import { useIngredients } from '../hooks/useIngredients'
 import { useRecipes } from '../hooks/useRecipes'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { processCommand } from '../lib/geminiClient'
-import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight } from 'lucide-react'
+import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight, Bell, X } from 'lucide-react'
 import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
@@ -150,8 +150,8 @@ export default function Layout() {
     }
   }
 
-  // Activar Notificaciones (Gong + Desktop)
-  useOrderNotifications(isMaster)
+  // Activar Notificaciones No Bloqueantes (Gong + Banner flotante)
+  const { incomingOrders, dismissIncomingOrder } = useOrderNotifications(isMaster)
 
   // CAPA 1: Dispositivo no autorizado -> Supabase Auth + llave de transición (si activa)
   if (!isDeviceAuthorized) {
@@ -487,6 +487,133 @@ export default function Layout() {
 
       {isSwitcherOpen && (
         <StaffLockScreen isModal onClose={closeSwitcher} />
+      )}
+
+      {/* BANNER NO BLOQUEANTE DE PEDIDOS QR / WEB */}
+      {incomingOrders.length > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            top: '76px',
+            right: '16px',
+            zIndex: 9998,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            maxWidth: '360px',
+            width: 'calc(100vw - 32px)',
+          }}
+        >
+          {incomingOrders.map((order) => (
+            <div
+              key={order.id}
+              style={{
+                background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+                color: '#f8fafc',
+                borderRadius: '16px',
+                border: '1px solid rgba(245, 230, 200, 0.38)',
+                boxShadow: '0 18px 40px -12px rgba(0, 0, 0, 0.55)',
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span
+                    style={{
+                      width: '34px',
+                      height: '34px',
+                      borderRadius: '10px',
+                      background: 'rgba(245, 158, 11, 0.2)',
+                      color: '#fbbf24',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Bell size={18} />
+                  </span>
+                  <div>
+                    <div style={{ fontSize: '12px', fontWeight: 900, color: '#fde68a', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      Nuevo pedido · {order.tableLabel}
+                    </div>
+                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#ffffff' }}>
+                      {order.customerName} · {order.itemsCount} ud(s) · {order.total.toFixed(2)} €
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismissIncomingOrder(order.id)}
+                  aria-label="Cerrar aviso"
+                  style={{
+                    background: 'rgba(255,255,255,0.08)',
+                    border: 'none',
+                    color: '#cbd5e1',
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '8px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              {order.notes && (
+                <div style={{ fontSize: '12px', color: '#cbd5e1', background: 'rgba(255,255,255,0.06)', padding: '6px 10px', borderRadius: '8px' }}>
+                  📝 {order.notes}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissIncomingOrder(order.id)
+                    navigate('/pos')
+                  }}
+                  style={{
+                    flex: 1,
+                    background: '#f5e6c8',
+                    color: '#0f172a',
+                    border: 'none',
+                    borderRadius: '10px',
+                    padding: '8px 12px',
+                    fontWeight: 900,
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Abrir en TPV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissIncomingOrder(order.id)}
+                  style={{
+                    background: 'rgba(255,255,255,0.08)',
+                    color: '#e2e8f0',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    borderRadius: '10px',
+                    padding: '8px 12px',
+                    fontWeight: 700,
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   )

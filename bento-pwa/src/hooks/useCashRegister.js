@@ -29,11 +29,27 @@ export function computeLiveSessionMetrics(session, orders = []) {
     const t = new Date(o.sold_at || o.created_at).getTime();
     if (Number.isNaN(t) || t < openedMs || t > closedMs) continue;
 
-    const amt = Number(o.total || 0);
-    const pm = String(o.payment_method || '').toLowerCase();
-    if (pm === 'cash' || pm === 'efectivo') cashSales += amt;
-    else if (pm === 'bizum') bizumSales += amt;
-    else cardSales += amt;
+    // Fase 2: sumar exactamente desde payments_summary (pagos múltiples/mixtos) si existe
+    const summary = Array.isArray(o.payments_summary) && o.payments_summary.length > 0
+      ? o.payments_summary
+      : null;
+
+    if (summary) {
+      for (const pay of summary) {
+        const pAmt = Number(pay?.amount || 0);
+        if (pAmt <= 0) continue;
+        const pm = String(pay?.method || '').toLowerCase();
+        if (pm === 'cash' || pm === 'efectivo') cashSales += pAmt;
+        else if (pm === 'bizum') bizumSales += pAmt;
+        else cardSales += pAmt;
+      }
+    } else {
+      const amt = Number(o.total || 0);
+      const pm = String(o.payment_method || '').toLowerCase();
+      if (pm === 'cash' || pm === 'efectivo') cashSales += amt;
+      else if (pm === 'bizum') bizumSales += amt;
+      else cardSales += amt;
+    }
     ticketsCount += 1;
   }
 

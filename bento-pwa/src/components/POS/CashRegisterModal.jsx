@@ -101,10 +101,10 @@ export default function CashRegisterModal({
     let cancelled = false;
     (async () => {
       setLoadingOrders(true);
-      // Filtrar por fecha/hora REAL de cobro (sold_at) para no excluir mesas abiertas antes de abrir caja
+      // Filtrar por fecha/hora REAL de cobro (sold_at) e incluir payments_summary para pagos mixtos
       const { data } = await supabase
         .from('orders')
-        .select('id, status, total, payment_method, sold_at, created_at')
+        .select('id, status, total, payment_method, payments_summary, cash_session_id, sold_at, created_at')
         .in('status', ['completed', 'paid', 'delivered', 'finalizado'])
         .or(`sold_at.gte.${openSession.opened_at},and(sold_at.is.null,created_at.gte.${openSession.opened_at})`);
       if (!cancelled) {

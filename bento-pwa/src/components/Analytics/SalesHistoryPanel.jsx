@@ -19,7 +19,7 @@ import { useStaffSession } from '../../hooks/useStaffSession';
 import { useCashRegister } from '../../hooks/useCashRegister';
 import { printKitchenTicket, printCustomerReceipt } from '../../lib/thermalPrint';
 import CashRegisterModal from '../POS/CashRegisterModal';
-import ConfirmationModal from '../Common/ConfirmationModal';
+import VoidOrderModal from './VoidOrderModal';
 import './SalesHistoryPanel.css';
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
@@ -65,6 +65,7 @@ const channelBadgeMeta = {
 
 const classifyPayment = (method) => {
   const m = String(method || '').toLowerCase();
+  if (m === 'mixed' || m === 'mixto') return 'mixed';
   if (m === 'cash' || m === 'efectivo') return 'cash';
   if (m === 'bizum') return 'bizum';
   if (m === 'card' || m === 'tarjeta') return 'card';
@@ -75,12 +76,39 @@ const paymentBadgeMeta = {
   cash: { label: 'Efectivo', cls: 'is-cash' },
   bizum: { label: 'Bizum', cls: 'is-bizum' },
   card: { label: 'Tarjeta', cls: 'is-card' },
+  mixed: { label: 'Mixto', cls: 'is-other' },
   other: { label: 'Otro', cls: 'is-other' },
 };
 
+function getOrderPaymentSplits(order) {
+  const list = Array.isArray(order?.payments_summary) && order.payments_summary.length > 0
+    ? order.payments_summary
+    : null;
+  let cash = 0;
+  let bizum = 0;
+  let card = 0;
+  if (list) {
+    for (const p of list) {
+      const a = Number(p?.amount || 0);
+      if (a <= 0) continue;
+      const pm = classifyPayment(p?.method);
+      if (pm === 'cash') cash += a;
+      else if (pm === 'bizum') bizum += a;
+      else card += a;
+    }
+  } else {
+    const a = Number(order?.total || 0);
+    const pm = classifyPayment(order?.payment_method);
+    if (pm === 'cash') cash += a;
+    else if (pm === 'bizum') bizum += a;
+    else card += a;
+  }
+  return { cash, bizum, card };
+}
+
 export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshOrders }) {
   const { businessConfig } = useAppSettings();
-  const { permissions } = useStaffSession();
+  const { activeStaff, permissions } = useStaffSession();
   const canVoidOrders = Boolean(permissions?.can_void_orders);
   const canManageCash = Boolean(permissions?.can_manage_cash_register);
   const brandName = businessConfig?.brandName || 'BaChan';
@@ -140,8 +168,15 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
         if (dt < s || dt > e) return false;
       }
 
-      if (paymentFilter !== 'all' && classifyPayment(o.payment_method) !== paymentFilter) {
-        return false;
+      if (paymentFilter !== 'all') {
+        if (paymentFilter === 'mixed') {
+          if (classifyPayment(o.payment_method) !== 'mixed') return false;
+        } else {
+          const splits = getOrderPaymentSplits(o);
+          if (paymentFilter === 'cash' && splits.cash <= 0) return false;
+          if (paymentFilter === 'bizum' && splits.bizum <= 0) return false;
+          if (paymentFilter === 'card' && splits.card <= 0) return false;
+        }
       }
 
       if (channelFilter !== 'all' && classifyChannel(o.table_id) !== channelFilter) {
@@ -218,10 +253,10 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
       const amt = Number(o.total || 0);
       group.total += amt;
       group.discounts += Number(o.discount_amount || 0);
-      const pm = classifyPayment(o.payment_method);
-      if (pm === 'cash') group.cash += amt;
-      else if (pm === 'bizum') group.bizum += amt;
-      else group.card += amt;
+      const splits = getOrderPaymentSplits(o);
+      group.cash += splits.cash;
+      group.bizum += splits.bizum;
+      group.card += splits.card;
     }
 
     return Array.from(map.values()).sort((a, b) => b.dayKey.localeCompare(a.dayKey));
@@ -251,10 +286,10 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
       const amt = Number(o.total || 0);
       total += amt;
       discounts += Number(o.discount_amount || 0);
-      const pm = classifyPayment(o.payment_method);
-      if (pm === 'cash') cash += amt;
-      else if (pm === 'bizum') bizum += amt;
-      else card += amt;
+      const splits = getOrderPaymentSplits(o);
+      cash += splits.cash;
+      bizum += splits.bizum;
+      card += splits.card;
     }
     const count = filteredOrders.length;
     return {
@@ -268,20 +303,18 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
     };
   }, [filteredOrders]);
 
-  const handleConfirmVoid = async () => {
-    if (!confirmVoidOrder?.id) return;
-    try {
-      const { error } = await supabase
-        .from('orders')
-        .update({ status: 'cancelled' })
-        .eq('id', confirmVoidOrder.id);
-      if (error) throw error;
-      if (typeof onRefreshOrders === 'function') await onRefreshOrders();
-    } catch (err) {
-      alert('Error al anular el ticket: ' + err.message);
-    } finally {
-      setConfirmVoidOrder(null);
+  const isOrderInClosedSession = (order) => {
+    if (!order || !Array.isArray(closedSessions) || closedSessions.length === 0) return false;
+    if (order.cash_session_id && closedSessions.some((s) => s.id === order.cash_session_id)) {
+      return true;
     }
+    const ts = new Date(order.sold_at || order.created_at).getTime();
+    if (Number.isNaN(ts)) return false;
+    return closedSessions.some((s) => {
+      const a = new Date(s.opened_at).getTime();
+      const b = s.closed_at ? new Date(s.closed_at).getTime() : 0;
+      return ts >= a && ts <= b;
+    });
   };
 
   return (
@@ -394,6 +427,7 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
               { id: 'cash', label: 'Efectivo' },
               { id: 'bizum', label: 'Bizum' },
               { id: 'card', label: 'Tarjeta' },
+              { id: 'mixed', label: 'Mixto' },
             ].map(m => (
               <button
                 key={m.id}
@@ -569,6 +603,18 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                         : `#${String(order.id || '').slice(-4)}`;
                       const chMeta = channelBadgeMeta[classifyChannel(order.table_id)];
                       const pmMeta = paymentBadgeMeta[classifyPayment(order.payment_method)];
+                      const splits = getOrderPaymentSplits(order);
+                      const isClosedShift = isOrderInClosedSession(order);
+                      const mixedHint =
+                        classifyPayment(order.payment_method) === 'mixed'
+                          ? [
+                              splits.cash > 0 ? `Ef ${fmtEur(splits.cash)}` : null,
+                              splits.card > 0 ? `Tarj ${fmtEur(splits.card)}` : null,
+                              splits.bizum > 0 ? `Biz ${fmtEur(splits.bizum)}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' + ')
+                          : '';
                       const discount = Number(order.discount_amount || 0);
                       const itemsSummary = (Array.isArray(order.items) ? order.items : [])
                         .map(it => `${Number(it.quantity || 1)}× ${it.name || 'Plato'}`)
@@ -609,7 +655,17 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                           </div>
 
                           <div className="sales-ticket-meta">
-                            <span className={`sales-pay-pill ${pmMeta.cls}`}>{pmMeta.label}</span>
+                            <span className={`sales-pay-pill ${pmMeta.cls}`} title={mixedHint || pmMeta.label}>
+                              {mixedHint ? `Mixto (${mixedHint})` : pmMeta.label}
+                            </span>
+                            {isClosedShift && (
+                              <span
+                                style={{ fontSize: '0.66rem', fontWeight: 800, color: '#475569', background: '#f1f5f9', padding: '2px 6px', borderRadius: '6px' }}
+                                title="Turno de caja Z ya cerrado: método de pago protegido"
+                              >
+                                🔒 Z
+                              </span>
+                            )}
                             {discount > 0 && (
                               <span className="sales-discount-pill">-{fmtEur(discount)}</span>
                             )}
@@ -621,8 +677,8 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                               <button
                                 type="button"
                                 className="sales-row-btn"
-                                onClick={() => onEditOrder(order)}
-                                title="Editar cliente, canal o pago"
+                                onClick={() => onEditOrder(order, { isPaymentLocked: isClosedShift })}
+                                title={isClosedShift ? 'Editar cliente/notas (pago bloqueado por Cierre Z)' : 'Editar cliente, canal o pago'}
                               >
                                 <Pencil size={14} />
                                 <span>Editar</span>
@@ -687,14 +743,14 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
         orders={validOrders}
       />
 
-      <ConfirmationModal
+      <VoidOrderModal
         isOpen={!!confirmVoidOrder}
+        order={confirmVoidOrder}
+        activeStaff={activeStaff}
         onClose={() => setConfirmVoidOrder(null)}
-        onConfirm={handleConfirmVoid}
-        title="¿Anular este ticket?"
-        message={`Se marcará como anulado el ticket ${confirmVoidOrder?.ticket_number || ''} (${fmtEur(confirmVoidOrder?.total)}) sin alterar el stock actual de inventario.`}
-        confirmText="ANULAR TICKET"
-        cancelText="CANCELAR"
+        onVoided={async () => {
+          if (typeof onRefreshOrders === 'function') await onRefreshOrders();
+        }}
       />
     </div>
   );

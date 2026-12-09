@@ -147,8 +147,11 @@ export default function BusinessAnalytics() {
   }
 
   // ── Open Edit Ticket Modal ──────────────────────
-  const handleOpenEditOrder = (order) => {
+  const [editPaymentLocked, setEditPaymentLocked] = useState(false);
+
+  const handleOpenEditOrder = (order, opts = {}) => {
     setEditingOrder(order);
+    setEditPaymentLocked(Boolean(opts?.isPaymentLocked) || order.payment_method === 'mixed');
     setEditForm({
       customer_name: order.customer_name || 'Mostrador',
       customer_phone: order.customer_phone || '',
@@ -179,7 +182,7 @@ export default function BusinessAnalytics() {
         customer_name: finalName,
         customer_phone: finalPhone,
         customer_id: finalCustomerId,
-        payment_method: finalPayment,
+        ...(editPaymentLocked ? {} : { payment_method: finalPayment }),
         table_id: finalTableId,
         notes: finalNotes,
         updated_at: nowIso
@@ -987,7 +990,19 @@ export default function BusinessAnalytics() {
                   <div className="ticket-edit-card-section">
                     <label className="block text-xs font-black uppercase tracking-wider text-slate-800 mb-2 flex items-center gap-1.5">
                       <CreditCard size={14} className="text-indigo-600" /> Método de Pago
+                      {editPaymentLocked && (
+                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded ml-auto">
+                          🔒 Bloqueado
+                        </span>
+                      )}
                     </label>
+                    {editPaymentLocked ? (
+                      <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5 font-semibold">
+                        {editingOrder?.payment_method === 'mixed'
+                          ? 'Ticket con pago mixto múltiple. Para rectificarlo, anula el ticket con motivo trazado.'
+                          : 'Este ticket pertenece a un Cierre Z ya cerrado: el método de pago no se puede modificar para proteger el arqueo.'}
+                      </div>
+                    ) : (
                     <div className="analytics-payment-grid-3">
                       {[
                         { id: 'bizum', label: 'Bizum', color: '#1d4ed8', bg: '#eff6ff' },
@@ -1012,6 +1027,7 @@ export default function BusinessAnalytics() {
                         </button>
                       ))}
                     </div>
+                    )}
                   </div>
 
                   <div className="ticket-edit-card-section">
