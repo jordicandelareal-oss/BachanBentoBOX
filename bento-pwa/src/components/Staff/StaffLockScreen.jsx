@@ -11,7 +11,6 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import { useAppSettings } from '../../hooks/useAppSettings';
-import BaChanCalligraphyAnim from '../BaChanCalligraphyAnim';
 import './StaffLockScreen.css';
 
 const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 'BACK'];
@@ -47,7 +46,6 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
 
   // Estado de selección
   const [selectedMember, setSelectedMember] = useState(null);
-  const [calligraphyReplay, setCalligraphyReplay] = useState(0);
 
   // Estado de PIN
   const [pin, setPin] = useState('');
@@ -228,25 +226,23 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
 
       {/* Escenario Principal (100dvh flexible: Hero arriba/centro, Perfiles en tercio inferior) */}
       <main className={`sls-stage ${inPinStage ? 'is-pin-mode' : ''}`}>
-        {/* Bloque Hero: Logo Circular Ampliado + Firma Caligráfica Animada (1,8 s) */}
+        {/* Bloque Hero: Logo Circular Ampliado + Firma Caligráfica Blanca Estática */}
         {showLogoFallback && (
           <div className={`sls-logo-hero ${inPinStage ? 'is-compact' : ''}`}>
-            <div
-              className="sls-logo-circle-wrap"
-              style={{ cursor: 'pointer' }}
-              onClick={() => setCalligraphyReplay((n) => n + 1)}
-              title="Toca para repetir la animación caligráfica"
-            >
+            <div className="sls-logo-circle-wrap">
               <div className="sls-logo-halo" />
               <img
                 src="/logo-bachan-teishoku.png"
                 alt="BaChan Teishoku & Izakaya"
                 className="sls-logo-img"
+                draggable="false"
               />
             </div>
-            <BaChanCalligraphyAnim
-              className="sls-wordmark-anim"
-              replayKey={calligraphyReplay}
+            <img
+              src="/bachan-wordmark-white.png"
+              alt="BaChan Teishoku Izakaya"
+              className="sls-wordmark-img"
+              draggable="false"
             />
           </div>
         )}

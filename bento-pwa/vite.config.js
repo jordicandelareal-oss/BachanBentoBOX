@@ -16,7 +16,7 @@ export default defineConfig({
         // Cambiar este prefijo fuerza a TODOS los Service Workers instalados
         // a invalidar sus cachés y descargar la versión más reciente.
         // Imprescindible cuando el SW antiguo sigue sirviendo código roto.
-        cacheId: 'BACHAN_CACHE_FINAL_V46',
+        cacheId: 'BACHAN_CACHE_FINAL_V47',
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api/, /\/supabase\//],
@@ -52,7 +52,6 @@ export default defineConfig({
         'mask-icon.svg',
         'logo-bachan-teishoku.png',
         'bachan-wordmark-white.png',
-        'bachan-wordmark-anim.mp4',
         'bachan-header-logo.png',
       ],
       manifest: {

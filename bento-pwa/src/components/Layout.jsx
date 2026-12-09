@@ -12,7 +12,6 @@ import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
 import StaffLockScreen from './Staff/StaffLockScreen'
-import BaChanCalligraphyAnim from './BaChanCalligraphyAnim'
 import '../styles/theme.css'
 
 const NAV_ICON_COMPONENTS = {
@@ -160,8 +159,20 @@ export default function Layout() {
         <div style={{ marginBottom: '12px', animation: 'float 3s ease-in-out infinite' }}>
           <img src="/logo-bachan-teishoku.png" alt="BaChan Teishoku & Izakaya" style={{ width: '148px', filter: 'drop-shadow(0 0 24px rgba(245,230,200,0.32))' }} />
         </div>
-        <div style={{ marginBottom: '10px' }}>
-          <BaChanCalligraphyAnim />
+        <div style={{ marginBottom: '12px' }}>
+          <img
+            src="/bachan-wordmark-white.png"
+            alt="BaChan Teishoku Izakaya"
+            draggable="false"
+            style={{
+              width: 'clamp(220px, 58vw, 360px)',
+              maxWidth: '88vw',
+              height: 'auto',
+              display: 'block',
+              margin: '0 auto',
+              filter: 'drop-shadow(0 4px 14px rgba(0, 0, 0, 0.45))',
+            }}
+          />
         </div>
         <p style={{ color: '#94a3b8', fontSize: '13px', margin: '0 0 22px' }}>
           Autorización del Dispositivo (Capa 1 · Supabase Auth)

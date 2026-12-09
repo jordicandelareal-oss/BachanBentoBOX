@@ -1,4 +1,4 @@
-import { useState, useEffect, Component } from 'react'
+import { useEffect, Component } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './hooks/useAuth'
 import { AppSettingsProvider } from './hooks/useAppSettings'
@@ -15,7 +15,6 @@ import CatalogSettings from './pages/CatalogSettings'
 import POS             from './pages/POS'
 import BusinessAnalytics from './pages/BusinessAnalytics'
 import AdminRoute      from './components/AdminRoute'
-import SplashScreen    from './components/SplashScreen'
 import Flyers          from './pages/Flyers'
 
 import './styles/theme.css'
@@ -70,8 +69,6 @@ class ErrorBoundary extends Component {
 // ─────────────────────────────────────────────────────────────────────────────
 
 function App() {
-  const [showSplash, setShowSplash] = useState(true);
-
   // 🚨 AUTO VERSION SYNC & CACHE FLUSH
   useEffect(() => {
     const CURRENT_VERSION = pkg.version;
@@ -82,10 +79,6 @@ function App() {
       localStorage.setItem('bachan_app_version', CURRENT_VERSION);
     }
   }, []);
-
-  if (showSplash) {
-    return <SplashScreen onFinish={() => setShowSplash(false)} />;
-  }
 
   return (
     <ErrorBoundary>
