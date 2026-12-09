@@ -157,7 +157,7 @@ export default function Layout() {
         color: 'white', padding: '24px', textAlign: 'center', boxSizing: 'border-box'
       }}>
         <div style={{ marginBottom: '20px', animation: 'float 3s ease-in-out infinite' }}>
-          <img src="/logo-bachan.png" alt="BaChan" style={{ width: '96px', filter: 'drop-shadow(0 0 20px rgba(245,230,200,0.3))' }} />
+          <img src="/logo-bachan-teishoku.png" alt="BaChan Teishoku & Izakaya" style={{ width: '132px', filter: 'drop-shadow(0 0 24px rgba(245,230,200,0.32))' }} />
         </div>
         <h2 style={{ fontFamily: 'var(--font-serif)', color: '#f5e6c8', margin: '0 0 6px' }}>
           {businessConfig?.brandName || 'BaChan BentoBox'}
@@ -396,7 +396,11 @@ export default function Layout() {
                   className="staff-header-avatar"
                   style={{ background: activeStaff.avatar_color || '#0c1c2e' }}
                 >
-                  {activeStaff.avatar_emoji || '👤'}
+                  {activeStaff.avatar_url ? (
+                    <img src={activeStaff.avatar_url} alt={activeStaff.name} />
+                  ) : (
+                    activeStaff.avatar_emoji || '👤'
+                  )}
                 </span>
                 <span className="staff-header-meta">
                   <span className="staff-header-name">{activeStaff.name}</span>

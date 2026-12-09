@@ -183,9 +183,16 @@ export const DEFAULT_MRP_STOCK_CONFIG = {
   lastUpdatedCount: null,
 };
 
+export const DEFAULT_LOGIN_BACKDROP = {
+  mode: 'logo', // 'logo' | 'image' | 'video'
+  imageUrl: '',
+  videoUrl: '',
+};
+
 export const DEFAULT_SECURITY_CONFIG = {
   allowLegacyMasterKey: true,
   autoLockMinutes: 0, // 0 | 5 | 10 | 15
+  login_backdrop: DEFAULT_LOGIN_BACKDROP,
 };
 
 export const DEFAULT_APP_SETTINGS = {
@@ -373,10 +380,17 @@ export function normalizeSecurityConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const allowedLock = [0, 5, 10, 15];
   const parsedMinutes = Number(src.autoLockMinutes);
+  const rawBackdrop = src.login_backdrop && typeof src.login_backdrop === 'object' ? src.login_backdrop : {};
+  const allowedModes = ['logo', 'image', 'video'];
   return {
     allowLegacyMasterKey:
       src.allowLegacyMasterKey !== undefined ? Boolean(src.allowLegacyMasterKey) : true,
     autoLockMinutes: allowedLock.includes(parsedMinutes) ? parsedMinutes : 0,
+    login_backdrop: {
+      mode: allowedModes.includes(rawBackdrop.mode) ? rawBackdrop.mode : 'logo',
+      imageUrl: typeof rawBackdrop.imageUrl === 'string' ? rawBackdrop.imageUrl.trim() : '',
+      videoUrl: typeof rawBackdrop.videoUrl === 'string' ? rawBackdrop.videoUrl.trim() : '',
+    },
   };
 }
 

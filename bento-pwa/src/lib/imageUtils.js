@@ -75,6 +75,32 @@ export async function uploadImage(imageBlob, bucketName = 'images', folder = 'in
 }
 
 /**
+ * Sube un archivo multimedia (imagen full-screen o vídeo mp4/webm) a Supabase Storage.
+ */
+export async function uploadMediaFile(file, bucketName = 'images', folder = 'backdrops') {
+  const ext = (file?.name || '').split('.').pop()?.toLowerCase() || (file?.type?.includes('video') ? 'mp4' : 'jpg');
+  const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(7)}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from(bucketName)
+    .upload(fileName, file, {
+      contentType: file?.type || 'application/octet-stream',
+      upsert: true,
+    });
+
+  if (error) {
+    console.error('Error uploading media:', error);
+    throw error;
+  }
+
+  const { data: { publicUrl } } = supabase.storage
+    .from(bucketName)
+    .getPublicUrl(fileName);
+
+  return publicUrl;
+}
+
+/**
  * Descarga una imagen externa usando AllOrigins para evitar CORS 
  * y la sube al bucket 'images' de Supabase.
  */

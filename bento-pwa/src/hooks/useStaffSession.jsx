@@ -84,6 +84,7 @@ export function StaffSessionProvider({ children }) {
             name: liveMember?.name || curr.name,
             avatar_emoji: liveMember?.avatar_emoji || curr.avatar_emoji,
             avatar_color: liveMember?.avatar_color || curr.avatar_color,
+            avatar_url: liveMember !== undefined ? (liveMember?.avatar_url || null) : curr.avatar_url,
             role_id: liveMember?.role_id || curr.role_id,
             role_label: liveRole.label,
             default_landing_route: liveRole.default_landing_route,

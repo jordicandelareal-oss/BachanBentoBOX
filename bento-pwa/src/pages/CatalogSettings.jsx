@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Settings, Folder, Tag, ChefHat, Plus,
   Trash2, Edit2, Check, X, Loader2, ArrowLeft,
@@ -89,9 +89,22 @@ function SettingsToast({ message, type, onClose }) {
 
 export default function CatalogSettings() {
   const navigate = useNavigate();
-  const [activeSection, setActiveSection] = useState('navigation');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resolveTabFromUrl = (tab) => {
+    if (tab === 'users' || tab === 'users_roles') return 'users_roles';
+    if (MAIN_SECTIONS.some((s) => s.id === tab)) return tab;
+    return 'navigation';
+  };
+  const [activeSection, setActiveSection] = useState(() => resolveTabFromUrl(searchParams.get('tab')));
   const [toast, setToast] = useState(null);
   const closeToast = useCallback(() => setToast(null), []);
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab) {
+      setActiveSection(resolveTabFromUrl(tab));
+    }
+  }, [searchParams]);
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });

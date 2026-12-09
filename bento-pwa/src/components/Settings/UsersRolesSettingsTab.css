@@ -39,6 +39,122 @@
   font-size: 1.45rem;
   flex-shrink: 0;
   color: #ffffff;
+  overflow: hidden;
+}
+
+.urs-staff-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.urs-avatar-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+.urs-avatar-preview-lg {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  color: #ffffff;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px -6px rgba(12, 28, 46, 0.35);
+}
+
+.urs-avatar-preview-lg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ─── Selector Modo Backdrop (Logo / Imagen / Vídeo) ───────────── */
+.urs-backdrop-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+
+.urs-backdrop-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.urs-backdrop-mode-btn:hover {
+  border-color: #94a3b8;
+}
+
+.urs-backdrop-mode-btn.is-active {
+  border-color: #0c1c2e;
+  background: #0c1c2e;
+  color: #ffffff;
+}
+
+.urs-backdrop-mode-btn strong {
+  font-size: 0.84rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.urs-backdrop-mode-btn span {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.urs-backdrop-preview {
+  position: relative;
+  height: 140px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: radial-gradient(circle at top, #172542 0%, #080c16 80%);
+  border: 1px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.urs-backdrop-preview img.is-cover,
+.urs-backdrop-preview video.is-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.urs-backdrop-preview img.is-logo {
+  height: 104px;
+  width: 104px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 18px rgba(245, 230, 200, 0.35));
+}
+
+@media (max-width: 640px) {
+  .urs-backdrop-modes {
+    grid-template-columns: 1fr;
+  }
 }
 
 .urs-staff-name {

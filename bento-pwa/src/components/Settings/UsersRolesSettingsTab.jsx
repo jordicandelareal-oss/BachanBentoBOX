@@ -12,8 +12,14 @@ import {
   Mail,
   LogOut,
   X,
+  Upload,
+  Trash2,
+  Image as ImageIcon,
+  Film,
+  Sparkles,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import { compressImage, uploadImage, uploadMediaFile } from '../../lib/imageUtils';
 import { useAuth } from '../../hooks/useAuth';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useStaffSession } from '../../hooks/useStaffSession';
@@ -24,7 +30,7 @@ import {
 } from '../../lib/staffPermissions';
 import './UsersRolesSettingsTab.css';
 
-const EMOJI_PRESETS = ['👨‍💻', '👩‍🍳', '🔥', '🔪', '🛎️', '🍱', '🧑‍🍳', '🍜', '🥢', '⭐'];
+const EMOJI_PRESETS = ['👨‍💻', '👩‍🍳', '🔥', '🔪', '🛎️', '🍱', '🍙', '🍣', '🍜', '🍡', '🍵', '🦊', '🏯', '🎎', '👺'];
 const COLOR_PRESETS = ['#0c1c2e', '#b91c1c', '#d97706', '#059669', '#2563eb', '#7c3aed', '#0f766e', '#be185d'];
 
 export default function UsersRolesSettingsTab({ showToast }) {
@@ -33,8 +39,10 @@ export default function UsersRolesSettingsTab({ showToast }) {
   const { activeStaff, allStaffMembers, roles, refreshStaff } = useStaffSession();
 
   // ── 1. Estado del formulario de operario ───────────────────────────────────
-  const [editingMember, setEditingMember] = useState(null); // null | { id?, name, role_id, avatar_emoji, avatar_color, pin, is_active }
+  const [editingMember, setEditingMember] = useState(null); // null | { id?, name, role_id, avatar_emoji, avatar_color, avatar_url, pin, is_active }
   const [savingMember, setSavingMember] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingBackdrop, setUploadingBackdrop] = useState(false);
 
   // ── 2. Estado de edición de matriz de permisos por rol ─────────────────────
   const [selectedRoleId, setSelectedRoleId] = useState('head_chef');
@@ -71,6 +79,7 @@ export default function UsersRolesSettingsTab({ showToast }) {
       role_id: 'waiter',
       avatar_emoji: '🍱',
       avatar_color: '#2563eb',
+      avatar_url: '',
       pin: '',
       is_active: true,
     });
@@ -83,9 +92,50 @@ export default function UsersRolesSettingsTab({ showToast }) {
       role_id: m.role_id || 'waiter',
       avatar_emoji: m.avatar_emoji || '👤',
       avatar_color: m.avatar_color || '#0c1c2e',
+      avatar_url: m.avatar_url || '',
       pin: '',
       is_active: m.is_active !== false,
     });
+  };
+
+  const handleAvatarUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    try {
+      const compressed = await compressImage(file);
+      const url = await uploadImage(compressed, 'images', 'avatars');
+      setEditingMember((prev) => (prev ? { ...prev, avatar_url: url } : prev));
+      showToast('Foto de avatar subida');
+    } catch (err) {
+      showToast(err?.message || 'Error subiendo foto de avatar', 'error');
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleBackdropUpload = async (e, kind) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingBackdrop(true);
+    try {
+      const url = await uploadMediaFile(file, 'images', 'backdrops');
+      setSecDraft((prev) => ({
+        ...prev,
+        login_backdrop: {
+          ...(prev.login_backdrop || { mode: kind, imageUrl: '', videoUrl: '' }),
+          mode: kind,
+          ...(kind === 'image' ? { imageUrl: url } : { videoUrl: url }),
+        },
+      }));
+      showToast(kind === 'video' ? 'Vídeo de intro subido. Pulsa Guardar Seguridad.' : 'Imagen de fondo subida. Pulsa Guardar Seguridad.');
+    } catch (err) {
+      showToast(err?.message || 'Error subiendo archivo multimedia', 'error');
+    } finally {
+      setUploadingBackdrop(false);
+      e.target.value = '';
+    }
   };
 
   const handleSaveMember = async (e) => {
@@ -111,6 +161,7 @@ export default function UsersRolesSettingsTab({ showToast }) {
         p_avatar_color: editingMember.avatar_color,
         p_pin: editingMember.pin || null,
         p_is_active: editingMember.is_active,
+        p_avatar_url: editingMember.avatar_url || null,
       });
 
       if (error || !data?.ok) {
@@ -251,7 +302,7 @@ export default function UsersRolesSettingsTab({ showToast }) {
             <div key={m.id} className={`urs-staff-card ${m.is_active === false ? 'is-inactive' : ''}`}>
               <div className="urs-staff-top">
                 <div className="urs-staff-avatar" style={{ background: m.avatar_color || '#0c1c2e' }}>
-                  {m.avatar_emoji || '👤'}
+                  {m.avatar_url ? <img src={m.avatar_url} alt={m.name} /> : (m.avatar_emoji || '👤')}
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <h4 className="urs-staff-name">{m.name}</h4>
@@ -357,9 +408,55 @@ export default function UsersRolesSettingsTab({ showToast }) {
               </div>
             </div>
 
+            {/* Foto de Avatar personalizada o ilustración japonesa */}
+            <div className="urs-avatar-upload-row">
+              <div
+                className="urs-avatar-preview-lg"
+                style={{ background: editingMember.avatar_color || '#0c1c2e' }}
+              >
+                {editingMember.avatar_url ? (
+                  <img src={editingMember.avatar_url} alt={editingMember.name || 'Avatar'} />
+                ) : (
+                  <span>{editingMember.avatar_emoji || '👤'}</span>
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: '180px' }}>
+                <strong style={{ fontSize: '0.84rem', color: '#0f172a', display: 'block' }}>
+                  Foto de perfil personalizada (opcional)
+                </strong>
+                <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '8px' }}>
+                  Si no subes foto, se mostrará el icono japonés sobre el color elegido.
+                </span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <label className="settings-btn-secondary" style={{ cursor: 'pointer', padding: '6px 12px', fontSize: '0.78rem' }}>
+                    {uploadingAvatar ? <Loader2 size={14} className="settings-spin" /> : <Upload size={14} />}
+                    <span>{uploadingAvatar ? 'Subiendo...' : 'Subir foto'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      disabled={uploadingAvatar}
+                      onChange={handleAvatarUpload}
+                    />
+                  </label>
+                  {editingMember.avatar_url && (
+                    <button
+                      type="button"
+                      className="settings-btn-secondary"
+                      style={{ padding: '6px 10px', fontSize: '0.78rem', color: '#b91c1c' }}
+                      onClick={() => setEditingMember((prev) => ({ ...prev, avatar_url: '' }))}
+                    >
+                      <Trash2 size={14} />
+                      <span>Quitar foto</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <div>
               <label style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', display: 'block', marginBottom: '6px' }}>
-                Icono del Avatar
+                Avatares Japoneses e Iconos
               </label>
               <div className="urs-emoji-row">
                 {EMOJI_PRESETS.map((em) => (
@@ -534,6 +631,129 @@ export default function UsersRolesSettingsTab({ showToast }) {
             })}
           </div>
 
+          {/* Configuración de Fondo / Intro de la Pantalla de Perfiles */}
+          <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid #e2e8f0' }}>
+            <strong style={{ fontSize: '0.9rem', color: '#0f172a', display: 'block' }}>
+              Escenario Visual de la Pantalla de Perfiles (Intro / Fondo)
+            </strong>
+            <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+              Elige entre el logo circular BaChan sobre atmósfera nocturna, una imagen a pantalla completa o un vídeo en bucle.
+            </p>
+
+            <div className="urs-backdrop-modes">
+              {[
+                { id: 'logo', label: 'Logo Estático', desc: 'Logo BaChan + halo nocturno', icon: Sparkles },
+                { id: 'image', label: 'Imagen Full-Screen', desc: 'Foto con viñeta cinematográfica', icon: ImageIcon },
+                { id: 'video', label: 'Intro / Vídeo Bucle', desc: 'MP4/WebM en bucle automático', icon: Film },
+              ].map((m) => {
+                const IconC = m.icon;
+                const currentMode = secDraft.login_backdrop?.mode || 'logo';
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`urs-backdrop-mode-btn ${currentMode === m.id ? 'is-active' : ''}`}
+                    onClick={() =>
+                      setSecDraft((prev) => ({
+                        ...prev,
+                        login_backdrop: {
+                          ...(prev.login_backdrop || { mode: 'logo', imageUrl: '', videoUrl: '' }),
+                          mode: m.id,
+                        },
+                      }))
+                    }
+                  >
+                    <strong>
+                      <IconC size={15} /> {m.label}
+                    </strong>
+                    <span>{m.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {secDraft.login_backdrop?.mode === 'image' && (
+              <div className="settings-field" style={{ marginBottom: '10px' }}>
+                <label>URL de Imagen de Fondo o subida directa</label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    type="url"
+                    className="settings-input"
+                    style={{ flex: '1 1 240px' }}
+                    placeholder="https://... (JPG / PNG / WebP)"
+                    value={secDraft.login_backdrop?.imageUrl || ''}
+                    onChange={(e) =>
+                      setSecDraft((prev) => ({
+                        ...prev,
+                        login_backdrop: { ...(prev.login_backdrop || {}), mode: 'image', imageUrl: e.target.value },
+                      }))
+                    }
+                  />
+                  <label className="settings-btn-secondary" style={{ cursor: 'pointer' }}>
+                    {uploadingBackdrop ? <Loader2 size={15} className="settings-spin" /> : <Upload size={15} />}
+                    <span>{uploadingBackdrop ? 'Subiendo...' : 'Subir Imagen'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      disabled={uploadingBackdrop}
+                      onChange={(e) => handleBackdropUpload(e, 'image')}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {secDraft.login_backdrop?.mode === 'video' && (
+              <div className="settings-field" style={{ marginBottom: '10px' }}>
+                <label>URL de Vídeo de Intro (.mp4 / .webm) o subida a Supabase Storage</label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    type="url"
+                    className="settings-input"
+                    style={{ flex: '1 1 240px' }}
+                    placeholder="https://.../intro-bachan.mp4"
+                    value={secDraft.login_backdrop?.videoUrl || ''}
+                    onChange={(e) =>
+                      setSecDraft((prev) => ({
+                        ...prev,
+                        login_backdrop: { ...(prev.login_backdrop || {}), mode: 'video', videoUrl: e.target.value },
+                      }))
+                    }
+                  />
+                  <label className="settings-btn-secondary" style={{ cursor: 'pointer' }}>
+                    {uploadingBackdrop ? <Loader2 size={15} className="settings-spin" /> : <Upload size={15} />}
+                    <span>{uploadingBackdrop ? 'Subiendo...' : 'Subir Vídeo'}</span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm"
+                      style={{ display: 'none' }}
+                      disabled={uploadingBackdrop}
+                      onChange={(e) => handleBackdropUpload(e, 'video')}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            <div className="urs-backdrop-preview">
+              {secDraft.login_backdrop?.mode === 'image' && secDraft.login_backdrop?.imageUrl ? (
+                <img src={secDraft.login_backdrop.imageUrl} alt="Vista previa fondo" className="is-cover" />
+              ) : secDraft.login_backdrop?.mode === 'video' && secDraft.login_backdrop?.videoUrl ? (
+                <video
+                  src={secDraft.login_backdrop.videoUrl}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="is-cover"
+                />
+              ) : (
+                <img src="/logo-bachan-teishoku.png" alt="Logo BaChan Teishoku & Izakaya" className="is-logo" />
+              )}
+            </div>
+          </div>
+
           <div className="settings-card-footer">
             <button type="button" className="settings-btn-primary" onClick={handleSaveRole} disabled={savingRole}>
               {savingRole ? <Loader2 size={16} className="settings-spin" /> : <Save size={16} />}
@@ -650,6 +870,129 @@ export default function UsersRolesSettingsTab({ showToast }) {
               <span className="settings-field-help">
                 Al cumplirse el tiempo, la app vuelve a la pantalla de Avatar + PIN sin cerrar la sesión del dispositivo.
               </span>
+            </div>
+          </div>
+
+          {/* Configuración de Fondo / Intro de la Pantalla de Perfiles */}
+          <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid #e2e8f0' }}>
+            <strong style={{ fontSize: '0.9rem', color: '#0f172a', display: 'block' }}>
+              Escenario Visual de la Pantalla de Perfiles (Intro / Fondo)
+            </strong>
+            <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+              Elige entre el logo circular BaChan sobre atmósfera nocturna, una imagen a pantalla completa o un vídeo en bucle.
+            </p>
+
+            <div className="urs-backdrop-modes">
+              {[
+                { id: 'logo', label: 'Logo Estático', desc: 'Logo BaChan + halo nocturno', icon: Sparkles },
+                { id: 'image', label: 'Imagen Full-Screen', desc: 'Foto con viñeta cinematográfica', icon: ImageIcon },
+                { id: 'video', label: 'Intro / Vídeo Bucle', desc: 'MP4/WebM en bucle automático', icon: Film },
+              ].map((m) => {
+                const IconC = m.icon;
+                const currentMode = secDraft.login_backdrop?.mode || 'logo';
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`urs-backdrop-mode-btn ${currentMode === m.id ? 'is-active' : ''}`}
+                    onClick={() =>
+                      setSecDraft((prev) => ({
+                        ...prev,
+                        login_backdrop: {
+                          ...(prev.login_backdrop || { mode: 'logo', imageUrl: '', videoUrl: '' }),
+                          mode: m.id,
+                        },
+                      }))
+                    }
+                  >
+                    <strong>
+                      <IconC size={15} /> {m.label}
+                    </strong>
+                    <span>{m.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {secDraft.login_backdrop?.mode === 'image' && (
+              <div className="settings-field" style={{ marginBottom: '10px' }}>
+                <label>URL de Imagen de Fondo o subida directa</label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    type="url"
+                    className="settings-input"
+                    style={{ flex: '1 1 240px' }}
+                    placeholder="https://... (JPG / PNG / WebP)"
+                    value={secDraft.login_backdrop?.imageUrl || ''}
+                    onChange={(e) =>
+                      setSecDraft((prev) => ({
+                        ...prev,
+                        login_backdrop: { ...(prev.login_backdrop || {}), mode: 'image', imageUrl: e.target.value },
+                      }))
+                    }
+                  />
+                  <label className="settings-btn-secondary" style={{ cursor: 'pointer' }}>
+                    {uploadingBackdrop ? <Loader2 size={15} className="settings-spin" /> : <Upload size={15} />}
+                    <span>{uploadingBackdrop ? 'Subiendo...' : 'Subir Imagen'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      disabled={uploadingBackdrop}
+                      onChange={(e) => handleBackdropUpload(e, 'image')}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {secDraft.login_backdrop?.mode === 'video' && (
+              <div className="settings-field" style={{ marginBottom: '10px' }}>
+                <label>URL de Vídeo de Intro (.mp4 / .webm) o subida a Supabase Storage</label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    type="url"
+                    className="settings-input"
+                    style={{ flex: '1 1 240px' }}
+                    placeholder="https://.../intro-bachan.mp4"
+                    value={secDraft.login_backdrop?.videoUrl || ''}
+                    onChange={(e) =>
+                      setSecDraft((prev) => ({
+                        ...prev,
+                        login_backdrop: { ...(prev.login_backdrop || {}), mode: 'video', videoUrl: e.target.value },
+                      }))
+                    }
+                  />
+                  <label className="settings-btn-secondary" style={{ cursor: 'pointer' }}>
+                    {uploadingBackdrop ? <Loader2 size={15} className="settings-spin" /> : <Upload size={15} />}
+                    <span>{uploadingBackdrop ? 'Subiendo...' : 'Subir Vídeo'}</span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm"
+                      style={{ display: 'none' }}
+                      disabled={uploadingBackdrop}
+                      onChange={(e) => handleBackdropUpload(e, 'video')}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            <div className="urs-backdrop-preview">
+              {secDraft.login_backdrop?.mode === 'image' && secDraft.login_backdrop?.imageUrl ? (
+                <img src={secDraft.login_backdrop.imageUrl} alt="Vista previa fondo" className="is-cover" />
+              ) : secDraft.login_backdrop?.mode === 'video' && secDraft.login_backdrop?.videoUrl ? (
+                <video
+                  src={secDraft.login_backdrop.videoUrl}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="is-cover"
+                />
+              ) : (
+                <img src="/logo-bachan-teishoku.png" alt="Logo BaChan Teishoku & Izakaya" className="is-logo" />
+              )}
             </div>
           </div>
 
