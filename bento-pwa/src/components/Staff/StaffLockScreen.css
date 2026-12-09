@@ -7,6 +7,7 @@
   position: fixed;
   inset: 0;
   z-index: 10090;
+  isolation: isolate;
   min-height: 100dvh;
   background: radial-gradient(ellipse at 50% 24%, #13223e 0%, #0c1426 42%, #080c16 100%);
   color: #ffffff;
@@ -26,7 +27,7 @@
 .sls-backdrop-layer {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -2;
   pointer-events: none;
   overflow: hidden;
 }
@@ -104,7 +105,7 @@
 .sls-pin-veil {
   position: fixed;
   inset: 0;
-  z-index: 1;
+  z-index: -1;
   background: rgba(8, 12, 22, 0.54);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -152,9 +153,9 @@
 }
 
 /* ─── Contenedor Principal (100dvh, Perfiles en Tercio Inferior) ─ */
+/* Sin z-index propio para permitir que mix-blend-mode: screen del vídeo se funda con .sls-overlay */
 .sls-stage {
   position: relative;
-  z-index: 2;
   flex: 1;
   min-height: 100dvh;
   display: flex;
@@ -173,7 +174,7 @@
   height: 100dvh;
   min-height: 100dvh;
   justify-content: center;
-  gap: clamp(10px, 1.8vh, 18px);
+  gap: clamp(8px, 1.5vh, 16px);
   padding: calc(12px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -184,15 +185,15 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(10px, 1.8vh, 18px);
+  gap: clamp(2px, 0.8vh, 8px);
   padding-top: clamp(6px, 2vh, 24px);
-  transition: all 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: gap 0.34s cubic-bezier(0.16, 1, 0.3, 1), padding-top 0.34s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .sls-logo-hero.is-compact {
   flex: 0 0 auto;
   padding-top: 0;
-  gap: 6px;
+  gap: 0;
 }
 
 .sls-logo-circle-wrap {
@@ -241,15 +242,16 @@
 
 .sls-wordmark-anim {
   position: relative;
-  width: clamp(230px, 38vw, 460px);
-  max-width: 90vw;
+  width: clamp(240px, 42vw, 480px);
+  max-width: 92vw;
   height: auto;
-  transition: width 0.34s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+  margin-top: -10px;
+  transition: width 0.34s cubic-bezier(0.16, 1, 0.3, 1), margin-top 0.34s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .sls-logo-hero.is-compact .sls-wordmark-anim {
-  width: clamp(150px, 23vw, 224px);
-  opacity: 0.94;
+  width: clamp(156px, 24vw, 232px);
+  margin-top: -6px;
 }
 
 .sls-loading-wrap {
@@ -663,16 +665,18 @@
   }
 
   .sls-wordmark-anim {
-    width: clamp(230px, 80vw, 320px);
+    width: clamp(240px, 84vw, 340px);
+    margin-top: -8px;
   }
 
   .sls-logo-hero.is-compact .sls-logo-img {
-    width: clamp(76px, 11vh, 104px);
-    height: clamp(76px, 11vh, 104px);
+    width: clamp(72px, 10.5vh, 98px);
+    height: clamp(72px, 10.5vh, 98px);
   }
 
   .sls-logo-hero.is-compact .sls-wordmark-anim {
-    width: clamp(148px, 48vw, 196px);
+    width: clamp(154px, 50vw, 206px);
+    margin-top: -6px;
   }
 
   .sls-picker-block {
