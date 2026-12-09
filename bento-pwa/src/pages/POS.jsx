@@ -2963,7 +2963,7 @@ export default function POS() {
       <FullInvoiceModal
         isOpen={showFullInvoiceModal}
         mode="checkout"
-        customers={customers}
+        customers={savedCustomers}
         initialData={
           fullInvoiceData ||
           (selectedCustomerObj
