@@ -12,9 +12,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Package,
+  FileText,
 } from 'lucide-react';
 import { getEffectivePackSize } from '../../lib/mrpEngine';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import IngredientDetailModal from '../Ingredients/IngredientDetailModal';
 import './SupplierOrderModal.css';
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
@@ -106,13 +108,34 @@ function computeOrderSuggestion(ing) {
   };
 }
 
-export default function SupplierOrderModal({ ingredients = [], providers = [], onClose }) {
+export default function SupplierOrderModal({ ingredients = [], providers = [], onUpdateIngredient, onClose }) {
   const { businessConfig } = useAppSettings();
   const brandName = businessConfig?.brandName || 'BaChan';
 
   const [scope, setScope] = useState('low'); // 'low' | 'below_max'
   const [quantities, setQuantities] = useState({});
   const [copiedProviderKey, setCopiedProviderKey] = useState(null);
+  const [selectedIngredientId, setSelectedIngredientId] = useState(null);
+  const [savingDetail, setSavingDetail] = useState(false);
+
+  const activeDetailIngredient = selectedIngredientId
+    ? (ingredients || []).find((i) => i.id === selectedIngredientId) || null
+    : null;
+
+  const handleSaveDetail = async (payload) => {
+    if (!activeDetailIngredient || !onUpdateIngredient) return;
+    setSavingDetail(true);
+    try {
+      const res = await onUpdateIngredient(activeDetailIngredient.id, payload);
+      if (!res?.success) {
+        alert(res?.error || 'Error al guardar el insumo');
+      } else {
+        setSelectedIngredientId(null);
+      }
+    } finally {
+      setSavingDetail(false);
+    }
+  };
 
   // Detectar insumos bajo mínimo (min_stock > 0 && stock <= min_stock)
   const lowStockItems = useMemo(() => {
@@ -157,14 +180,14 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
     });
   }, [belowMaxItems, suggestionsMap]);
 
-  // Cerrar con Escape
+  // Cerrar con Escape (solo si no hay una ficha de insumo abierta encima)
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !selectedIngredientId) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, selectedIngredientId]);
 
   const providersById = useMemo(() => {
     const map = new Map();
@@ -313,8 +336,10 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
     window.location.href = `mailto:${group.provider.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
 
-  return createPortal(
-    <div className="som-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Pedido a Proveedores">
+  return (
+    <>
+      {createPortal(
+        <div className="som-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Pedido a Proveedores">
       <div className="som-dialog" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="som-header">
@@ -447,7 +472,15 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
                       return (
                         <div key={ing.id} className={`som-item-row ${qty <= 0 ? 'is-zero' : ''}`}>
                           <div className="som-item-info">
-                            <p className="som-item-name">{ing.name}</p>
+                            <button
+                              type="button"
+                              className="idm-inline-trigger"
+                              onClick={() => setSelectedIngredientId(ing.id)}
+                              title={`Abrir ficha de ${ing.name}`}
+                            >
+                              <span className="som-item-name">{ing.name}</span>
+                              <FileText size={13} className="idm-trigger-icon" aria-hidden="true" />
+                            </button>
                             <div className="som-item-meta">
                               <span className={`som-stock-pill ${isLow ? '' : 'is-soft'}`}>
                                 Stock: {formatQtyWithUnit(ing.stock, sugg.isUnit)}
@@ -554,5 +587,16 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
       </div>
     </div>,
     document.body
+      )}
+
+      {activeDetailIngredient && (
+        <IngredientDetailModal
+          ingredient={activeDetailIngredient}
+          onClose={() => setSelectedIngredientId(null)}
+          onSave={handleSaveDetail}
+          loading={savingDetail}
+        />
+      )}
+    </>
   );
 }

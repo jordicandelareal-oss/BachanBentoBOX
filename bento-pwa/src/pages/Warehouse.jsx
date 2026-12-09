@@ -31,7 +31,7 @@ const formatMrpTimestamp = (iso) => {
 export default function Warehouse() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { ingredients } = useIngredients();
+  const { ingredients, updateIngredient } = useIngredients();
   const { providers } = useProviders();
   const { mrpStockConfig } = useAppSettings();
 
@@ -145,6 +145,7 @@ export default function Warehouse() {
         <SupplierOrderModal
           ingredients={ingredients}
           providers={providers}
+          onUpdateIngredient={updateIngredient}
           onClose={() => setOrderModalOpen(false)}
         />
       )}

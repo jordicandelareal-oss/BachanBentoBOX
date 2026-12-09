@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabaseClient';
 import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
+import IngredientDetailModal from '../components/Ingredients/IngredientDetailModal';
 import { 
   PackageSearch, ShoppingCart, FileText, Plus, Search,
   TrendingUp, PackageMinus, ChevronDown, ChevronUp, 
@@ -124,7 +125,7 @@ function AlphabetSidebar({ scrollToLetter, presentLetters }) {
   );
 }
 
-function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = true }) {
+function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = true, onOpenDetail }) {
   const [minStock, setMinStock] = useState(ingredient.min_stock || 0);
   const [maxStock, setMaxStock] = useState(ingredient.max_stock || 0);
   const [stock, setStock]       = useState(ingredient.stock || 0);
@@ -161,8 +162,20 @@ function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = tru
       {/* Fila 1 (Superior Móvil): Identidad + Estado */}
       <div className="stock-card__row-1 flex flex-row justify-between items-center w-full md:contents">
         
-        {/* BLOQUE IZQUIERDO: identidad */}
-        <div className="stock-card__left">
+        {/* BLOQUE IZQUIERDO: identidad (disparador táctil de ficha modal) */}
+        <div
+          className="stock-card__left is-clickable"
+          role="button"
+          tabIndex={0}
+          title="Abrir ficha del insumo"
+          onClick={() => onOpenDetail?.(ingredient)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpenDetail?.(ingredient);
+            }
+          }}
+        >
           <div className="stock-card__avatar">
             {ingredient.image_url
               ? <img src={ingredient.image_url} alt={ingredient.name} loading="lazy" />
@@ -171,7 +184,10 @@ function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = tru
           </div>
           {/* min-width garantizado para que el nombre nunca colapse a una letra */}
           <div className="stock-card__text">
-            <p className="stock-card__name">{ingredient.name}</p>
+            <div className="stock-card__name-row">
+              <p className="stock-card__name">{ingredient.name}</p>
+              <FileText size={13} className="idm-trigger-icon" aria-hidden="true" />
+            </div>
             <p className="stock-card__sub">{categoryName} · {providerName}</p>
           </div>
         </div>
@@ -249,6 +265,27 @@ function StockTab() {
   const [activeProvider, setActiveProvider] = useState('Todos');
   const [categories, setCategories] = useState([]);
   const [subcategories, setSubcategories] = useState([]);
+  const [selectedIngredientId, setSelectedIngredientId] = useState(null);
+  const [savingDetail, setSavingDetail] = useState(false);
+
+  const activeDetailIngredient = selectedIngredientId
+    ? ingredients.find((i) => i.id === selectedIngredientId) || null
+    : null;
+
+  const handleSaveDetail = async (payload) => {
+    if (!activeDetailIngredient) return;
+    setSavingDetail(true);
+    try {
+      const res = await updateIngredient(activeDetailIngredient.id, payload);
+      if (!res.success) {
+        alert(res.error || 'Error al guardar el insumo');
+      } else {
+        setSelectedIngredientId(null);
+      }
+    } finally {
+      setSavingDetail(false);
+    }
+  };
 
   useEffect(() => {
     async function load() {
@@ -398,6 +435,7 @@ function StockTab() {
                       ingredient={ingredient} 
                       updateIngredient={updateIngredient}
                       requirePositiveMinStock={requirePositiveMinStock}
+                      onOpenDetail={(ing) => setSelectedIngredientId(ing.id)}
                     />
                   </div>
                 );
@@ -413,6 +451,15 @@ function StockTab() {
           )}
         </section>
       </div>
+
+      {activeDetailIngredient && (
+        <IngredientDetailModal
+          ingredient={activeDetailIngredient}
+          onClose={() => setSelectedIngredientId(null)}
+          onSave={handleSaveDetail}
+          loading={savingDetail}
+        />
+      )}
     </div>
   );
 }
@@ -421,11 +468,53 @@ function StockTab() {
 // 2. Compras Tab (Motor Inteligente)
 // ─────────────────────────────────────────────────────────────────────────────
 function ComprasTab() {
+  const { ingredients: liveIngredients, updateIngredient } = useIngredients();
   const [shoppingList, setShoppingList] = useState([]);
   const [pendingItemsSummary, setPendingItemsSummary] = useState([]);
   const [loading, setLoading] = useState(false);
   const [hasCalculated, setHasCalculated] = useState(false);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [selectedIngredient, setSelectedIngredient] = useState(null);
+  const [savingDetail, setSavingDetail] = useState(false);
+
+  const activeDetailIngredient = selectedIngredient
+    ? liveIngredients.find((i) => i.id === selectedIngredient.id) || selectedIngredient
+    : null;
+
+  const handleSaveDetail = async (payload) => {
+    if (!activeDetailIngredient) return;
+    setSavingDetail(true);
+    try {
+      const res = await updateIngredient(activeDetailIngredient.id, payload);
+      if (!res.success) {
+        alert(res.error || 'Error al guardar el insumo');
+      } else {
+        // Refrescar al instante la línea en el listado generado sin perder contexto ni scroll
+        setShoppingList((prev) =>
+          prev.map(([prov, items]) => [
+            prov,
+            items.map((it) => {
+              if (it.id !== activeDetailIngredient.id) return it;
+              const nextStock = payload.stock !== undefined ? Math.max(0, Number(payload.stock || 0)) : it.currentStock;
+              const nextUnit = payload.calculation_type === 'unidad' ? 'ud' : 'g';
+              return {
+                ...it,
+                name: payload.name || it.name,
+                unitName: nextUnit,
+                currentStock: nextStock,
+                minStock: payload.min_stock !== undefined ? Number(payload.min_stock || 0) : it.minStock,
+                toBuy: Math.max(0, it.needFromOrders - nextStock),
+                ingredient: { ...it.ingredient, ...payload },
+              };
+            }),
+          ])
+        );
+        setSelectedIngredient(null);
+      }
+    } finally {
+      setSavingDetail(false);
+    }
+  };
 
   useEffect(() => {
     async function fetchPendingOrders() {
@@ -527,6 +616,7 @@ function ComprasTab() {
           list.push({
             id: ing.id,
             name: ing.name,
+            ingredient: ing,
             providerName: (() => {
               const prov = Array.isArray(ing.providers) ? ing.providers[0] : ing.providers;
               const name = prov?.name || ing.provider || '';
@@ -645,16 +735,34 @@ function ComprasTab() {
           </div>
           <div className="operations-purchases-grid">
             {shoppingList.map(([provider, items]) => (
-              <ProviderPurchaseCard key={provider} provider={provider} items={items} />
+              <ProviderPurchaseCard
+                key={provider}
+                provider={provider}
+                items={items}
+                onOpenIngredient={(item) =>
+                  setSelectedIngredient(
+                    liveIngredients.find((i) => i.id === item.id) || item.ingredient || null
+                  )
+                }
+              />
             ))}
           </div>
         </div>
+      )}
+
+      {activeDetailIngredient && (
+        <IngredientDetailModal
+          ingredient={activeDetailIngredient}
+          onClose={() => setSelectedIngredient(null)}
+          onSave={handleSaveDetail}
+          loading={savingDetail}
+        />
       )}
     </div>
   );
 }
 
-function ProviderPurchaseCard({ provider, items }) {
+function ProviderPurchaseCard({ provider, items, onOpenIngredient }) {
   const [isOpen, setIsOpen] = useState(true);
 
   return (
@@ -740,15 +848,20 @@ function ProviderPurchaseCard({ provider, items }) {
                       onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                     >
                       <td style={{ padding: '12px 16px 12px 24px', verticalAlign: 'middle' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <button
+                          type="button"
+                          className="idm-inline-trigger"
+                          onClick={() => onOpenIngredient?.(item)}
+                          title={`Abrir ficha de ${item.name}`}
+                        >
                           <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#fbbf24', flexShrink: 0 }} />
                           <span
-                            style={{ fontWeight: 700, color: '#1e293b', fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                            title={item.name}
+                            style={{ fontWeight: 700, color: 'inherit', fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                           >
                             {item.name}
                           </span>
-                        </div>
+                          <FileText size={13} className="idm-trigger-icon" aria-hidden="true" />
+                        </button>
                       </td>
 
                       <td style={{ padding: '12px 16px', verticalAlign: 'middle', minWidth: 0 }}>
