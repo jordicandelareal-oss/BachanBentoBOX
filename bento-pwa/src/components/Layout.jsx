@@ -6,7 +6,7 @@ import { useIngredients } from '../hooks/useIngredients'
 import { useRecipes } from '../hooks/useRecipes'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { processCommand } from '../lib/geminiClient'
-import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList } from 'lucide-react'
+import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package } from 'lucide-react'
 import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
@@ -19,6 +19,7 @@ const NAV_ICON_COMPONENTS = {
   Palette,
   UtensilsCrossed,
   CookingPot,
+  Package,
   Carrot,
   Truck,
   ClipboardList,

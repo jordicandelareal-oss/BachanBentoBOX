@@ -17,6 +17,7 @@ import {
   ClipboardList,
   BarChart3,
   LayoutGrid,
+  Package,
 } from 'lucide-react';
 
 const HOME_ICONS = {
@@ -28,6 +29,7 @@ const HOME_ICONS = {
   TrendingUp: () => <TrendingUp size={42} strokeWidth={1.2} />,
   UtensilsCrossed: () => <UtensilsCrossed size={42} strokeWidth={1.2} />,
   CookingPot: () => <CookingPot size={42} strokeWidth={1.2} />,
+  Package: () => <Package size={42} strokeWidth={1.2} />,
   Carrot: () => <Carrot size={42} strokeWidth={1.2} />,
   Truck: () => <Truck size={42} strokeWidth={1.2} />,
   Settings: () => <Settings size={42} strokeWidth={1.2} />,

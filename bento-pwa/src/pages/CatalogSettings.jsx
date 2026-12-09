@@ -10,7 +10,7 @@ import {
   RefreshCw, ExternalLink, CheckCircle2, AlertTriangle,
   LayoutGrid, ShoppingBag, Users, Palette, UtensilsCrossed,
   CookingPot, Carrot, Truck, ClipboardList, BarChart3,
-  Clock, ShieldAlert, Sparkles
+  Clock, ShieldAlert, Sparkles, Package
 } from 'lucide-react';
 
 import { supabase } from '../lib/supabaseClient';
@@ -48,6 +48,7 @@ const NAV_ICONS = {
   Palette,
   UtensilsCrossed,
   CookingPot,
+  Package,
   Carrot,
   Truck,
   ClipboardList,

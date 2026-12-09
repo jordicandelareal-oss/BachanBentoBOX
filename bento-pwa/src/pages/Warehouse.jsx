@@ -1,0 +1,153 @@
+import React, { useState, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Package,
+  Carrot,
+  ClipboardList,
+  ShoppingCart,
+  Calculator,
+  Clock,
+} from 'lucide-react';
+import Ingredients from './Ingredients';
+import Operations from './Operations';
+import SupplierOrderModal from '../components/Warehouse/SupplierOrderModal';
+import { useIngredients } from '../hooks/useIngredients';
+import { useProviders } from '../hooks/useProviders';
+import { useAppSettings } from '../hooks/useAppSettings';
+import '../styles/UnifiedHub.css';
+
+const formatMrpTimestamp = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('es-ES', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+export default function Warehouse() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { ingredients } = useIngredients();
+  const { providers } = useProviders();
+  const { mrpStockConfig } = useAppSettings();
+
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
+
+  const tabParam = searchParams.get('tab');
+  const activeTab = tabParam === 'stock' ? 'stock' : 'catalog';
+
+  const setTab = (nextTab) => {
+    setSearchParams({ tab: nextTab }, { replace: true });
+  };
+
+  const lowStockCount = useMemo(() => {
+    return (ingredients || []).filter((ing) => {
+      const minStock = Number(ing.min_stock || 0);
+      const stock = Number(ing.stock || 0);
+      return minStock > 0 && stock <= minStock;
+    }).length;
+  }, [ingredients]);
+
+  const lastMrpTime = formatMrpTimestamp(mrpStockConfig?.lastAppliedAt);
+  const lastMrpCount = mrpStockConfig?.lastUpdatedCount;
+
+  return (
+    <div className="page-container fade-in hub-page">
+      {/* Cabecera unificada de Almacén */}
+      <header className="hub-header">
+        <div className="hub-title-wrap">
+          <div className="hub-title-icon">
+            <Package size={24} />
+          </div>
+          <div>
+            <h1 className="hub-title">Almacén</h1>
+            <p className="hub-subtitle">
+              Catálogo de insumos, precios de compra, control de stock y pedidos a proveedores
+            </p>
+          </div>
+        </div>
+
+        <div className="hub-actions">
+          <button
+            type="button"
+            className="hub-btn-order"
+            onClick={() => setOrderModalOpen(true)}
+          >
+            <ShoppingCart size={17} />
+            <span>Pedido a Proveedores</span>
+            <span className={`hub-btn-order-badge ${lowStockCount === 0 ? 'is-zero' : ''}`}>
+              {lowStockCount}
+            </span>
+          </button>
+
+          <div className="hub-action-stack">
+            <button
+              type="button"
+              className="hub-btn-mrp"
+              onClick={() => navigate('/analytics?tab=mrp')}
+            >
+              <Calculator size={17} />
+              <span>Calcular Mín/Máx (MRP)</span>
+            </button>
+            <span className="hub-mrp-meta">
+              <Clock size={12} />
+              {lastMrpTime
+                ? `Último cálculo MRP: ${lastMrpTime}${
+                    lastMrpCount !== null && lastMrpCount !== undefined ? ` · ${lastMrpCount} insumos` : ''
+                  }`
+                : 'Sin cálculo MRP aplicado todavía'}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Pestañas superiores */}
+      <div className="hub-tabs-bar" role="tablist" aria-label="Secciones de Almacén">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'catalog'}
+          className={`hub-tab-btn ${activeTab === 'catalog' ? 'is-active' : ''}`}
+          onClick={() => setTab('catalog')}
+        >
+          <Carrot size={17} />
+          <span>Catálogo y Precios</span>
+          <span className="hub-tab-count">{ingredients.length}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'stock'}
+          className={`hub-tab-btn ${activeTab === 'stock' ? 'is-active' : ''}`}
+          onClick={() => setTab('stock')}
+        >
+          <ClipboardList size={17} />
+          <span>Control de Stock</span>
+          {lowStockCount > 0 && (
+            <span className="hub-tab-count is-alert" title="Insumos bajo mínimo">
+              {lowStockCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Contenido de la pestaña activa */}
+      <div className="hub-embedded-body">
+        {activeTab === 'catalog' ? <Ingredients embedded /> : <Operations embedded />}
+      </div>
+
+      {orderModalOpen && (
+        <SupplierOrderModal
+          ingredients={ingredients}
+          providers={providers}
+          onClose={() => setOrderModalOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

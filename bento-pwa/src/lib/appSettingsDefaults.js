@@ -33,32 +33,6 @@ export const NAV_ITEMS_CATALOG = [
     defaultVisibleMobile: true,
   },
   {
-    id: 'customers',
-    path: '/customers',
-    label: 'Clientes',
-    mobileLabel: 'Clientes',
-    homeTitle: 'Ficha de Clientes',
-    homeDesc: 'Consumo, favoritos, cumpleaños y ofertas',
-    iconName: 'Users',
-    showInHome: true,
-    lockedVisible: false,
-    defaultVisibleDesktop: true,
-    defaultVisibleMobile: true,
-  },
-  {
-    id: 'flyers',
-    path: '/flyers',
-    label: 'Flyers',
-    mobileLabel: 'Flyers',
-    homeTitle: 'Flyers & Menús',
-    homeDesc: 'Publicidad visual y menú semanal WhatsApp',
-    iconName: 'Palette',
-    showInHome: true,
-    lockedVisible: false,
-    defaultVisibleDesktop: true,
-    defaultVisibleMobile: true,
-  },
-  {
     id: 'bento-teishoku',
     path: '/bento-teishoku',
     label: 'Bento&Teishoku',
@@ -85,43 +59,43 @@ export const NAV_ITEMS_CATALOG = [
     defaultVisibleMobile: true,
   },
   {
-    id: 'ingredients',
-    path: '/ingredients',
-    label: 'Insumos',
-    mobileLabel: 'Insumos',
-    homeTitle: 'Insumos',
-    homeDesc: 'Control de stock y precios de mercado',
-    iconName: 'Carrot',
+    id: 'warehouse',
+    path: '/almacen',
+    label: 'Almacén',
+    mobileLabel: 'Almacén',
+    homeTitle: 'Almacén',
+    homeDesc: 'Catálogo de insumos, control de stock y pedidos a proveedores',
+    iconName: 'Package',
     showInHome: true,
     lockedVisible: false,
     defaultVisibleDesktop: true,
     defaultVisibleMobile: true,
   },
   {
-    id: 'providers',
-    path: '/providers',
-    label: 'Proveedores',
-    mobileLabel: 'Prov',
-    homeTitle: 'Proveedores',
-    homeDesc: 'Gestión de contactos, precios y KPIs',
-    iconName: 'Truck',
+    id: 'contacts',
+    path: '/contactos',
+    label: 'Contactos',
+    mobileLabel: 'Contactos',
+    homeTitle: 'Contactos',
+    homeDesc: 'Proveedores, tarifas, KPIs y fichas de clientes',
+    iconName: 'Users',
     showInHome: true,
     lockedVisible: false,
     defaultVisibleDesktop: true,
     defaultVisibleMobile: true,
   },
   {
-    id: 'operations',
-    path: '/operations',
-    label: 'Operaciones',
-    mobileLabel: 'Ops',
-    homeTitle: 'Operaciones',
-    homeDesc: 'Compras, Stock y Facturas',
-    iconName: 'ClipboardList',
+    id: 'flyers',
+    path: '/flyers',
+    label: 'Flyers',
+    mobileLabel: 'Flyers',
+    homeTitle: 'Flyers & Menús',
+    homeDesc: 'Publicidad visual y menú semanal WhatsApp',
+    iconName: 'Palette',
     showInHome: true,
     lockedVisible: false,
-    defaultVisibleDesktop: false,
-    defaultVisibleMobile: false,
+    defaultVisibleDesktop: true,
+    defaultVisibleMobile: true,
   },
   {
     id: 'analytics',
@@ -129,7 +103,7 @@ export const NAV_ITEMS_CATALOG = [
     label: 'Analítica',
     mobileLabel: 'Datos',
     homeTitle: 'Analítica',
-    homeDesc: 'Dashboard y análisis histórico',
+    homeDesc: 'Dashboard, MRP, Control Financiero e Historial',
     iconName: 'BarChart3',
     showInHome: true,
     lockedVisible: false,
@@ -235,27 +209,48 @@ const normalizeIntArray = (arr, min, max, fallback) => {
   return clean.length > 0 ? clean : fallback;
 };
 
+const LEGACY_NAV_ID_MAP = {
+  ingredients: 'warehouse',
+  operations: 'warehouse',
+  providers: 'contacts',
+  customers: 'contacts',
+};
+
 export function normalizeNavigationConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const rawItems = Array.isArray(src.items) ? src.items : [];
-  const seen = new Set();
+  const indexById = new Map();
   const normalized = [];
 
   for (const entry of rawItems) {
-    const id = entry?.id;
-    const meta = NAV_CATALOG_MAP[id];
-    if (!meta || seen.has(id)) continue;
-    seen.add(id);
+    const rawId = entry?.id;
+    const mappedId = LEGACY_NAV_ID_MAP[rawId] || rawId;
+    const meta = NAV_CATALOG_MAP[mappedId];
+    if (!meta) continue;
+
+    const visDesktop = meta.lockedVisible ? true : Boolean(entry.visibleDesktop ?? meta.defaultVisibleDesktop);
+    const visMobile = meta.lockedVisible ? true : Boolean(entry.visibleMobile ?? meta.defaultVisibleMobile);
+
+    if (indexById.has(mappedId)) {
+      // Si existían varias claves legacy (ej. ingredients + operations), fusionar visibilidad con OR
+      const existing = normalized[indexById.get(mappedId)];
+      existing.visibleDesktop = meta.lockedVisible ? true : (existing.visibleDesktop || visDesktop);
+      existing.visibleMobile = meta.lockedVisible ? true : (existing.visibleMobile || visMobile);
+      continue;
+    }
+
+    indexById.set(mappedId, normalized.length);
     normalized.push({
-      id,
-      visibleDesktop: meta.lockedVisible ? true : Boolean(entry.visibleDesktop ?? meta.defaultVisibleDesktop),
-      visibleMobile: meta.lockedVisible ? true : Boolean(entry.visibleMobile ?? meta.defaultVisibleMobile),
+      id: mappedId,
+      visibleDesktop: visDesktop,
+      visibleMobile: visMobile,
     });
   }
 
   // Anexar automáticamente cualquier nueva sección del catálogo que no estuviera guardada
   for (const meta of NAV_ITEMS_CATALOG) {
-    if (seen.has(meta.id)) continue;
+    if (indexById.has(meta.id)) continue;
+    indexById.set(meta.id, normalized.length);
     normalized.push({
       id: meta.id,
       visibleDesktop: meta.lockedVisible ? true : meta.defaultVisibleDesktop,
@@ -303,10 +298,18 @@ export function normalizeBusinessConfig(raw) {
   };
 }
 
+const LEGACY_LANDING_ROUTE_MAP = {
+  '/ingredients': '/almacen',
+  '/operations': '/almacen',
+  '/providers': '/contactos',
+  '/customers': '/contactos',
+};
+
 export function normalizeOperationsUxConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const allowedViews = ['auto', 'grid', 'list'];
-  const allowedRoutes = ['/', '/pos', '/bento-teishoku', '/preparations', '/ingredients', '/providers', '/operations', '/analytics'];
+  const allowedRoutes = ['/', '/pos', '/bento-teishoku', '/preparations', '/almacen', '/contactos', '/analytics'];
+  const migratedRoute = LEGACY_LANDING_ROUTE_MAP[src.landingRoute] || src.landingRoute;
   return {
     requirePositiveMinStock: src.requirePositiveMinStock !== undefined ? Boolean(src.requirePositiveMinStock) : true,
     providerKpiWindowDays: clampNumber(src.providerKpiWindowDays, 7, 365, DEFAULT_OPERATIONS_UX_CONFIG.providerKpiWindowDays),
@@ -314,7 +317,7 @@ export function normalizeOperationsUxConfig(raw) {
     savingsMinPct: clampNumber(src.savingsMinPct, 0.5, 50, DEFAULT_OPERATIONS_UX_CONFIG.savingsMinPct),
     defaultListView: allowedViews.includes(src.defaultListView) ? src.defaultListView : 'auto',
     confirmBeforeDelete: src.confirmBeforeDelete !== undefined ? Boolean(src.confirmBeforeDelete) : true,
-    landingRoute: allowedRoutes.includes(src.landingRoute) ? src.landingRoute : '/',
+    landingRoute: allowedRoutes.includes(migratedRoute) ? migratedRoute : '/',
   };
 }
 

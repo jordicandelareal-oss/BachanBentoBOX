@@ -56,7 +56,7 @@ const Toast = ({ message, type, onClose }) => {
   );
 };
 
-export default function Providers() {
+export default function Providers({ embedded = false }) {
   const {
     providers,
     loading,
@@ -439,19 +439,31 @@ export default function Providers() {
   const minOrderDiff = minOrderVal > 0 ? Math.max(minOrderVal - kpis.restock_30d_cost, 0) : 0;
 
   return (
-    <div className="page-container fade-in providers-dashboard">
+    <div className={embedded ? 'fade-in providers-dashboard' : 'page-container fade-in providers-dashboard'}>
       {toast && <Toast {...toast} onClose={closeToast} />}
 
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Proveedores</h1>
-          <p className="page-subtitle">Gestiona tu red de suministros, precios y KPIs de compra</p>
+      {embedded ? (
+        <div className="hub-embedded-toolbar">
+          <span className="hub-embedded-summary">
+            {providers.length} proveedores registrados · Pulsa una tarjeta para abrir ficha, precios y KPIs
+          </span>
+          <button className="btn-primary" onClick={() => setShowAdd(true)}>
+            <Plus size={18} />
+            Nuevo Proveedor
+          </button>
         </div>
-        <button className="btn-primary" onClick={() => setShowAdd(true)}>
-          <Plus size={20} />
-          Nuevo Proveedor
-        </button>
-      </div>
+      ) : (
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Proveedores</h1>
+            <p className="page-subtitle">Gestiona tu red de suministros, precios y KPIs de compra</p>
+          </div>
+          <button className="btn-primary" onClick={() => setShowAdd(true)}>
+            <Plus size={20} />
+            Nuevo Proveedor
+          </button>
+        </div>
+      )}
 
       {/* Buscador Principal */}
       <div className="search-container-premium">

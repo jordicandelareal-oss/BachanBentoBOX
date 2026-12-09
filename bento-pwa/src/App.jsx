@@ -6,7 +6,8 @@ import pkg from '../package.json'
 
 import Layout          from './components/Layout'
 import Home            from './pages/Home'
-import Ingredients     from './pages/Ingredients'
+import Warehouse       from './pages/Warehouse'
+import Contacts        from './pages/Contacts'
 import Recipes         from './pages/Recipes'
 import Preparations    from './pages/Preparations'
 import CatalogSettings from './pages/CatalogSettings'
@@ -14,9 +15,6 @@ import POS             from './pages/POS'
 import BusinessAnalytics from './pages/BusinessAnalytics'
 import AdminRoute      from './components/AdminRoute'
 import SplashScreen    from './components/SplashScreen'
-import Providers       from './pages/Providers'
-import Operations      from './pages/Operations'
-import Customers       from './pages/Customers'
 import Flyers          from './pages/Flyers'
 
 import './styles/theme.css'
@@ -102,16 +100,20 @@ function App() {
 
                 <Route element={<AdminRoute />}>
                   <Route path="pos"          element={<POS />} />
-                  <Route path="ingredients"  element={<Ingredients />} />
+                  <Route path="almacen"      element={<Warehouse />} />
+                  <Route path="warehouse"    element={<Navigate to="/almacen" replace />} />
+                  <Route path="contactos"    element={<Contacts />} />
+                  <Route path="contacts"     element={<Navigate to="/contactos" replace />} />
                   <Route path="analytics"    element={<BusinessAnalytics />} />
                   <Route path="preparations"   element={<Preparations mode="elaboraciones" />} />
                   <Route path="bento-teishoku" element={<Preparations mode="bento_teishoku" />} />
                   <Route path="recipes"        element={<Recipes />} />
-                  {/* Legacy: redirect /bento-maker → /bento-teishoku */}
-                  <Route path="bento-maker"    element={<Navigate to="/bento-teishoku" replace />} />
-                  <Route path="providers"    element={<Providers />} />
-                  <Route path="operations"   element={<Operations />} />
-                  <Route path="customers"    element={<Customers />} />
+                  {/* Legacy redirects */}
+                  <Route path="bento-maker"  element={<Navigate to="/bento-teishoku" replace />} />
+                  <Route path="ingredients"  element={<Navigate to="/almacen?tab=catalog" replace />} />
+                  <Route path="operations"   element={<Navigate to="/almacen?tab=stock" replace />} />
+                  <Route path="providers"    element={<Navigate to="/contactos?tab=providers" replace />} />
+                  <Route path="customers"    element={<Navigate to="/contactos?tab=customers" replace />} />
                   <Route path="flyers"       element={<Flyers />} />
                   <Route path="settings"     element={<CatalogSettings />} />
                 </Route>

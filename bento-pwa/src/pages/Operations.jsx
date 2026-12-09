@@ -26,7 +26,7 @@ const formatMrpTimestamp = (iso) => {
   });
 };
 
-export default function Operations() {
+export default function Operations({ embedded = false }) {
   const navigate = useNavigate();
   const { mrpStockConfig } = useAppSettings();
   const [activeTab, setActiveTab] = useState('stock');
@@ -35,30 +35,32 @@ export default function Operations() {
   const lastMrpCount = mrpStockConfig?.lastUpdatedCount;
 
   return (
-    <div className="page-container fade-in">
-      <div className="page-header operations-header-row">
-        <div>
-          <h1 className="page-title">Gestión de Operaciones</h1>
-          <p className="page-subtitle">Compras, Stock y Facturación</p>
-        </div>
+    <div className={embedded ? 'fade-in' : 'page-container fade-in'}>
+      {!embedded && (
+        <div className="page-header operations-header-row">
+          <div>
+            <h1 className="page-title">Gestión de Operaciones</h1>
+            <p className="page-subtitle">Compras, Stock y Facturación</p>
+          </div>
 
-        <div className="operations-mrp-cta-wrap">
-          <button
-            type="button"
-            className="btn-primary operations-mrp-btn"
-            onClick={() => navigate('/analytics?tab=mrp')}
-          >
-            <Calculator size={17} />
-            <span>Calcular Mín/Máx (MRP)</span>
-          </button>
-          <span className="operations-mrp-meta">
-            <Clock size={12} />
-            {lastMrpTime
-              ? `Último cálculo MRP: ${lastMrpTime}${lastMrpCount !== null && lastMrpCount !== undefined ? ` · ${lastMrpCount} insumos` : ''}`
-              : 'Sin cálculo MRP aplicado todavía'}
-          </span>
+          <div className="operations-mrp-cta-wrap">
+            <button
+              type="button"
+              className="btn-primary operations-mrp-btn"
+              onClick={() => navigate('/analytics?tab=mrp')}
+            >
+              <Calculator size={17} />
+              <span>Calcular Mín/Máx (MRP)</span>
+            </button>
+            <span className="operations-mrp-meta">
+              <Clock size={12} />
+              {lastMrpTime
+                ? `Último cálculo MRP: ${lastMrpTime}${lastMrpCount !== null && lastMrpCount !== undefined ? ` · ${lastMrpCount} insumos` : ''}`
+                : 'Sin cálculo MRP aplicado todavía'}
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="category-tabs-wrapper mb-6">
         <div className="category-tabs">

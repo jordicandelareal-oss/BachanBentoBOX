@@ -699,6 +699,10 @@ export function getCustomerConsumptionStats(customer, allOrders = []) {
   // Match orders by customer_id, phone, exact name, or clean normalized name
   const customerOrders = allOrders.filter(o => {
     if (!o) return false;
+    const statusNorm = String(o.status || '').toLowerCase();
+    if (statusNorm === 'archived_test' || statusNorm === 'cancelled' || statusNorm === 'anulado') {
+      return false;
+    }
     
     // 1. Exact ID match (highest priority)
     if (o.customer_id && o.customer_id === customer.id) return true;

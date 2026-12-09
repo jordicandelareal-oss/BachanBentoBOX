@@ -45,9 +45,10 @@ import {
   Languages,
   Globe
 } from 'lucide-react';
+import CustomerDetailModal from '../components/Contacts/CustomerDetailModal';
 import './Customers.css';
 
-export default function Customers() {
+export default function Customers({ embedded = false }) {
   const { 
     customers, 
     orders,
@@ -108,6 +109,29 @@ export default function Customers() {
       showToast('⚠️ Error al sincronizar comandas');
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  // Mantener sincronizada la ficha modal abierta con el listado vivo de clientes/pedidos
+  const activeDetailCustomer = useMemo(() => {
+    if (!selectedCustomerDetail) return null;
+    return customers.find((c) => c.id === selectedCustomerDetail.id) || selectedCustomerDetail;
+  }, [customers, selectedCustomerDetail]);
+
+  const handleSaveDetailInline = async (id, payload) => {
+    try {
+      const res = await editCustomer(id, payload);
+      if (res.success) {
+        showToast('✅ Ficha y datos de cliente guardados');
+        setSelectedCustomerDetail((prev) => (prev && prev.id === id ? { ...prev, ...payload } : prev));
+        return { success: true };
+      }
+      showToast('⚠️ No se pudo actualizar en Supabase');
+      return { success: false };
+    } catch (err) {
+      console.error('Error guardando ficha de cliente:', err);
+      showToast('❌ Error al guardar cliente');
+      return { success: false };
     }
   };
 
@@ -321,8 +345,19 @@ export default function Customers() {
       <section className="customers-header-card">
         <div className="customers-title-row">
           <div className="customers-title-group">
-            <h1><Users size={32} color="#f5e6c8" /> Clientes & Fidelización</h1>
-            <p>Fichas reales de clientes, histórico de tickets de venta, preferencias y ofertas WhatsApp</p>
+            {embedded ? (
+              <>
+                <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#f5e6c8', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Users size={20} color="#f5e6c8" /> Fidelización e Historial de Clientes
+                </h2>
+                <p style={{ margin: '4px 0 0' }}>Haz clic en cualquier cliente para editar su ficha y ver sus KPIs y tickets reales</p>
+              </>
+            ) : (
+              <>
+                <h1><Users size={32} color="#f5e6c8" /> Clientes & Fidelización</h1>
+                <p>Fichas reales de clientes, histórico de tickets de venta, preferencias y ofertas WhatsApp</p>
+              </>
+            )}
           </div>
           <div className="customers-actions-group">
             <button 
@@ -617,188 +652,15 @@ export default function Customers() {
         </div>
       )}
 
-      {/* ── MODAL DETALLE / HISTORIAL COMPLETO ─────────────────────────────── */}
-      {selectedCustomerDetail && (
-        <div className="modal-backdrop-custom" onClick={() => setSelectedCustomerDetail(null)}>
-          <div className="modal-content-custom modal-detail" onClick={e => e.stopPropagation()}>
-            <div className="modal-header-custom">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div className="customer-avatar" style={{ width: '44px', height: '44px', fontSize: '1.1rem' }}>
-                  {(selectedCustomerDetail.name || 'C').slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{selectedCustomerDetail.name}</h2>
-                  <span className={`loyalty-badge ${selectedCustomerDetail.loyalty_tier}`} style={{ marginTop: '4px' }}>
-                    {selectedCustomerDetail.loyalty_tier?.toUpperCase()} • {selectedCustomerDetail.discount_percent || 0}% Descuento TPV
-                  </span>
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <button 
-                  className="btn-card-action secondary"
-                  style={{ width: 'auto', padding: '6px 12px' }}
-                  onClick={() => {
-                    handleOpenEdit(selectedCustomerDetail);
-                  }}
-                >
-                  <Edit3 size={14} /> Editar Ficha
-                </button>
-                <button className="btn-modal-close" onClick={() => setSelectedCustomerDetail(null)}>
-                  <X size={20} />
-                </button>
-              </div>
-            </div>
-
-            <div className="modal-body-custom" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              
-              {/* Info de Contacto y Preferencias */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px' }}>
-                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>📞 CONTACTO</div>
-                  <div style={{ fontWeight: 'bold', marginTop: '2px' }}>{selectedCustomerDetail.phone || 'Sin teléfono registrado'}</div>
-                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{selectedCustomerDetail.email || 'Sin email'}</div>
-                </div>
-
-                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>🎂 CUMPLEAÑOS</div>
-                  <div style={{ fontWeight: 'bold', marginTop: '2px' }}>
-                    {selectedCustomerDetail.birthday || 'No registrado'}
-                  </div>
-                  {selectedCustomerDetail.birthdayStatus?.isToday && (
-                    <span style={{ color: '#e11d48', fontSize: '0.8rem', fontWeight: 'bold' }}>🎉 ¡Cumpleaños hoy!</span>
-                  )}
-                </div>
-
-                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>🌐 IDIOMA DE TRATO</div>
-                  <div style={{ fontWeight: 'bold', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {selectedCustomerDetail.language === 'ja' ? '🇯🇵 日本語 (Japonés)' : selectedCustomerDetail.language === 'en' ? '🇬🇧 English' : '🇪🇸 Español'}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: '#0369a1' }}>Mensajes automáticos en este idioma</div>
-                </div>
-
-                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>📍 DIRECCIÓN HABITUAL</div>
-                  <div style={{ fontSize: '0.85rem', fontWeight: '500', marginTop: '2px' }}>
-                    {selectedCustomerDetail.address || 'Recoge en local / Delivery'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Métricas Grandes */}
-              <div className="customer-card-stats" style={{ padding: '16px' }}>
-                <div className="stat-item-card">
-                  <div className="stat-val" style={{ fontSize: '1.2rem', color: '#0c1c2e' }}>
-                    {selectedCustomerDetail.stats?.totalSpent?.toFixed(2) || '0.00'}€
-                  </div>
-                  <div className="stat-lbl">Gasto Acumulado</div>
-                </div>
-                <div className="stat-item-card">
-                  <div className="stat-val" style={{ fontSize: '1.2rem', color: '#0c1c2e' }}>
-                    {selectedCustomerDetail.stats?.ordersCount || 0}
-                  </div>
-                  <div className="stat-lbl">Tickets Totales</div>
-                </div>
-                <div className="stat-item-card">
-                  <div className="stat-val" style={{ fontSize: '1.2rem', color: '#0c1c2e' }}>
-                    {selectedCustomerDetail.stats?.averageTicket?.toFixed(2) || '0.00'}€
-                  </div>
-                  <div className="stat-lbl">Ticket Medio</div>
-                </div>
-              </div>
-
-              {/* Platos Favoritos Ranking */}
-              <div>
-                <h4 style={{ fontSize: '0.9rem', textTransform: 'uppercase', color: '#475569', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Heart size={16} color="#ef4444" /> Platos Más Pedidos por este Cliente
-                </h4>
-                {selectedCustomerDetail.stats?.topDishes && selectedCustomerDetail.stats.topDishes.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {selectedCustomerDetail.stats.topDishes.slice(0, 4).map((dish, i) => (
-                      <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f8fafc', padding: '8px 12px', borderRadius: '8px' }}>
-                        <span style={{ fontWeight: '600', fontSize: '0.9rem' }}>
-                          #{i+1} {dish.name}
-                        </span>
-                        <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 'bold' }}>
-                          {dish.count} uds ({dish.percent}%)
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '8px', fontSize: '0.85rem' }}>
-                    <strong>Favorito registrado:</strong> {selectedCustomerDetail.favorite_dish || 'Plato combinado'}
-                  </div>
-                )}
-              </div>
-
-              {/* Historial de Pedidos */}
-              <div>
-                <h4 style={{ fontSize: '0.9rem', textTransform: 'uppercase', color: '#475569', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Clock size={16} /> Historial de Tickets ({selectedCustomerDetail.stats?.orders?.length || 0})
-                </h4>
-                {selectedCustomerDetail.stats?.orders && selectedCustomerDetail.stats.orders.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
-                    {selectedCustomerDetail.stats.orders.map((order, idx) => (
-                      <div key={idx} className="order-history-item" style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                        <div className="order-history-top" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                          <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: '#1e293b' }}>
-                            Ticket #{order.ticket_number || idx + 1} • {new Date(order.sold_at || order.created_at).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                          <span style={{ fontWeight: '800', color: '#0c1c2e' }}>
-                            {Number(order.total || 0).toFixed(2)}€
-                          </span>
-                        </div>
-                        <div className="order-history-items-list" style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                          {Array.isArray(order.items) ? order.items.map(it => `${it.quantity || 1}x ${it.name}`).join(', ') : 'Comanda TPV'}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p style={{ fontSize: '0.85rem', color: '#94a3b8' }}>Sin pedidos registrados hasta el momento.</p>
-                )}
-              </div>
-
-              {/* Notas y Alérgenos */}
-              {(selectedCustomerDetail.notes || selectedCustomerDetail.allergens) && (
-                <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', padding: '12px', borderRadius: '8px', fontSize: '0.85rem' }}>
-                  {selectedCustomerDetail.allergens && (
-                    <div style={{ color: '#b45309', fontWeight: 'bold', marginBottom: '4px' }}>
-                      ⚠️ Alérgenos: {selectedCustomerDetail.allergens}
-                    </div>
-                  )}
-                  {selectedCustomerDetail.notes && (
-                    <div style={{ color: '#78350f' }}>
-                      📝 Notas: {selectedCustomerDetail.notes}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="modal-footer-custom">
-              {selectedCustomerDetail.phone && (
-                <button 
-                  className="btn-card-action whatsapp" 
-                  style={{ width: 'auto', padding: '10px 18px' }}
-                  onClick={() => {
-                    handleOpenWhatsAppModal(selectedCustomerDetail);
-                  }}
-                >
-                  <MessageSquare size={16} /> Enviar Oferta WhatsApp
-                </button>
-              )}
-              <button 
-                className="btn-card-action secondary" 
-                style={{ width: 'auto', padding: '10px 18px' }}
-                onClick={() => setSelectedCustomerDetail(null)}
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* ── MODAL DETALLE / HISTORIAL COMPLETO (Ficha Enriquecida) ─────────── */}
+      {activeDetailCustomer && (
+        <CustomerDetailModal
+          customer={activeDetailCustomer}
+          onClose={() => setSelectedCustomerDetail(null)}
+          onSave={handleSaveDetailInline}
+          onDelete={handleDelete}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+        />
       )}
 
       {/* ── MODAL WHATSAPP PROMOTIONS & BIRTHDAYS ───────────────────────────── */}

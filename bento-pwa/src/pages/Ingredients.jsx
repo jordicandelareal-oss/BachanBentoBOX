@@ -767,7 +767,7 @@ function IngredientModal({ ingredient, onClose, onSave, loading }) {
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
-export default function Ingredients() {
+export default function Ingredients({ embedded = false }) {
   const { ingredients, loading, error, updateIngredient, addIngredient, deleteIngredient, togglePublish } = useIngredients();
   const { providers } = useProviders();
   const { categories, reorderCategories: reorderIngredientCategories } = useIngredientCategories();
@@ -883,31 +883,54 @@ export default function Ingredients() {
   }
 
   return (
-    <div className="page-container fade-in insumos-container">
-      <div className="page-header" style={{ marginBottom: '0', paddingBottom: '8px' }}>
-        <div>
-          <h1 className="page-title">Insumos</h1>
-          <p className="page-subtitle">Gestiona tus ingredientes y precios base de compra</p>
+    <div className={embedded ? 'fade-in insumos-container' : 'page-container fade-in insumos-container'}>
+      {embedded ? (
+        <div className="hub-embedded-toolbar">
+          <span className="hub-embedded-summary">
+            Mostrando {filteredIngredients.length} de {ingredients.length} insumos · Costes netos, alérgenos y modo MRP
+          </span>
+          <div className="flex gap-3 items-center">
+            <button
+              type="button"
+              className="btn-reorder-categories"
+              onClick={() => setOrderModalOpen(true)}
+              title="Ordenar categorías de insumos"
+            >
+              <ArrowUpDown size={18} />
+              <span>Ordenar categorías</span>
+            </button>
+            <button type="button" className="btn-primary" onClick={openAdd} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <Plus size={18} />
+              <span>Nuevo Insumo</span>
+            </button>
+          </div>
         </div>
-        <div className="flex gap-3 items-center">
-          <button
-            type="button"
-            className="btn-reorder-categories"
-            onClick={() => setOrderModalOpen(true)}
-            title="Ordenar categorías de insumos"
-          >
-            <ArrowUpDown size={18} />
-            <span>Ordenar</span>
-          </button>
-          <button onClick={() => window.location.href='/'} className="btn-dashboard">
-            <LayoutGrid size={18}/>
-            <span>Inicio</span>
-          </button>
-          <button className="btn-icon-main" onClick={openAdd}>
-            <Plus size={24} />
-          </button>
+      ) : (
+        <div className="page-header" style={{ marginBottom: '0', paddingBottom: '8px' }}>
+          <div>
+            <h1 className="page-title">Insumos</h1>
+            <p className="page-subtitle">Gestiona tus ingredientes y precios base de compra</p>
+          </div>
+          <div className="flex gap-3 items-center">
+            <button
+              type="button"
+              className="btn-reorder-categories"
+              onClick={() => setOrderModalOpen(true)}
+              title="Ordenar categorías de insumos"
+            >
+              <ArrowUpDown size={18} />
+              <span>Ordenar</span>
+            </button>
+            <button onClick={() => window.location.href='/'} className="btn-dashboard">
+              <LayoutGrid size={18}/>
+              <span>Inicio</span>
+            </button>
+            <button className="btn-icon-main" onClick={openAdd}>
+              <Plus size={24} />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {selectedIds.length > 0 && (
         <div className="bulk-action-bar fade-in">
