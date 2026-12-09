@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -7,12 +7,8 @@ import {
   Loader2,
   X,
   LogOut,
-  Settings,
-  Power,
-  ShieldAlert,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import './StaffLockScreen.css';
@@ -35,7 +31,6 @@ const getRoleMeta = (roleId, fallbackLabel) =>
 
 export default function StaffLockScreen({ isModal = false, onClose }) {
   const navigate = useNavigate();
-  const { signOut } = useAuth();
   const { securityConfig } = useAppSettings();
   const {
     directory,
@@ -51,9 +46,6 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
 
   // Estado de selección
   const [selectedMember, setSelectedMember] = useState(null);
-  const [manageMode, setManageMode] = useState(false); // true => tras validar PIN Admin abre /settings?tab=users
-  const [selectingAdminForManage, setSelectingAdminForManage] = useState(false);
-  const [showLogoutDeviceConfirm, setShowLogoutDeviceConfirm] = useState(false);
 
   // Estado de PIN
   const [pin, setPin] = useState('');
@@ -66,21 +58,14 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
     setMediaError(false);
   }, [backdrop.mode, backdrop.imageUrl, backdrop.videoUrl]);
 
-  const adminMembers = useMemo(
-    () => directory.filter((m) => m.role_id === 'admin'),
-    [directory]
-  );
-
   const resetToPicker = useCallback(() => {
     setSelectedMember(null);
-    setManageMode(false);
-    setSelectingAdminForManage(false);
     setPin('');
     setErrorMsg('');
   }, []);
 
   const submitPin = useCallback(
-    async (member, code, goManage) => {
+    async (member, code) => {
       if (!member || code.length !== 4) return;
       setSubmitting(true);
       setErrorMsg('');
@@ -90,11 +75,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
       if (res.ok) {
         setPin('');
         setSelectedMember(null);
-        setManageMode(false);
-        setSelectingAdminForManage(false);
-        if (goManage && res.staff?.permissions?.can_manage_users_settings) {
-          navigate('/settings?tab=users', { replace: true });
-        } else if (res.landingRoute) {
+        if (res.landingRoute) {
           navigate(res.landingRoute, { replace: true });
         }
         onClose?.();
@@ -116,12 +97,12 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
         if (prev.length >= 4) return prev;
         const next = prev + digit;
         if (next.length === 4) {
-          setTimeout(() => submitPin(selectedMember, next, manageMode), 55);
+          setTimeout(() => submitPin(selectedMember, next), 55);
         }
         return next;
       });
     },
-    [submitting, selectedMember, submitPin, manageMode]
+    [submitting, selectedMember, submitPin]
   );
 
   const handleBackspace = useCallback(() => {
@@ -139,10 +120,6 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
   // Teclado físico (PC / teclado Bluetooth en iPad)
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (showLogoutDeviceConfirm) {
-        if (e.key === 'Escape') setShowLogoutDeviceConfirm(false);
-        return;
-      }
       if (selectedMember) {
         if (e.key >= '0' && e.key <= '9') {
           e.preventDefault();
@@ -154,9 +131,6 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
           e.preventDefault();
           resetToPicker();
         }
-      } else if (selectingAdminForManage && e.key === 'Escape') {
-        e.preventDefault();
-        resetToPicker();
       } else if (isModal && e.key === 'Escape') {
         e.preventDefault();
         onClose?.();
@@ -166,8 +140,6 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     selectedMember,
-    selectingAdminForManage,
-    showLogoutDeviceConfirm,
     isModal,
     onClose,
     handleDigit,
@@ -175,38 +147,10 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
     resetToPicker,
   ]);
 
-  const handleManageClick = () => {
-    if (adminMembers.length === 0) {
-      setErrorMsg('No hay perfiles de Administrador activos.');
-      return;
-    }
-    setManageMode(true);
-    setPin('');
-    setErrorMsg('');
-    if (adminMembers.length === 1) {
-      setSelectedMember(adminMembers[0]);
-      setSelectingAdminForManage(false);
-    } else {
-      setSelectingAdminForManage(true);
-    }
-  };
-
-  const handleConfirmLogoutDevice = async () => {
-    try {
-      await signOut?.();
-    } catch {
-      // ignore
-    }
-    localStorage.removeItem('bachan_admin_token');
-    lockScreen();
-    window.location.href = '/';
-  };
-
   const hasCustomImage = backdrop.mode === 'image' && Boolean(backdrop.imageUrl) && !mediaError;
   const hasCustomVideo = backdrop.mode === 'video' && Boolean(backdrop.videoUrl) && !mediaError;
   const showLogoFallback = (!hasCustomImage && !hasCustomVideo) || (hasCustomVideo && !mediaReady);
 
-  const visibleProfiles = selectingAdminForManage ? adminMembers : directory;
   const inPinStage = Boolean(selectedMember);
 
   const content = (
@@ -298,19 +242,10 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
           </div>
         ) : !inPinStage ? (
           <section className="sls-picker-block">
-            <h1 className="sls-heading">
-              {selectingAdminForManage
-                ? 'Selecciona un Administrador'
-                : '¿Quién está trabajando hoy?'}
-            </h1>
-            {selectingAdminForManage && (
-              <p className="sls-subheading">
-                Introduce tu PIN de Administrador para gestionar Usuarios y Perfiles
-              </p>
-            )}
+            <h1 className="sls-heading">¿Quién está trabajando hoy?</h1>
 
             <div className="sls-profiles-row">
-              {visibleProfiles.map((member) => {
+              {directory.map((member) => {
                 const isCurrent = activeStaff?.id === member.id;
                 const roleMeta = getRoleMeta(member.role_id, member.role_label);
 
@@ -342,49 +277,6 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                   </button>
                 );
               })}
-
-              {/* Mosaicos de Acceso Rápido al final de la fila */}
-              {!selectingAdminForManage ? (
-                <>
-                  <button
-                    type="button"
-                    className="sls-profile-tile is-utility"
-                    onClick={handleManageClick}
-                    title="Gestionar usuarios, perfiles y PINs (requiere PIN de Administrador)"
-                  >
-                    <div className="sls-tile-square">
-                      <Settings size={36} strokeWidth={1.6} />
-                    </div>
-                    <span className="sls-tile-name">Gestionar</span>
-                    <span className="sls-tile-role">ADMIN PIN</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className="sls-profile-tile is-utility is-danger"
-                    onClick={() => setShowLogoutDeviceConfirm(true)}
-                    title="Cerrar sesión maestra de este dispositivo"
-                  >
-                    <div className="sls-tile-square">
-                      <Power size={34} strokeWidth={1.6} />
-                    </div>
-                    <span className="sls-tile-name">Cerrar Disp.</span>
-                    <span className="sls-tile-role">SALIR</span>
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="sls-profile-tile is-utility"
-                  onClick={resetToPicker}
-                >
-                  <div className="sls-tile-square">
-                    <ArrowLeft size={34} strokeWidth={1.7} />
-                  </div>
-                  <span className="sls-tile-name">Volver</span>
-                  <span className="sls-tile-role">PERFILES</span>
-                </button>
-              )}
             </div>
           </section>
         ) : (
@@ -417,9 +309,6 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                   </>
                 );
               })()}
-              {manageMode && (
-                <span className="sls-manage-pill">Acceso directo → Ajustes de Usuarios</span>
-              )}
             </div>
 
             <div className={`sls-dots ${shake ? 'is-shake' : ''}`} aria-label="Indicador de PIN">
@@ -487,35 +376,6 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
           </section>
         )}
       </main>
-
-      {/* Confirmación Rápida: Cerrar Dispositivo (Capa 1) */}
-      {showLogoutDeviceConfirm && (
-        <div className="sls-confirm-box" onClick={() => setShowLogoutDeviceConfirm(false)}>
-          <div className="sls-confirm-card" onClick={(e) => e.stopPropagation()}>
-            <ShieldAlert size={36} color="#f87171" style={{ margin: '0 auto' }} />
-            <h3>¿Cerrar sesión de este dispositivo?</h3>
-            <p>
-              Se desvinculará la sesión maestra de este navegador/iPad. Para volver a entrar se solicitará cuenta Supabase Auth o llave de acceso.
-            </p>
-            <div className="sls-confirm-actions">
-              <button
-                type="button"
-                className="sls-confirm-btn"
-                onClick={() => setShowLogoutDeviceConfirm(false)}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="sls-confirm-btn is-danger"
-                onClick={handleConfirmLogoutDevice}
-              >
-                Cerrar Dispositivo
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 
