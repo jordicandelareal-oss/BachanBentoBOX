@@ -156,12 +156,14 @@ export default function Layout() {
         alignItems: 'center', justifyContent: 'center', backgroundColor: '#0c1c2e',
         color: 'white', padding: '24px', textAlign: 'center', boxSizing: 'border-box'
       }}>
-        <div style={{ marginBottom: '20px', animation: 'float 3s ease-in-out infinite' }}>
-          <img src="/logo-bachan-teishoku.png" alt="BaChan Teishoku & Izakaya" style={{ width: '132px', filter: 'drop-shadow(0 0 24px rgba(245,230,200,0.32))' }} />
+        <div style={{ marginBottom: '12px', animation: 'float 3s ease-in-out infinite' }}>
+          <img src="/logo-bachan-teishoku.png" alt="BaChan Teishoku & Izakaya" style={{ width: '148px', filter: 'drop-shadow(0 0 24px rgba(245,230,200,0.32))' }} />
         </div>
-        <h2 style={{ fontFamily: 'var(--font-serif)', color: '#f5e6c8', margin: '0 0 6px' }}>
-          {businessConfig?.brandName || 'BaChan BentoBox'}
-        </h2>
+        <img
+          src="/bachan-wordmark-white.png"
+          alt="BaChan Teishoku & Izakaya"
+          style={{ width: 'min(290px, 78vw)', height: 'auto', marginBottom: '10px', filter: 'drop-shadow(0 2px 12px rgba(0,0,0,0.45))' }}
+        />
         <p style={{ color: '#94a3b8', fontSize: '13px', margin: '0 0 22px' }}>
           Autorización del Dispositivo (Capa 1 · Supabase Auth)
         </p>
@@ -370,7 +372,18 @@ export default function Layout() {
       <header className="nav-header">
         <div className="container nav-content-wrapper">
           <div className="nav-top-row">
-            <div onClick={handleLogoClick} style={{ cursor: 'pointer' }} className="nav-brand">🍱 {businessConfig?.brandName || 'BaChan'}</div>
+            <NavLink
+              to="/"
+              onClick={handleLogoClick}
+              className="nav-brand"
+              aria-label="BaChan — Ir al inicio"
+            >
+              <img
+                src="/bachan-header-logo.png"
+                alt="BaChan"
+                className="nav-brand-logo"
+              />
+            </NavLink>
             {isMaster && (
               <div className="desktop-nav">
                 {filteredDesktopNav.map(item => (

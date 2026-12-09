@@ -154,7 +154,12 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
   const inPinStage = Boolean(selectedMember);
 
   const content = (
-    <div className="sls-overlay" role="dialog" aria-modal="true" aria-label="Acceso de operarios">
+    <div
+      className={`sls-overlay ${inPinStage ? 'is-pin-mode' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Acceso de operarios"
+    >
       {/* CAPA DE FONDO MULTIMEDIA (Logo nocturno / Imagen full-screen / Vídeo intro) */}
       <div className="sls-backdrop-layer" aria-hidden="true">
         {hasCustomImage && (
@@ -197,47 +202,52 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
       {/* Velo blur suave al abrir el teclado PIN */}
       <div className={`sls-pin-veil ${inPinStage ? 'is-active' : ''}`} aria-hidden="true" />
 
-      {/* Barra superior (solo si se abrió como modal de cambio rápido) */}
-      <div className="sls-topbar">
-        {isModal && activeStaff && (
-          <>
-            <button
-              type="button"
-              className="sls-top-action"
-              onClick={() => {
-                lockScreen();
-                resetToPicker();
-              }}
-              title="Bloquear pantalla hasta introducir PIN"
-            >
-              <LogOut size={14} />
-              <span>Bloquear pantalla</span>
-            </button>
-            <button type="button" className="sls-top-action" onClick={onClose} aria-label="Cerrar">
-              <X size={15} />
-              <span>Volver</span>
-            </button>
-          </>
-        )}
-      </div>
+      {/* Barra superior discreta (cuando se abre como cambio rápido de operario) */}
+      {isModal && activeStaff && (
+        <div className="sls-topbar">
+          <button
+            type="button"
+            className="sls-top-action"
+            onClick={() => {
+              lockScreen();
+              resetToPicker();
+            }}
+            title="Bloquear pantalla hasta introducir PIN"
+          >
+            <LogOut size={14} />
+            <span>Bloquear pantalla</span>
+          </button>
+          <button type="button" className="sls-top-action" onClick={onClose} aria-label="Cerrar">
+            <X size={15} />
+            <span>Volver</span>
+          </button>
+        </div>
+      )}
 
-      {/* Escenario Principal */}
-      <main className="sls-stage">
-        {/* Nuevo Logo Circular BaChan con Halo Cálido (siempre visible en modo logo o como fallback de vídeo) */}
+      {/* Escenario Principal (100dvh flexible: Hero arriba/centro, Perfiles en tercio inferior) */}
+      <main className={`sls-stage ${inPinStage ? 'is-pin-mode' : ''}`}>
+        {/* Bloque Hero: Logo Circular Ampliado + Firma Caligráfica Blanca */}
         {showLogoFallback && (
-          <div className={`sls-logo-hero ${inPinStage ? 'is-receded' : ''}`}>
-            <div className="sls-logo-halo" />
+          <div className={`sls-logo-hero ${inPinStage ? 'is-compact' : ''}`}>
+            <div className="sls-logo-circle-wrap">
+              <div className="sls-logo-halo" />
+              <img
+                src="/logo-bachan-teishoku.png"
+                alt="BaChan Teishoku & Izakaya"
+                className="sls-logo-img"
+              />
+            </div>
             <img
-              src="/logo-bachan-teishoku.png"
+              src="/bachan-wordmark-white.png"
               alt="BaChan Teishoku & Izakaya"
-              className="sls-logo-img"
+              className="sls-wordmark-img"
             />
           </div>
         )}
 
         {loadingDirectory && directory.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '32px 16px', color: '#cbd5e1' }}>
-            <Loader2 size={30} className="animate-spin" style={{ margin: '0 auto 12px' }} />
+          <div className="sls-loading-wrap">
+            <Loader2 size={28} className="animate-spin" style={{ margin: '0 auto 10px' }} />
             <p style={{ margin: 0, fontWeight: 700 }}>Cargando perfiles del equipo...</p>
           </div>
         ) : !inPinStage ? (
@@ -282,7 +292,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
         ) : (
           <section className="sls-pin-stage" aria-label={`PIN de ${selectedMember.name}`}>
             <button type="button" className="sls-back-btn" onClick={resetToPicker}>
-              <ArrowLeft size={15} />
+              <ArrowLeft size={14} />
               <span>Cambiar perfil</span>
             </button>
 
@@ -304,8 +314,10 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                         <span>{selectedMember.avatar_emoji || '👤'}</span>
                       )}
                     </div>
-                    <h2 className="sls-pin-name">{selectedMember.name}</h2>
-                    <span className="sls-tile-role">{roleMeta.badge}</span>
+                    <div className="sls-pin-identity">
+                      <h2 className="sls-pin-name">{selectedMember.name}</h2>
+                      <span className="sls-tile-role">{roleMeta.badge}</span>
+                    </div>
                   </>
                 );
               })()}
@@ -320,7 +332,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
             <div className="sls-error" role="alert">
               {submitting ? (
                 <span style={{ color: '#93c5fd', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <Loader2 size={14} className="animate-spin" /> Verificando PIN...
+                  <Loader2 size={13} className="animate-spin" /> Verificando PIN...
                 </span>
               ) : (
                 errorMsg
@@ -352,7 +364,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                       disabled={submitting || pin.length === 0}
                       aria-label="Retroceder"
                     >
-                      <Delete size={22} />
+                      <Delete size={20} />
                     </button>
                   );
                 }
@@ -370,8 +382,8 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
               })}
             </div>
 
-            <div style={{ fontSize: '0.72rem', color: '#64748b', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <Lock size={12} /> Verificación cifrada en servidor
+            <div className="sls-pin-footer-note">
+              <Lock size={11} /> Verificación cifrada en servidor
             </div>
           </section>
         )}
