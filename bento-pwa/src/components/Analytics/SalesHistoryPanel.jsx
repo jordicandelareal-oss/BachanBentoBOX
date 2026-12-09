@@ -12,13 +12,18 @@ import {
   History,
   ShoppingBag,
   Calendar,
+  Download,
+  Building2,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import { useCashRegister } from '../../hooks/useCashRegister';
 import { printKitchenTicket, printCustomerReceipt } from '../../lib/thermalPrint';
+import { downloadInvoicePdf } from '../../utils/invoicePdf';
+import { getCustomers } from '../../lib/customerService';
 import CashRegisterModal from '../POS/CashRegisterModal';
+import FullInvoiceModal from '../POS/FullInvoiceModal';
 import VoidOrderModal from './VoidOrderModal';
 import './SalesHistoryPanel.css';
 
@@ -125,6 +130,20 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
 
   const [cashModal, setCashModal] = useState({ open: false, tab: 'close' });
   const [confirmVoidOrder, setConfirmVoidOrder] = useState(null);
+  const [convertInvoiceOrder, setConvertInvoiceOrder] = useState(null);
+  const [customersCache, setCustomersCache] = useState([]);
+
+  const handleOpenConvertInvoice = async (order) => {
+    setConvertInvoiceOrder(order);
+    if (customersCache.length === 0) {
+      try {
+        const res = await getCustomers();
+        if (res?.data) setCustomersCache(res.data);
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState('');
@@ -599,8 +618,9 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                         ? '--:--'
                         : dt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
                       const ticketShort = order.ticket_number
-                        ? `#${String(order.ticket_number).split('-').pop()}`
+                        ? String(order.ticket_number)
                         : `#${String(order.id || '').slice(-4)}`;
+                      const isFullInvoice = order.invoice_type === 'full' || String(order.ticket_number || '').startsWith('FC-');
                       const chMeta = channelBadgeMeta[classifyChannel(order.table_id)];
                       const pmMeta = paymentBadgeMeta[classifyPayment(order.payment_method)];
                       const splits = getOrderPaymentSplits(order);
@@ -625,7 +645,28 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                           <div className="sales-ticket-main">
                             <div className="sales-ticket-top-line">
                               <span className="sales-ticket-time">{timeStr}</span>
-                              <span className="sales-ticket-num">{ticketShort}</span>
+                              <span
+                                className="sales-ticket-num"
+                                style={isFullInvoice ? { background: '#0f172a', color: '#f5e6c8' } : undefined}
+                              >
+                                {ticketShort}
+                              </span>
+                              {order.customer_tax_id && (
+                                <span
+                                  style={{
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    color: '#065f46',
+                                    background: '#ecfdf5',
+                                    border: '1px solid #a7f3d0',
+                                    padding: '1px 7px',
+                                    borderRadius: '999px',
+                                  }}
+                                  title="NIF/CIF Receptor Factura Completa"
+                                >
+                                  NIF: {order.customer_tax_id}
+                                </span>
+                              )}
                               <strong className="sales-ticket-customer">
                                 {order.customer_name || 'Mostrador'}
                               </strong>
@@ -696,12 +737,49 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                             <button
                               type="button"
                               className="sales-row-btn"
-                              onClick={() => printCustomerReceipt(order, { brandName, taxRatePct })}
-                              title="Imprimir Ticket Cliente (80mm)"
+                              onClick={() =>
+                                printCustomerReceipt(order, {
+                                  businessConfig,
+                                  brandName,
+                                  taxRatePct,
+                                  isCopy: true,
+                                  staffId: activeStaff?.id,
+                                  staffName: activeStaff?.name,
+                                })
+                              }
+                              title="Imprimir Copia Ticket 80mm con QR Veri*Factu"
                             >
                               <Printer size={14} />
-                              <span>Ticket</span>
+                              <span>80mm</span>
                             </button>
+                            <button
+                              type="button"
+                              className="sales-row-btn"
+                              onClick={() =>
+                                downloadInvoicePdf(order, {
+                                  businessConfig,
+                                  isCopy: true,
+                                  staffId: activeStaff?.id,
+                                  staffName: activeStaff?.name,
+                                })
+                              }
+                              title="Descargar Factura Oficial en PDF A4 con QR Veri*Factu"
+                            >
+                              <Download size={14} />
+                              <span>PDF A4</span>
+                            </button>
+                            {!isFullInvoice && (
+                              <button
+                                type="button"
+                                className="sales-row-btn"
+                                onClick={() => handleOpenConvertInvoice(order)}
+                                title="Canjear Ticket FS a Factura Completa (Serie FC con NIF/CIF)"
+                                style={{ borderColor: '#cbd5e1', color: '#0f172a' }}
+                              >
+                                <Building2 size={14} />
+                                <span>Factura NIF</span>
+                              </button>
+                            )}
                             {canVoidOrders && (
                               <button
                                 type="button"
@@ -749,6 +827,19 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
         activeStaff={activeStaff}
         onClose={() => setConfirmVoidOrder(null)}
         onVoided={async () => {
+          if (typeof onRefreshOrders === 'function') await onRefreshOrders();
+        }}
+      />
+
+      <FullInvoiceModal
+        isOpen={!!convertInvoiceOrder}
+        mode="convert"
+        order={convertInvoiceOrder}
+        customers={customersCache}
+        businessConfig={businessConfig}
+        activeStaff={activeStaff}
+        onClose={() => setConvertInvoiceOrder(null)}
+        onConverted={async () => {
           if (typeof onRefreshOrders === 'function') await onRefreshOrders();
         }}
       />

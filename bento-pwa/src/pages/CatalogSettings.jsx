@@ -19,7 +19,10 @@ import { useMenuCategories } from '../hooks/useMenuCategories';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useRestaurantTables, TABLE_ZONES } from '../hooks/useRestaurantTables';
+import { useMenuItems } from '../hooks/useMenuItems';
+import { useStaffSession } from '../hooks/useStaffSession';
 import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
+import { TAX_CATEGORIES, validateSpanishTaxId } from '../lib/fiscalUtils';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import UsersRolesSettingsTab from '../components/Settings/UsersRolesSettingsTab';
 import pkg from '../../package.json';
@@ -153,6 +156,12 @@ export default function CatalogSettings() {
     resetSetting,
   } = useAppSettings();
   const { providers } = useProviders();
+  const { menuItems, updateMenuItem } = useMenuItems();
+  const { activeStaff } = useStaffSession();
+  const [fiscalChainStatus, setFiscalChainStatus] = useState(null);
+  const [fiscalChainLoading, setFiscalChainLoading] = useState(false);
+  const [issuerNifError, setIssuerNifError] = useState('');
+  const [taxFilterText, setTaxFilterText] = useState('');
 
   // ── Estado: Categorías (100% intacto) ────────────────────────────
   const {
@@ -235,10 +244,26 @@ export default function CatalogSettings() {
     }
   }, [showToast]);
 
+  const fetchFiscalChainStatus = useCallback(async () => {
+    setFiscalChainLoading(true);
+    try {
+      const { data, error } = await supabase.rpc('verify_fiscal_chain');
+      if (error) throw error;
+      setFiscalChainStatus(data || null);
+    } catch (err) {
+      console.warn('No se pudo verificar cadena Veri*Factu:', err?.message || err);
+    } finally {
+      setFiscalChainLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (activeSection === 'business') fetchTicketSequence();
+    if (activeSection === 'business') {
+      fetchTicketSequence();
+      fetchFiscalChainStatus();
+    }
     if (activeSection === 'sheets') fetchSheetsHealth();
-  }, [activeSection, fetchTicketSequence, fetchSheetsHealth]);
+  }, [activeSection, fetchTicketSequence, fetchFiscalChainStatus, fetchSheetsHealth]);
 
   // ── Handlers: Menú y Navegación ──────────────────────────────────
   const handleMoveNavItem = (index, delta) => {
@@ -325,9 +350,36 @@ export default function CatalogSettings() {
   // ── Handlers: Negocio, TPV y Carta ───────────────────────────────
   const handleSaveBusiness = async (e) => {
     e.preventDefault();
-    const res = await updateSetting('business_config', businessDraft);
-    if (res.success) showToast('Datos del negocio, TPV y carta guardados');
-    else showToast('Error al guardar negocio: ' + res.error, 'error');
+    const nifCheck = validateSpanishTaxId(businessDraft.issuerNif, { allowEmpty: true });
+    if (!nifCheck.valid) {
+      setIssuerNifError(nifCheck.error || 'NIF/CIF del emisor no válido');
+      showToast(nifCheck.error || 'NIF/CIF del emisor no válido', 'error');
+      return;
+    }
+    setIssuerNifError('');
+    const nextBusiness = {
+      ...businessDraft,
+      issuerNif: nifCheck.normalized,
+    };
+    const res = await updateSetting('business_config', nextBusiness);
+    if (res.success) {
+      // Auditar cambio en configuración fiscal en fiscal_event_log (RD 1007/2023)
+      supabase.rpc('log_fiscal_event', {
+        p_event_type: 'fiscal_config_change',
+        p_details: {
+          issuerNif: nextBusiness.issuerNif || null,
+          issuerLegalName: nextBusiness.issuerLegalName || null,
+          issuerTradeName: nextBusiness.issuerTradeName || null,
+          verifactuMode: nextBusiness.verifactuMode || 'prepared',
+          tpvTaxRatePct: Number(nextBusiness.tpvTaxRatePct || 10),
+        },
+        p_staff_id: activeStaff?.id || null,
+        p_staff_name: activeStaff?.name || null,
+      }).catch(() => {});
+      showToast('Datos del negocio, fiscalidad y carta guardados');
+    } else {
+      showToast('Error al guardar negocio: ' + res.error, 'error');
+    }
   };
 
   const handleResetTicketCounter = async () => {
@@ -1200,13 +1252,251 @@ export default function CatalogSettings() {
 
             <div className="settings-divider" />
 
+            <h3 className="settings-subhead">Datos Fiscales del Emisor (Tickets 80 mm y Facturas PDF A4)</h3>
+            <p className="settings-section-desc" style={{ marginTop: '-6px', marginBottom: '12px' }}>
+              Estos datos se imprimen obligatoriamente en la cabecera de todos los tickets simplificados (FS), facturas completas (FC) y rectificativas (FR).
+            </p>
+
+            <div className="settings-form-grid">
+              <div className="settings-field">
+                <label>Razón Social / Nombre y Apellidos del Titular</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.issuerLegalName || ''}
+                  onChange={e => setBusinessDraft({ ...businessDraft, issuerLegalName: e.target.value })}
+                  placeholder="Ej. Ako Takahashi / BaChan Hostelería S.L."
+                />
+              </div>
+
+              <div className="settings-field">
+                <label>Nombre Comercial</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.issuerTradeName || ''}
+                  onChange={e => setBusinessDraft({ ...businessDraft, issuerTradeName: e.target.value })}
+                  placeholder="BaChan Teishoku & Izakaya"
+                />
+              </div>
+
+              <div className="settings-field">
+                <label>NIF / CIF del Emisor</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.issuerNif || ''}
+                  onChange={e => {
+                    setBusinessDraft({ ...businessDraft, issuerNif: e.target.value.toUpperCase() });
+                    if (issuerNifError) setIssuerNifError('');
+                  }}
+                  placeholder="Ej. B12345678 o 12345678Z"
+                />
+                {issuerNifError ? (
+                  <span className="settings-field-help" style={{ color: '#dc2626', fontWeight: 700 }}>{issuerNifError}</span>
+                ) : (
+                  <span className="settings-field-help">Validación oficial de formato NIF/NIE/CIF español. Se incluye en el QR Veri*Factu.</span>
+                )}
+              </div>
+
+              <div className="settings-field">
+                <label>Domicilio Fiscal</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.issuerFiscalAddress || ''}
+                  onChange={e => setBusinessDraft({ ...businessDraft, issuerFiscalAddress: e.target.value })}
+                  placeholder="Calle del Perú, San Gabriel"
+                />
+              </div>
+
+              <div className="settings-field">
+                <label>Código Postal</label>
+                <input
+                  className="settings-input"
+                  maxLength={10}
+                  value={businessDraft.issuerPostalCode || ''}
+                  onChange={e => setBusinessDraft({ ...businessDraft, issuerPostalCode: e.target.value })}
+                  placeholder="03008"
+                />
+              </div>
+
+              <div className="settings-field">
+                <label>Ciudad</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.issuerCity || ''}
+                  onChange={e => setBusinessDraft({ ...businessDraft, issuerCity: e.target.value })}
+                  placeholder="Alicante"
+                />
+              </div>
+
+              <div className="settings-field">
+                <label>Provincia</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.issuerProvince || ''}
+                  onChange={e => setBusinessDraft({ ...businessDraft, issuerProvince: e.target.value })}
+                  placeholder="Alicante"
+                />
+              </div>
+            </div>
+
+            <div className="settings-divider" />
+
+            <h3 className="settings-subhead">Estado Veri*Factu (RD 1007/2023 · Ley Antifraude 11/2021)</h3>
+            <p className="settings-section-desc" style={{ marginTop: '-6px', marginBottom: '12px' }}>
+              Registro fiscal inmutable (append-only) con huella SHA-256 encadenada, series correlativas bloqueadas y QR tributario en cada ticket/factura.
+            </p>
+
+            <div
+              style={{
+                borderRadius: '14px',
+                border: fiscalChainStatus?.ok === false ? '1px solid #fecaca' : '1px solid #bbf7d0',
+                background: fiscalChainStatus?.ok === false ? '#fef2f2' : '#f0fdf4',
+                padding: '14px 16px',
+                marginBottom: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {fiscalChainStatus?.ok === false ? (
+                    <AlertTriangle size={18} color="#dc2626" />
+                  ) : (
+                    <CheckCircle2 size={18} color="#15803d" />
+                  )}
+                  <strong style={{ color: fiscalChainStatus?.ok === false ? '#991b1b' : '#14532d', fontSize: '0.9rem' }}>
+                    {fiscalChainStatus?.ok === false
+                      ? `Alerta de integridad: ${fiscalChainStatus.broken_links} enlace(s) rotos`
+                      : `Cadena SHA-256 verificada · ${fiscalChainStatus?.total_records ?? 0} registro(s) inmutables`}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  className="settings-btn-secondary"
+                  disabled={fiscalChainLoading}
+                  onClick={fetchFiscalChainStatus}
+                >
+                  {fiscalChainLoading ? <Loader2 size={14} className="settings-spin" /> : <RefreshCw size={14} />}
+                  <span>Verificar cadena</span>
+                </button>
+              </div>
+
+              {Array.isArray(fiscalChainStatus?.sequences) && fiscalChainStatus.sequences.length > 0 && (
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {fiscalChainStatus.sequences.map((seq) => (
+                    <span
+                      key={`${seq.fiscal_year}-${seq.series_code}`}
+                      style={{
+                        background: '#ffffff',
+                        border: '1px solid #dcfce7',
+                        borderRadius: '10px',
+                        padding: '5px 10px',
+                        fontSize: '0.78rem',
+                        fontWeight: 800,
+                        color: '#0f172a',
+                      }}
+                    >
+                      {seq.series_label}: #{String(seq.last_number || 0).padStart(4, '0')}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {fiscalChainStatus?.latest_hash && (
+                <div style={{ fontSize: '0.74rem', color: '#334155', fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                  Último doc: <strong>{fiscalChainStatus.latest_invoice_number}</strong> · Huella: {String(fiscalChainStatus.latest_hash).slice(0, 24)}…
+                </div>
+              )}
+            </div>
+
+            <div className="settings-form-grid" style={{ marginBottom: '8px' }}>
+              <div className="settings-field">
+                <label>Modo de Envío Telemático AEAT</label>
+                <select
+                  className="settings-input"
+                  value={businessDraft.verifactuMode || 'prepared'}
+                  onChange={e => setBusinessDraft({ ...businessDraft, verifactuMode: e.target.value })}
+                >
+                  <option value="prepared">Preparado (Registro local SHA-256 + QR · Sin pasarela activa)</option>
+                  <option value="test_aeat">Entorno Pruebas AEAT (Preproducción · prewww2.aeat.es)</option>
+                  <option value="live_aeat">Producción AEAT (Requiere certificado electrónico conectado)</option>
+                </select>
+              </div>
+              <div className="settings-field">
+                <label>Leyenda Veri*Factu en Tickets y PDF</label>
+                <input
+                  className="settings-input"
+                  value={businessDraft.verifactuLegend || ''}
+                  onChange={e => setBusinessDraft({ ...businessDraft, verifactuLegend: e.target.value })}
+                  placeholder="Factura verificable en la sede electrónica de la AEAT (VERI*FACTU · RD 1007/2023)"
+                />
+              </div>
+            </div>
+
+            <div className="settings-divider" />
+
+            <h3 className="settings-subhead">Clasificación Multi-IVA de la Carta (Sala vs. Take-Away)</h3>
+            <p className="settings-section-desc" style={{ marginTop: '-6px', marginBottom: '10px' }}>
+              Regla automática española: en <strong>Local/Barra</strong> comida, refrescos y alcohol tributan al <strong>10 %</strong>; en <strong>Take-Away/Delivery</strong> bebidas azucaradas y alcohol pasan automáticamente al <strong>21 %</strong>.
+            </p>
+            <div style={{ marginBottom: '10px' }}>
+              <input
+                type="text"
+                className="settings-input"
+                placeholder="Filtrar producto de carta por nombre..."
+                value={taxFilterText}
+                onChange={(e) => setTaxFilterText(e.target.value)}
+                style={{ maxWidth: '340px' }}
+              />
+            </div>
+            <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px', background: '#ffffff' }}>
+              {(menuItems || [])
+                .filter((m) => !taxFilterText.trim() || String(m.name || '').toLowerCase().includes(taxFilterText.toLowerCase()))
+                .map((m) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      padding: '8px 12px',
+                      borderBottom: '1px solid #f1f5f9',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ minWidth: '160px', flex: 1 }}>
+                      <div style={{ fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>{m.name}</div>
+                      <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{Number(m.price || 0).toFixed(2)} €</div>
+                    </div>
+                    <select
+                      className="settings-input"
+                      style={{ width: 'auto', minWidth: '240px', padding: '6px 10px', fontSize: '0.8rem' }}
+                      value={m.tax_category || 'food_standard'}
+                      onChange={async (e) => {
+                        const nextCat = e.target.value;
+                        const nextRate = nextCat === 'general_21' ? 21 : 10;
+                        const r = await updateMenuItem(m.id, { tax_category: nextCat, tax_rate_pct: nextRate });
+                        if (r.success) showToast(`IVA actualizado en "${m.name}"`);
+                        else showToast(r.error || 'Error actualizando IVA', 'error');
+                      }}
+                    >
+                      {TAX_CATEGORIES.map((tc) => (
+                        <option key={tc.id} value={tc.id}>{tc.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+            </div>
+
+            <div className="settings-divider" />
+
             <h3 className="settings-subhead">Mesas y Zonas del Local (Plano TPV)</h3>
             <p className="settings-section-desc" style={{ marginTop: '-6px', marginBottom: '12px' }}>
               Configura las mesas de Interior, Terraza y Barra disponibles para cuentas abiertas en el TPV.
             </p>
 
-            <form
-              onSubmit={handleAddRestaurantTable}
+            <div
               style={{ display: 'grid', gridTemplateColumns: 'minmax(70px, 0.7fr) minmax(130px, 1.3fr) minmax(110px, 1fr) minmax(70px, 0.6fr) auto', gap: '8px', alignItems: 'end', marginBottom: '14px' }}
             >
               <div className="settings-field" style={{ margin: 0 }}>
@@ -1253,10 +1543,10 @@ export default function CatalogSettings() {
                   onChange={(e) => setNewTableForm((p) => ({ ...p, seats: e.target.value }))}
                 />
               </div>
-              <button type="submit" className="settings-btn-primary" disabled={savingTable} style={{ height: '40px' }}>
+              <button type="button" onClick={handleAddRestaurantTable} className="settings-btn-primary" disabled={savingTable} style={{ height: '40px' }}>
                 <Plus size={15} /> Añadir
               </button>
-            </form>
+            </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '8px', marginBottom: '12px' }}>
               {restaurantTables.map((t) => (

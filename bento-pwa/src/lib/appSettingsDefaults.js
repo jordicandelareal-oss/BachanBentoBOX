@@ -164,6 +164,15 @@ export const DEFAULT_BUSINESS_CONFIG = {
   qrOrderingPaused: false,
   qrPauseMessage: 'Cocina a máxima capacidad en este momento. Vuelve a intentarlo en unos minutos o avisa a tu camarero.',
   qrEstimatedWaitMin: 15,
+  issuerLegalName: '',
+  issuerTradeName: 'BaChan Teishoku & Izakaya',
+  issuerNif: '',
+  issuerFiscalAddress: 'Calle del Perú, San Gabriel',
+  issuerPostalCode: '03008',
+  issuerCity: 'Alicante',
+  issuerProvince: 'Alicante',
+  verifactuLegend: 'Factura verificable en la sede electrónica de la AEAT (VERI*FACTU · RD 1007/2023)',
+  verifactuMode: 'prepared',
 };
 
 export const DEFAULT_OPERATIONS_UX_CONFIG = {
@@ -316,6 +325,21 @@ export function normalizeBusinessConfig(raw) {
       ? src.qrPauseMessage.trim()
       : DEFAULT_BUSINESS_CONFIG.qrPauseMessage,
     qrEstimatedWaitMin: Math.round(clampNumber(src.qrEstimatedWaitMin, 0, 180, DEFAULT_BUSINESS_CONFIG.qrEstimatedWaitMin)),
+    issuerLegalName: typeof src.issuerLegalName === 'string' ? src.issuerLegalName.trim() : DEFAULT_BUSINESS_CONFIG.issuerLegalName,
+    issuerTradeName: typeof src.issuerTradeName === 'string' && src.issuerTradeName.trim()
+      ? src.issuerTradeName.trim()
+      : (typeof src.brandName === 'string' && src.brandName.trim() ? src.brandName.trim() : DEFAULT_BUSINESS_CONFIG.issuerTradeName),
+    issuerNif: typeof src.issuerNif === 'string' ? src.issuerNif.toUpperCase().replace(/[\s.-]/g, '').trim() : DEFAULT_BUSINESS_CONFIG.issuerNif,
+    issuerFiscalAddress: typeof src.issuerFiscalAddress === 'string' ? src.issuerFiscalAddress.trim() : DEFAULT_BUSINESS_CONFIG.issuerFiscalAddress,
+    issuerPostalCode: typeof src.issuerPostalCode === 'string' ? src.issuerPostalCode.trim() : DEFAULT_BUSINESS_CONFIG.issuerPostalCode,
+    issuerCity: typeof src.issuerCity === 'string' ? src.issuerCity.trim() : DEFAULT_BUSINESS_CONFIG.issuerCity,
+    issuerProvince: typeof src.issuerProvince === 'string' ? src.issuerProvince.trim() : DEFAULT_BUSINESS_CONFIG.issuerProvince,
+    verifactuLegend: typeof src.verifactuLegend === 'string' && src.verifactuLegend.trim()
+      ? src.verifactuLegend.trim()
+      : DEFAULT_BUSINESS_CONFIG.verifactuLegend,
+    verifactuMode: ['prepared', 'test_aeat', 'live_aeat'].includes(src.verifactuMode)
+      ? src.verifactuMode
+      : DEFAULT_BUSINESS_CONFIG.verifactuMode,
   };
 }
 

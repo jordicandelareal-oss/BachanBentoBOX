@@ -46,6 +46,7 @@ import {
   Globe
 } from 'lucide-react';
 import CustomerDetailModal from '../components/Contacts/CustomerDetailModal';
+import { validateSpanishTaxId } from '../lib/fiscalUtils';
 import './Customers.css';
 
 export default function Customers({ embedded = false }) {
@@ -86,7 +87,13 @@ export default function Customers({ embedded = false }) {
     loyalty_tier: 'standard',
     discount_percent: 0,
     favorite_dish: '',
-    language: 'es'
+    language: 'es',
+    tax_id: '',
+    fiscal_name: '',
+    fiscal_address: '',
+    postal_code: '',
+    city: '',
+    province: ''
   });
 
   const showToast = (msg) => {
@@ -156,6 +163,8 @@ export default function Customers({ embedded = false }) {
       result = result.filter(c => 
         (c.name || '').toLowerCase().includes(q) ||
         (c.phone || '').includes(q) ||
+        (c.tax_id || '').toLowerCase().includes(q) ||
+        (c.fiscal_name || '').toLowerCase().includes(q) ||
         (c.favorite_dish || '').toLowerCase().includes(q) ||
         (c.notes || '').toLowerCase().includes(q) ||
         (c.allergens || '').toLowerCase().includes(q)
@@ -179,7 +188,13 @@ export default function Customers({ embedded = false }) {
       loyalty_tier: 'standard',
       discount_percent: 0,
       favorite_dish: '',
-      language: 'es'
+      language: 'es',
+      tax_id: '',
+      fiscal_name: '',
+      fiscal_address: '',
+      postal_code: '',
+      city: '',
+      province: ''
     });
     setShowAddEditModal(true);
   };
@@ -197,7 +212,13 @@ export default function Customers({ embedded = false }) {
       loyalty_tier: customer.loyalty_tier || 'standard',
       discount_percent: customer.discount_percent || 0,
       favorite_dish: customer.favorite_dish || '',
-      language: customer.language || 'es'
+      language: customer.language || 'es',
+      tax_id: customer.tax_id || '',
+      fiscal_name: customer.fiscal_name || '',
+      fiscal_address: customer.fiscal_address || '',
+      postal_code: customer.postal_code || '',
+      city: customer.city || '',
+      province: customer.province || ''
     });
     setShowAddEditModal(true);
   };
@@ -214,19 +235,26 @@ export default function Customers({ embedded = false }) {
       return;
     }
 
+    const taxCheck = validateSpanishTaxId(formData.tax_id, { allowEmpty: true });
+    if (!taxCheck.valid) {
+      showToast(`⚠️ ${taxCheck.error}`);
+      return;
+    }
+    const cleanPayload = { ...formData, tax_id: taxCheck.normalized };
+
     try {
       if (editingCustomer) {
-        const res = await editCustomer(editingCustomer.id, formData);
+        const res = await editCustomer(editingCustomer.id, cleanPayload);
         if (res.success) {
           showToast('✅ Ficha y datos de cliente guardados');
           if (selectedCustomerDetail?.id === editingCustomer.id) {
-            setSelectedCustomerDetail(prev => ({ ...prev, ...formData }));
+            setSelectedCustomerDetail(prev => ({ ...prev, ...cleanPayload }));
           }
         } else {
           showToast('⚠️ No se pudo actualizar en Supabase');
         }
       } else {
-        const res = await addCustomer(formData);
+        const res = await addCustomer(cleanPayload);
         if (res.success) {
           showToast('🎉 Nuevo cliente registrado en Supabase');
         } else {
@@ -973,6 +1001,71 @@ export default function Customers({ embedded = false }) {
                     value={formData.allergens}
                     onChange={e => setFormData({ ...formData, allergens: e.target.value })}
                   />
+                </div>
+
+                {/* Datos Fiscales (Factura Completa NIF/CIF) */}
+                <div style={{ borderTop: '1px dashed #cbd5e1', paddingTop: '12px', marginTop: '4px' }}>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '10px' }}>
+                    Datos Fiscales para Factura Completa (Opcional)
+                  </div>
+                  <div className="form-row-custom">
+                    <div className="form-group-custom">
+                      <label>NIF / NIE / CIF</label>
+                      <input
+                        type="text"
+                        placeholder="B12345678 / 12345678Z"
+                        value={formData.tax_id}
+                        onChange={e => setFormData({ ...formData, tax_id: e.target.value.toUpperCase() })}
+                      />
+                    </div>
+                    <div className="form-group-custom">
+                      <label>Razón Social / Nombre Fiscal</label>
+                      <input
+                        type="text"
+                        placeholder="Empresa S.L. o Nombre completo"
+                        value={formData.fiscal_name}
+                        onChange={e => setFormData({ ...formData, fiscal_name: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="form-group-custom">
+                    <label>Domicilio Fiscal</label>
+                    <input
+                      type="text"
+                      placeholder="Calle, número, piso..."
+                      value={formData.fiscal_address}
+                      onChange={e => setFormData({ ...formData, fiscal_address: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-row-custom">
+                    <div className="form-group-custom">
+                      <label>C.P.</label>
+                      <input
+                        type="text"
+                        placeholder="03008"
+                        value={formData.postal_code}
+                        onChange={e => setFormData({ ...formData, postal_code: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group-custom">
+                      <label>Ciudad</label>
+                      <input
+                        type="text"
+                        placeholder="Alicante"
+                        value={formData.city}
+                        onChange={e => setFormData({ ...formData, city: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group-custom">
+                      <label>Provincia</label>
+                      <input
+                        type="text"
+                        placeholder="Alicante"
+                        value={formData.province}
+                        onChange={e => setFormData({ ...formData, province: e.target.value })}
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {/* Notas Internas */}

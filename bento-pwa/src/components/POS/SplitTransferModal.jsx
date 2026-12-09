@@ -29,6 +29,7 @@ export default function SplitTransferModal({
   tables = [],
   openOrders = [],
   brandName = 'BaChan',
+  businessConfig = {},
   taxRatePct = 10,
   activeStaff = null,
   onCompleted,
@@ -261,7 +262,7 @@ export default function SplitTransferModal({
               <button
                 type="button"
                 className="split-print-btn"
-                onClick={() => printCustomerReceipt(lastChildOrder, { brandName, taxRatePct })}
+                onClick={() => printCustomerReceipt(lastChildOrder, { businessConfig, brandName, taxRatePct })}
               >
                 <Printer size={14} /> Imprimir Ticket
               </button>

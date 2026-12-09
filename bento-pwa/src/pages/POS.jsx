@@ -42,6 +42,8 @@ import {
   QrCode,
   PauseCircle,
   Ban,
+  Download,
+  Building2,
 } from 'lucide-react';
 import { getCustomers, checkBirthdayStatus } from '../lib/customerService';
 import { ALLERGENS, ALLERGEN_MAP, matchCustomerAllergens, normalizeAllergenList } from '../lib/allergens';
@@ -52,6 +54,9 @@ import { useRestaurantTables } from '../hooks/useRestaurantTables';
 import CashRegisterModal from '../components/POS/CashRegisterModal';
 import TableMapModal from '../components/POS/TableMapModal';
 import SplitTransferModal from '../components/POS/SplitTransferModal';
+import FullInvoiceModal from '../components/POS/FullInvoiceModal';
+import { computeOrderTaxBreakdown, resolveItemTaxRate } from '../lib/fiscalUtils';
+import { downloadInvoicePdf } from '../utils/invoicePdf';
 import {
   printKitchenTicket,
   printCustomerReceipt,
@@ -849,6 +854,7 @@ export default function POS() {
           quantity_multiplier: product.quantity_multiplier || 1,
           price: product.price || product.sale_price || 0,
           cost: Number(product.cost || 0),
+          tax_category: product.tax_category || 'food_standard',
         },
       ];
     });
@@ -896,6 +902,7 @@ export default function POS() {
     setActiveOrderClientTxId(null);
     setActiveOrderRounds([]);
     setShowRoundsPanel(false);
+    setFullInvoiceData(null);
   }, []);
 
   const handleSelectQuickBar = useCallback(() => {
@@ -1025,15 +1032,21 @@ export default function POS() {
     setDeliveryInput('0.00');
   };
 
+  const [fullInvoiceData, setFullInvoiceData] = useState(null);
+  const [showFullInvoiceModal, setShowFullInvoiceModal] = useState(false);
+
   const subtotal = Number(cart.reduce((sum, item) => sum + ((Number(item.price) || 0) * item.quantity), 0));
   const calculatedDiscount = discountType === 'percent'
     ? Number(subtotal * (Number(discountValue) / 100))
     : Number(discountValue);
   const effectiveDeliveryCost = channel === 'delivery' ? Number(deliveryCost || 0) : 0;
   const cartTotal = Math.max(0, subtotal - calculatedDiscount + effectiveDeliveryCost);
-  const dynamicTaxAmount = tpvTaxRatePct > 0
-    ? cartTotal - (cartTotal / (1 + tpvTaxRatePct / 100))
-    : 0;
+  const taxCalc = useMemo(
+    () => computeOrderTaxBreakdown(cart, channel, calculatedDiscount, effectiveDeliveryCost, tpvTaxRatePct),
+    [cart, channel, calculatedDiscount, effectiveDeliveryCost, tpvTaxRatePct]
+  );
+  const dynamicTaxAmount = taxCalc.totalQuota;
+  const taxBreakdown = taxCalc.breakdown;
 
   const unsentItemsDelta = useMemo(() => {
     const out = [];
@@ -1077,8 +1090,10 @@ export default function POS() {
         recipe_id: i.recipe_id || null,
         ingredient_id: i.ingredient_id || null,
         quantity_multiplier: i.quantity_multiplier || 1,
+        tax_category: i.tax_category || 'food_standard',
+        applied_tax_rate: resolveItemTaxRate(i.tax_category || 'food_standard', channel, tpvTaxRatePct),
       })),
-    [cart]
+    [cart, channel, tpvTaxRatePct]
   );
 
   const handleSaveOrder = async (action, method = null, customPayments = null) => {
@@ -1335,6 +1350,11 @@ export default function POS() {
       p_sold_at: soldAtIso,
       p_payments: normalizedPayments,
       p_cash_session_id: cashOpenSession?.id || null,
+      p_invoice_type: fullInvoiceData ? 'full' : 'simplified',
+      p_customer_tax_id: fullInvoiceData?.customer_tax_id || null,
+      p_customer_fiscal_name: fullInvoiceData?.customer_fiscal_name || null,
+      p_customer_fiscal_address: fullInvoiceData?.customer_fiscal_address || null,
+      p_tax_breakdown: taxBreakdown,
     };
 
     const commitCloseOffline = async () => {
@@ -1350,6 +1370,11 @@ export default function POS() {
         customer_name: finalCustomerName,
         total: cartTotal,
         tax_amount: dynamicTaxAmount,
+        tax_breakdown: taxBreakdown,
+        invoice_type: fullInvoiceData ? 'full' : 'simplified',
+        customer_tax_id: fullInvoiceData?.customer_tax_id || null,
+        customer_fiscal_name: fullInvoiceData?.customer_fiscal_name || null,
+        customer_fiscal_address: fullInvoiceData?.customer_fiscal_address || null,
         discount_amount: calculatedDiscount,
         delivery_cost: effectiveDeliveryCost,
         items: serializedItems,
@@ -2457,7 +2482,19 @@ export default function POS() {
               </div>
             )}
 
-            <div className="pos-summary-row"><span>IVA ({tpvTaxRatePct}%)</span><span>{dynamicTaxAmount.toFixed(2)}€</span></div>
+            {taxBreakdown.length > 1 ? (
+              taxBreakdown.map((tb) => (
+                <div key={tb.rate} className="pos-summary-row" style={{ fontSize: '0.78rem' }}>
+                  <span>IVA {Number(tb.rate).toFixed(0)}% (Base {tb.base.toFixed(2)}€)</span>
+                  <span>{tb.quota.toFixed(2)}€</span>
+                </div>
+              ))
+            ) : (
+              <div className="pos-summary-row">
+                <span>IVA ({taxBreakdown[0]?.rate ?? tpvTaxRatePct}%)</span>
+                <span>{dynamicTaxAmount.toFixed(2)}€</span>
+              </div>
+            )}
             <div className="pos-summary-total">
                <span className="pos-total-label">TOTAL</span>
                <span className="pos-total-amount">{cartTotal.toFixed(2)}€</span>
@@ -2522,32 +2559,47 @@ export default function POS() {
                     <div className="pos-success-icon"><CheckCircle2 size={56}/></div>
                     <h2 className="pos-modal-title">¡VENTA REGISTRADA!</h2>
                     <p className="pos-modal-subtitle">
-                      {lastSavedOrder?.ticket_number ? `Ticket #${String(lastSavedOrder.ticket_number).split('-').pop()}` : 'Cobro completado'} · {(Number(lastSavedOrder?.total) || 0).toFixed(2)}€
+                      {lastSavedOrder?.ticket_number ? `${lastSavedOrder.invoice_type === 'full' ? 'Factura' : 'Ticket'} ${lastSavedOrder.ticket_number}` : 'Cobro completado'} · {(Number(lastSavedOrder?.total) || 0).toFixed(2)}€
                     </p>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', width: '100%', marginTop: '20px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', width: '100%', marginTop: '20px' }}>
                       <button
                         type="button"
                         className="pos-btn pos-btn-marchar"
-                        style={{ padding: '14px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                        style={{ padding: '12px 8px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                         onClick={() => {
                           if (!lastSavedOrder) return;
                           printKitchenTicket(lastSavedOrder, { brandName });
                           setPrintHistory(getPrintHistory());
                         }}
                       >
-                        <ChefHat size={18} /> Comanda Cocina
+                        <ChefHat size={16} /> Cocina
                       </button>
                       <button
                         type="button"
                         className="pos-btn pos-btn-cobrar"
-                        style={{ padding: '14px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                        style={{ padding: '12px 8px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                         onClick={() => {
                           if (!lastSavedOrder) return;
-                          printCustomerReceipt(lastSavedOrder, { brandName, taxRatePct: tpvTaxRatePct });
+                          printCustomerReceipt(lastSavedOrder, { businessConfig, brandName, taxRatePct: tpvTaxRatePct });
                           setPrintHistory(getPrintHistory());
                         }}
                       >
-                        <Printer size={18} /> Ticket / Cajón
+                        <Printer size={16} /> Ticket 80mm
+                      </button>
+                      <button
+                        type="button"
+                        className="pos-btn"
+                        style={{ padding: '12px 8px', fontSize: '0.8rem', background: '#0f172a', color: '#f5e6c8', border: 'none', borderRadius: '14px', fontWeight: 900, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                        onClick={() => {
+                          if (!lastSavedOrder) return;
+                          downloadInvoicePdf(lastSavedOrder, {
+                            businessConfig,
+                            staffId: activeStaff?.id,
+                            staffName: activeStaff?.name,
+                          });
+                        }}
+                      >
+                        <Download size={16} /> PDF A4
                       </button>
                     </div>
                     <button
@@ -2608,6 +2660,62 @@ export default function POS() {
                           </button>
                         );
                       })}
+                    </div>
+
+                    {/* Selector de Factura Completa (Serie FC con NIF/CIF) */}
+                    <div style={{ marginBottom: '16px' }}>
+                      {fullInvoiceData ? (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '10px 12px', borderRadius: '12px', background: '#ecfdf5', border: '1px solid #86efac' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '0.74rem', fontWeight: 900, color: '#065f46', textTransform: 'uppercase' }}>
+                              📄 Factura Completa (Serie FC)
+                            </div>
+                            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {fullInvoiceData.customer_tax_id} · {fullInvoiceData.customer_fiscal_name}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              onClick={() => setShowFullInvoiceModal(true)}
+                              style={{ padding: '5px 10px', borderRadius: '8px', border: '1px solid #86efac', background: '#fff', color: '#065f46', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
+                            >
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFullInvoiceData(null)}
+                              style={{ padding: '5px 8px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
+                              title="Volver a Ticket Simplificado (FS)"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setShowFullInvoiceModal(true)}
+                          style={{
+                            width: '100%',
+                            padding: '10px 12px',
+                            borderRadius: '12px',
+                            border: '1.5px dashed #94a3b8',
+                            background: '#f8fafc',
+                            color: '#0f172a',
+                            fontWeight: 800,
+                            fontSize: '0.82rem',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '8px',
+                          }}
+                        >
+                          <Building2 size={15} />
+                          <span>¿Necesita Factura Completa (NIF / CIF · Serie FC)?</span>
+                        </button>
+                      )}
                     </div>
                     
                     {/* Selector Modo Cobro Rápido (1 toque) vs Pago Mixto / Parcial */}
@@ -2828,6 +2936,7 @@ export default function POS() {
         tables={restaurantTables}
         openOrders={openOrdersList}
         brandName={brandName}
+        businessConfig={businessConfig}
         taxRatePct={tpvTaxRatePct}
         activeStaff={activeStaff}
         onCompleted={({ type, sourceOrder, targetOrder, sourceClosed }) => {
@@ -2847,6 +2956,37 @@ export default function POS() {
             loadOpenOrder(sourceOrder);
             showPosToast('✅ Parte cobrada. La mesa sigue abierta con los artículos restantes.', 'success');
           }
+        }}
+      />
+
+      {/* MODAL FACTURA COMPLETA (NIF/CIF) EN CHECKOUT */}
+      <FullInvoiceModal
+        isOpen={showFullInvoiceModal}
+        mode="checkout"
+        customers={customers}
+        initialData={
+          fullInvoiceData ||
+          (selectedCustomerObj
+            ? {
+                customer_id: selectedCustomerObj.id,
+                customer_tax_id: selectedCustomerObj.tax_id || '',
+                customer_fiscal_name: selectedCustomerObj.fiscal_name || selectedCustomerObj.name || '',
+                customer_fiscal_address: selectedCustomerObj.fiscal_address || selectedCustomerObj.address || '',
+                postal_code: selectedCustomerObj.postal_code || '',
+                city: selectedCustomerObj.city || '',
+                province: selectedCustomerObj.province || '',
+              }
+            : null)
+        }
+        businessConfig={businessConfig}
+        activeStaff={activeStaff}
+        onClose={() => setShowFullInvoiceModal(false)}
+        onSelectForCheckout={(fiscalData) => {
+          setFullInvoiceData(fiscalData);
+          if (fiscalData?.customer_fiscal_name) {
+            setCustomerName(fiscalData.customer_fiscal_name);
+          }
+          showPosToast(`📄 Factura Completa configurada para ${fiscalData.customer_tax_id}`, 'success', 2800);
         }}
       />
 

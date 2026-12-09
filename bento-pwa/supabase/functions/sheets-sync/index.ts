@@ -1077,6 +1077,105 @@ async function syncCashSessionsSheet(
   }
 }
 
+async function syncVentasSheet(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  batch: BatchCollector
+) {
+  const { data: orders, error } = await supabase
+    .from("orders")
+    .select(
+      "id, ticket_number, invoice_series, invoice_type, sold_at, created_at, customer_name, customer_fiscal_name, customer_tax_id, channel, table_id, payment_method, tax_breakdown, tax_amount, discount_amount, total, status, verifactu_hash, staff_name"
+    )
+    .in("status", ["completed", "cancelled"])
+    .not("ticket_number", "is", null)
+    .order("sold_at", { ascending: false, nullsFirst: false })
+    .limit(500);
+
+  if (error) throw error;
+
+  const fmtDt = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleString("es-ES", { timeZone: "Europe/Madrid" }) : "";
+
+  batch.raw.push({
+    range: "Ventas!A1:P1",
+    values: [[
+      "Fecha / Hora",
+      "Serie Fiscal",
+      "Nº Documento",
+      "Tipo",
+      "Cliente / Razón Social",
+      "NIF / CIF Cliente",
+      "Canal / Mesa",
+      "Método Pago",
+      "Base IVA 10% (€)",
+      "Cuota IVA 10% (€)",
+      "Base IVA 21% (€)",
+      "Cuota IVA 21% (€)",
+      "Total (€)",
+      "Estado",
+      "Huella Veri*Factu",
+      "Operario",
+    ]],
+  });
+
+  const rows = (orders || []).map((o: Record<string, unknown>) => {
+    const tb = Array.isArray(o.tax_breakdown) ? (o.tax_breakdown as Array<Record<string, unknown>>) : [];
+    let base10 = 0;
+    let quota10 = 0;
+    let base21 = 0;
+    let quota21 = 0;
+    if (tb.length > 0) {
+      for (const b of tb) {
+        const rate = Math.round(toNum(b.rate, 10));
+        if (rate === 21) {
+          base21 += toNum(b.base, 0);
+          quota21 += toNum(b.quota, 0);
+        } else {
+          base10 += toNum(b.base, 0);
+          quota10 += toNum(b.quota, 0);
+        }
+      }
+    } else {
+      const tot = toNum(o.total, 0);
+      const q = toNum(o.tax_amount, 0);
+      base10 = Math.max(0, Math.round((tot - q) * 100) / 100);
+      quota10 = q;
+    }
+
+    const docNum = cleanStr(o.ticket_number);
+    const series = cleanStr(o.invoice_series) || (docNum.startsWith("FC-") ? "FC" : docNum.startsWith("FR-") ? "FR" : "FS");
+    const invType = o.invoice_type === "full" ? "Completa" : o.invoice_type === "rectificative" ? "Rectificativa" : "Simplificada";
+    const hashPrefix = cleanStr(o.verifactu_hash).slice(0, 16);
+
+    return [
+      fmtDt((o.sold_at || o.created_at) as string | null),
+      series,
+      docNum,
+      invType,
+      cleanStr(o.customer_fiscal_name || o.customer_name || "Mostrador"),
+      cleanStr(o.customer_tax_id),
+      cleanStr(o.table_id || o.channel || "Local"),
+      cleanStr(o.payment_method || "cash"),
+      Math.round(base10 * 100) / 100,
+      Math.round(quota10 * 100) / 100,
+      Math.round(base21 * 100) / 100,
+      Math.round(quota21 * 100) / 100,
+      toNum(o.total, 0),
+      o.status === "cancelled" ? "ANULADA / CANJEADA" : "EMITIDA",
+      hashPrefix,
+      cleanStr(o.staff_name),
+    ];
+  });
+
+  if (rows.length > 0) {
+    batch.userEntered.push({
+      range: `Ventas!A2:P${rows.length + 1}`,
+      values: rows,
+    });
+  }
+}
+
 async function syncRecipeEvent(
   // deno-lint-ignore no-explicit-any
   supabase: any,
@@ -1666,6 +1765,21 @@ serve(async (req) => {
       );
     }
 
+    if (mode === "ventas_sync") {
+      await syncVentasSheet(supabase, batch);
+      await transport.batchWrite(batch.raw, batch.userEntered);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "ventas_sync",
+          transport: transport.kind,
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (mode === "full_sync") {
       // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), MRP (Insumos!AR1:AS2), Tipo de cocción (Recetas!AD4), Coste Ración Carta (Recetas!AE4) y KPIs Proveedores (Proveedores!N1:P1)
       batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
@@ -1705,6 +1819,7 @@ serve(async (req) => {
       }
       await syncFinancialControlSheet(supabase, batch, ts);
       await syncCashSessionsSheet(supabase, batch);
+      await syncVentasSheet(supabase, batch);
 
       await transport.batchWrite(batch.raw, batch.userEntered);
 
@@ -1749,6 +1864,8 @@ serve(async (req) => {
           await syncFinancialControlSheet(supabase, batch, ts);
         } else if (job.entity_type === "cash_session") {
           await syncCashSessionsSheet(supabase, batch);
+        } else if (job.entity_type === "order") {
+          await syncVentasSheet(supabase, batch);
         }
         succeededIds.push(job.id);
       } catch (err) {

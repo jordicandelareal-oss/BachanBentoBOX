@@ -13,6 +13,7 @@ import {
   Heart,
 } from 'lucide-react';
 import { CUSTOMER_LANGUAGES } from '../../lib/customerService';
+import { validateSpanishTaxId } from '../../lib/fiscalUtils';
 import './CustomerDetailModal.css';
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
@@ -89,9 +90,16 @@ export default function CustomerDetailModal({
     discount_percent: 0,
     favorite_dish: '',
     language: 'es',
+    tax_id: '',
+    fiscal_name: '',
+    fiscal_address: '',
+    postal_code: '',
+    city: '',
+    province: '',
   });
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
+  const [nifError, setNifError] = useState('');
 
   useEffect(() => {
     if (!customer) return;
@@ -107,8 +115,15 @@ export default function CustomerDetailModal({
       discount_percent: Number(customer.discount_percent || 0),
       favorite_dish: customer.favorite_dish || '',
       language: customer.language || 'es',
+      tax_id: customer.tax_id || '',
+      fiscal_name: customer.fiscal_name || '',
+      fiscal_address: customer.fiscal_address || '',
+      postal_code: customer.postal_code || '',
+      city: customer.city || '',
+      province: customer.province || '',
     });
     setSavedFlag(false);
+    setNifError('');
   }, [customer]);
 
   useEffect(() => {
@@ -146,9 +161,15 @@ export default function CustomerDetailModal({
       alert('El nombre del cliente es obligatorio');
       return;
     }
+    const taxCheck = validateSpanishTaxId(form.tax_id, { allowEmpty: true });
+    if (!taxCheck.valid) {
+      setNifError(taxCheck.error || 'NIF/CIF no válido');
+      return;
+    }
+    setNifError('');
     setSaving(true);
     try {
-      const res = await onSave(customer.id, form);
+      const res = await onSave(customer.id, { ...form, tax_id: taxCheck.normalized });
       if (res?.success) {
         setSavedFlag(true);
       }
@@ -369,6 +390,83 @@ export default function CustomerDetailModal({
                     value={form.notes}
                     onChange={(e) => handleChange('notes', e.target.value)}
                     placeholder="Preferencias de plato, salsa extra, horarios habituales..."
+                  />
+                </div>
+
+                {/* Subbloque Datos Fiscales (Factura Completa NIF/CIF) */}
+                <div className="cdm-field is-full" style={{ marginTop: '8px', paddingTop: '12px', borderTop: '1px dashed #cbd5e1' }}>
+                  <label style={{ color: '#0f172a', fontWeight: 800, fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Datos Fiscales para Factura Completa (NIF / CIF)
+                  </label>
+                </div>
+
+                <div className="cdm-field">
+                  <label>NIF / NIE / CIF</label>
+                  <input
+                    type="text"
+                    className="cdm-input"
+                    value={form.tax_id}
+                    onChange={(e) => {
+                      handleChange('tax_id', e.target.value.toUpperCase());
+                      if (nifError) setNifError('');
+                    }}
+                    placeholder="B12345678 o 12345678Z"
+                  />
+                  {nifError && <span style={{ color: '#dc2626', fontSize: '0.74rem', fontWeight: 700, marginTop: '4px' }}>{nifError}</span>}
+                </div>
+
+                <div className="cdm-field">
+                  <label>Razón Social / Nombre Fiscal</label>
+                  <input
+                    type="text"
+                    className="cdm-input"
+                    value={form.fiscal_name}
+                    onChange={(e) => handleChange('fiscal_name', e.target.value)}
+                    placeholder="Empresa S.L. o Nombre completo"
+                  />
+                </div>
+
+                <div className="cdm-field is-full">
+                  <label>Domicilio Fiscal</label>
+                  <input
+                    type="text"
+                    className="cdm-input"
+                    value={form.fiscal_address}
+                    onChange={(e) => handleChange('fiscal_address', e.target.value)}
+                    placeholder="Calle, número, piso..."
+                  />
+                </div>
+
+                <div className="cdm-field">
+                  <label>Código Postal</label>
+                  <input
+                    type="text"
+                    className="cdm-input"
+                    value={form.postal_code}
+                    onChange={(e) => handleChange('postal_code', e.target.value)}
+                    placeholder="03008"
+                  />
+                </div>
+
+                <div className="cdm-field">
+                  <label>Ciudad</label>
+                  <input
+                    type="text"
+                    className="cdm-input"
+                    value={form.city}
+                    onChange={(e) => handleChange('city', e.target.value)}
+                    placeholder="Alicante"
+                  />
+                </div>
+
+                <div className="cdm-field">
+                  <label>Provincia</label>
+                  <input
+                    type="text"
+                    className="cdm-input"
+                    value={form.province}
+                    onChange={(e) => handleChange('province', e.target.value)}
+                    placeholder="Alicante"
                   />
                 </div>
               </div>

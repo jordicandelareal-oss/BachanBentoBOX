@@ -4,6 +4,13 @@
  * Usa evento `afterprint` (con respaldo 30 s) para evitar cortes/tickets en blanco por limpieza prematura.
  */
 import { recordPrintJob } from './offlineStore';
+import {
+  computeOrderTaxBreakdown,
+  resolveIssuerInfo,
+  buildFallbackQrUrl,
+  generateQrDataUrl,
+} from './fiscalUtils';
+import { supabase } from './supabaseClient';
 
 const escapeHtml = (str) =>
   String(str ?? '')
@@ -312,22 +319,46 @@ export function printKitchenTicket(
   dispatchThermalPrint(`Comanda ${refCode}`, bodyHtml);
 }
 
-export function printCustomerReceipt(
+export async function printCustomerReceipt(
   order,
-  { brandName = 'BaChan', taxRatePct = 10, isCopy = false, skipHistory = false } = {}
+  {
+    businessConfig = {},
+    brandName = 'BaChan',
+    taxRatePct = 10,
+    isCopy = false,
+    skipHistory = false,
+    staffId = null,
+    staffName = null,
+  } = {}
 ) {
+  const issuer = resolveIssuerInfo({
+    ...businessConfig,
+    brandName: businessConfig?.brandName || brandName,
+  });
   const ticketNum = order?.ticket_number || order?.order_ref || '#----';
-  const ticketShort = `#${String(ticketNum).split('-').pop()}`;
+  const isFullInvoice = order?.invoice_type === 'full' || String(ticketNum).startsWith('FC-');
+  const isRectificative = order?.invoice_type === 'rectificative' || String(ticketNum).startsWith('FR-');
+  const docLabel = isRectificative
+    ? 'FACTURA RECTIFICATIVA'
+    : isFullInvoice
+      ? 'FACTURA COMPLETA'
+      : 'FACTURA SIMPLIFICADA';
+
   const channel = resolveOrderChannelLabel(order?.table_id, order?.channel);
   const payment = resolvePaymentLabel(order?.payment_method);
   const items = Array.isArray(order?.items) ? order.items : [];
   const total = Number(order?.total || 0);
   const discount = Number(order?.discount_amount || 0);
   const deliveryCost = Number(order?.delivery_cost || 0);
-  const taxRate = Number(taxRatePct ?? 10);
-  const taxDivisor = 1 + taxRate / 100;
-  const baseImp = taxRate > 0 ? total / taxDivisor : total;
-  const taxVal = total - baseImp;
+  const taxRate = Number(taxRatePct ?? businessConfig?.tpvTaxRatePct ?? 10);
+
+  const taxBreakdown =
+    Array.isArray(order?.tax_breakdown) && order.tax_breakdown.length > 0
+      ? order.tax_breakdown
+      : computeOrderTaxBreakdown(items, order?.channel || 'local', discount, deliveryCost, taxRate).breakdown;
+
+  const qrUrl = buildFallbackQrUrl(order, businessConfig);
+  const qrDataUrl = await generateQrDataUrl(qrUrl, 160);
 
   const itemsHtml = items
     .map((it) => {
@@ -335,6 +366,16 @@ export function printCustomerReceipt(
       const lineTotal = Number(it.price || 0) * qty;
       return `<div class="row"><span>${qty}x ${escapeHtml(it.name || 'Artículo')}</span><span class="bold">${escapeHtml(fmtEur(lineTotal))}</span></div>`;
     })
+    .join('');
+
+  const taxBreakdownHtml = taxBreakdown
+    .map(
+      (b) => `
+      <div class="row" style="font-size:11px;">
+        <span>IVA ${Number(b.rate).toFixed(0)}% (Base ${escapeHtml(fmtEur(b.base))})</span>
+        <span>${escapeHtml(fmtEur(b.quota))}</span>
+      </div>`
+    )
     .join('');
 
   const paymentsList = Array.isArray(order?.payments_summary) && order.payments_summary.length > 0
@@ -353,26 +394,50 @@ export function printCustomerReceipt(
          .join('')}`
     : '';
 
+  const recipientHtml =
+    isFullInvoice || order?.customer_tax_id
+      ? `<div class="sep"></div>
+         <div class="bold" style="font-size:11px;">DATOS FISCALES RECEPTOR</div>
+         <div style="font-size:11px;">${escapeHtml(order?.customer_fiscal_name || order?.customer_name || '')}</div>
+         ${order?.customer_tax_id ? `<div style="font-size:11px;">NIF/CIF: <strong>${escapeHtml(order.customer_tax_id)}</strong></div>` : ''}
+         ${order?.customer_fiscal_address ? `<div style="font-size:10px;">${escapeHtml(order.customer_fiscal_address)}</div>` : ''}`
+      : '';
+
+  const verifactuQrHtml = qrDataUrl
+    ? `<div class="sep"></div>
+       <div class="center" style="margin-top:4px;">
+         <div class="bold" style="font-size:10px;letter-spacing:0.4px;">QR TRIBUTARIO · VERI*FACTU</div>
+         <img src="${qrDataUrl}" alt="QR VeriFactu" style="width:34mm;height:34mm;margin:4px auto;display:block;" />
+         ${order?.verifactu_hash ? `<div style="font-size:9px;word-break:break-all;">Huella: ${escapeHtml(String(order.verifactu_hash).slice(0, 16))}</div>` : ''}
+         <div style="font-size:9px;margin-top:2px;">${escapeHtml(issuer.verifactuLegend)}</div>
+       </div>`
+    : '';
+
   const bodyHtml = `
     <div class="center">
-      ${isCopy ? '<div class="banner-invert">*** COPIA TICKET ***</div>' : ''}
-      <div class="brand">${escapeHtml(brandName).toUpperCase()}</div>
-      <div style="font-size:11px;">BaChan Teishoku &amp; Izakaya · c/ del Perú</div>
+      ${isCopy ? '<div class="banner-invert">*** COPIA DOCUMENTO FISCAL ***</div>' : ''}
+      <div class="brand">${escapeHtml(issuer.tradeName).toUpperCase()}</div>
+      ${issuer.legalName ? `<div style="font-size:11px;font-weight:700;">${escapeHtml(issuer.legalName)}</div>` : ''}
+      ${issuer.nif ? `<div style="font-size:11px;">NIF/CIF: <strong>${escapeHtml(issuer.nif)}</strong></div>` : ''}
+      ${issuer.fullAddress ? `<div style="font-size:10px;">${escapeHtml(issuer.fullAddress)}</div>` : ''}
       <div class="sep"></div>
-      <div class="row"><span>Ticket: <strong>${escapeHtml(ticketShort)}</strong></span><span>${escapeHtml(fmtDateTime(order?.sold_at || order?.created_at))}</span></div>
+      <div class="bold" style="font-size:11px;margin-bottom:2px;">${escapeHtml(docLabel)}</div>
+      <div class="row"><span>Doc: <strong>${escapeHtml(ticketNum)}</strong></span><span>${escapeHtml(fmtDateTime(order?.sold_at || order?.created_at))}</span></div>
       <div class="row"><span>Canal: ${escapeHtml(channel)}</span><span>Pago: <strong>${escapeHtml(payment)}</strong></span></div>
-      ${order?.customer_name ? `<div class="row"><span>Cliente: ${escapeHtml(order.customer_name)}</span><span></span></div>` : ''}
+      ${!isFullInvoice && order?.customer_name ? `<div class="row"><span>Cliente: ${escapeHtml(order.customer_name)}</span><span></span></div>` : ''}
       ${order?.staff_name ? `<div class="row"><span>Atendido por:</span><span>${escapeHtml(order.staff_name)}</span></div>` : ''}
     </div>
+    ${recipientHtml}
     <div class="sep-solid"></div>
     ${itemsHtml}
     <div class="sep"></div>
     ${discount > 0 ? `<div class="row"><span>Descuento</span><span>-${escapeHtml(fmtEur(discount))}</span></div>` : ''}
     ${deliveryCost > 0 ? `<div class="row"><span>Envío Delivery</span><span>+${escapeHtml(fmtEur(deliveryCost))}</span></div>` : ''}
-    <div class="row"><span>Base Imponible</span><span>${escapeHtml(fmtEur(baseImp))}</span></div>
-    <div class="row"><span>IVA (${taxRate}%)</span><span>${escapeHtml(fmtEur(taxVal))}</span></div>
+    <div class="bold" style="font-size:11px;margin-bottom:2px;">DESGLOSE IVA</div>
+    ${taxBreakdownHtml}
     <div class="row total"><span>TOTAL</span><span>${escapeHtml(fmtEur(total))}</span></div>
     ${paymentsHtml}
+    ${verifactuQrHtml}
     <div class="sep"></div>
     <div class="foot">¡Gracias por su visita! · Arigatou gozaimasu</div>
   `;
@@ -380,13 +445,26 @@ export function printCustomerReceipt(
   if (!skipHistory) {
     recordPrintJob({
       kind: 'receipt',
-      label: `Ticket ${ticketShort} · ${order?.table_id || channel} (${fmtEur(total)})`,
+      label: `${isFullInvoice ? 'Factura' : 'Ticket'} ${ticketNum} · ${order?.table_id || channel} (${fmtEur(total)})`,
       order,
-      meta: { brandName, taxRatePct: taxRate },
+      meta: { brandName: issuer.tradeName, businessConfig, taxRatePct: taxRate },
     });
   }
 
-  dispatchThermalPrint(`Ticket ${ticketShort}`, bodyHtml);
+  if (isCopy && order?.id) {
+    supabase
+      .rpc('log_fiscal_event', {
+        p_event_type: 'reprint_copy',
+        p_details: { format: 'thermal_80mm', invoice_number: ticketNum },
+        p_order_id: order.id,
+        p_fiscal_record_id: order.fiscal_record_id || null,
+        p_staff_id: staffId,
+        p_staff_name: staffName,
+      })
+      .catch(() => {});
+  }
+
+  dispatchThermalPrint(`${docLabel} ${ticketNum}`, bodyHtml);
 }
 
 export function printOpenDrawerPulse({ brandName = 'BaChan', staffName = '' } = {}) {
@@ -469,6 +547,7 @@ export function reprintFromHistory(job) {
     });
   } else if (job.kind === 'receipt') {
     printCustomerReceipt(job.order, {
+      businessConfig: job.meta?.businessConfig || {},
       brandName: job.meta?.brandName || 'BaChan',
       taxRatePct: job.meta?.taxRatePct ?? 10,
       isCopy: true,

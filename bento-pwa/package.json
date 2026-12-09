@@ -1,7 +1,7 @@
 {
   "name": "bachan-bento-box",
   "private": true,
-  "version": "2.15.44",
+  "version": "2.15.45",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
@@ -18,7 +18,9 @@
     "cropperjs": "^1.6.2",
     "dotenv": "^16.4.5",
     "html-to-image": "^1.11.13",
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.577.0",
+    "qrcode": "^1.5.4",
     "react": "^19.2.4",
     "react-cropper": "^2.3.3",
     "react-dom": "^19.2.4",

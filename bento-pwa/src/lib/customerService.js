@@ -441,6 +441,12 @@ export function sanitizeCustomerPayload(data) {
   if (data.discount_percent !== undefined) payload.discount_percent = Number(data.discount_percent || 0);
   if (data.favorite_dish !== undefined) payload.favorite_dish = (data.favorite_dish || '').trim();
   if (data.language !== undefined) payload.language = data.language || 'es';
+  if (data.tax_id !== undefined) payload.tax_id = (data.tax_id || '').toUpperCase().replace(/[\s.-]/g, '').trim() || null;
+  if (data.fiscal_name !== undefined) payload.fiscal_name = (data.fiscal_name || '').trim() || null;
+  if (data.fiscal_address !== undefined) payload.fiscal_address = (data.fiscal_address || '').trim() || null;
+  if (data.postal_code !== undefined) payload.postal_code = (data.postal_code || '').trim() || null;
+  if (data.city !== undefined) payload.city = (data.city || '').trim() || null;
+  if (data.province !== undefined) payload.province = (data.province || '').trim() || null;
   
   payload.updated_at = new Date().toISOString();
   return payload;
