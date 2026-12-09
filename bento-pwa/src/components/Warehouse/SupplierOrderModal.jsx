@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { getEffectivePackSize } from '../../lib/mrpEngine';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import { useStaffSession } from '../../hooks/useStaffSession';
 import IngredientDetailModal from '../Ingredients/IngredientDetailModal';
 import './SupplierOrderModal.css';
 
@@ -110,6 +111,8 @@ function computeOrderSuggestion(ing) {
 
 export default function SupplierOrderModal({ ingredients = [], providers = [], onUpdateIngredient, onClose }) {
   const { businessConfig } = useAppSettings();
+  const { permissions } = useStaffSession();
+  const canViewCosts = Boolean(permissions?.can_view_costs);
   const brandName = businessConfig?.brandName || 'BaChan';
 
   const [scope, setScope] = useState('low'); // 'low' | 'below_max'
@@ -296,7 +299,9 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
     }
 
     lines.push('');
-    lines.push(`Importe estimado: ${fmtEur(group.totalEstimated)}`);
+    if (canViewCosts) {
+      lines.push(`Importe estimado: ${fmtEur(group.totalEstimated)}`);
+    }
     lines.push('¡Muchas gracias!');
     return lines.join('\n');
   };
@@ -381,8 +386,8 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
           <div className="som-total-pill">
             <Package size={16} />
             <span>
-              {groupedByProvider.length} {groupedByProvider.length === 1 ? 'proveedor' : 'proveedores'} · Total est.{' '}
-              {fmtEur(grandTotal)}
+              {groupedByProvider.length} {groupedByProvider.length === 1 ? 'proveedor' : 'proveedores'}
+              {canViewCosts ? ` · Total est. ${fmtEur(grandTotal)}` : ` · ${activeItems.length} insumos`}
             </span>
           </div>
         </div>
@@ -435,13 +440,17 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
 
                     <div className="som-provider-kpis">
                       <div className="som-provider-total">
-                        <div className="som-provider-total-val">{fmtEur(group.totalEstimated)}</div>
+                        <div className="som-provider-total-val">
+                          {canViewCosts
+                            ? fmtEur(group.totalEstimated)
+                            : `${group.activeLinesCount} ${group.activeLinesCount === 1 ? 'artículo' : 'artículos'}`}
+                        </div>
                         <div
                           className={`som-provider-total-min ${
-                            minOrder <= 0 ? '' : isBelowMinOrder ? 'is-warn' : 'is-ok'
+                            !canViewCosts || minOrder <= 0 ? '' : isBelowMinOrder ? 'is-warn' : 'is-ok'
                           }`}
                         >
-                          {minOrder > 0
+                          {canViewCosts && minOrder > 0
                             ? isBelowMinOrder
                               ? `Mínimo: ${fmtEur(minOrder)} (faltan ${fmtEur(missingEur)})`
                               : `Mínimo ${fmtEur(minOrder)} cubierto`
@@ -451,7 +460,7 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
                     </div>
                   </div>
 
-                  {isBelowMinOrder && (
+                  {canViewCosts && isBelowMinOrder && (
                     <div className="som-min-warning">
                       <AlertTriangle size={15} />
                       <span>
@@ -490,7 +499,8 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
                                 {formatQtyWithUnit(ing.max_stock, sugg.isUnit)}
                               </span>
                               <span>
-                                Formato: {sugg.packDescriptor} · {fmtEur(sugg.unitPrice)}/{sugg.orderUnitLabel}
+                                Formato: {sugg.packDescriptor}
+                                {canViewCosts ? ` · ${fmtEur(sugg.unitPrice)}/${sugg.orderUnitLabel}` : ''}
                               </span>
                             </div>
                           </div>
@@ -524,7 +534,7 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
                           </div>
 
                           <div className="som-item-cost">
-                            <div className="som-item-subtotal">{fmtEur(subtotal)}</div>
+                            {canViewCosts && <div className="som-item-subtotal">{fmtEur(subtotal)}</div>}
                             <div className="som-item-equiv">
                               {qty > 0 ? `= ${formatQtyWithUnit(totalOrderedUnits, sugg.isUnit)}` : 'Omitido'}
                             </div>

@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { useAuth } from './useAuth'
 
 export function useIngredients() {
+  const { user } = useAuth()
   const [ingredients, setIngredients] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
   useEffect(() => {
-    const isMaster = localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure';
+    const isMaster = Boolean(user) || localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure';
     if (!isMaster) {
       setLoading(false);
       return;
@@ -31,7 +33,7 @@ export function useIngredients() {
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [])
+  }, [user])
 
   async function fetchIngredients() {
     try {

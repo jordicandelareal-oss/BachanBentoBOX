@@ -1,8 +1,20 @@
-import { Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { useStaffSession } from '../hooks/useStaffSession';
+import { canAccessPath, getFirstAllowedRoute } from '../lib/staffPermissions';
 
-// Sin protección de ruta — todas las rutas son directamente accesibles.
-// El portal de invitados y la lógica de roles se añadirá más adelante
-// como módulo totalmente aislado.
+/**
+ * Guardia de rutas basada en el perfil de operario activo.
+ * Si el operario intenta abrir una URL de una sección sin permiso,
+ * redirige automáticamente a su ruta inicial autorizada.
+ */
 export default function AdminRoute() {
+  const location = useLocation();
+  const { activeStaff, permissions } = useStaffSession();
+
+  if (activeStaff && !canAccessPath(location.pathname, permissions)) {
+    const fallback = getFirstAllowedRoute(permissions, activeStaff.default_landing_route || '/pos');
+    return <Navigate to={fallback} replace />;
+  }
+
   return <Outlet />;
 }

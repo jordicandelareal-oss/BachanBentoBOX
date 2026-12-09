@@ -37,6 +37,7 @@ import { getCustomers, checkBirthdayStatus } from '../lib/customerService';
 import { ALLERGENS, ALLERGEN_MAP, matchCustomerAllergens, normalizeAllergenList } from '../lib/allergens';
 import { AllergenBadges, AllergenIcon, AllergenLegend } from '../components/Common/AllergenBadges';
 import { useCashRegister } from '../hooks/useCashRegister';
+import { useStaffSession } from '../hooks/useStaffSession';
 import CashRegisterModal from '../components/POS/CashRegisterModal';
 import { printKitchenTicket, printCustomerReceipt } from '../lib/thermalPrint';
 
@@ -197,6 +198,10 @@ export default function POS() {
   const [entryQuantity, setEntryQuantity] = useState('');
   
   const { businessConfig } = useAppSettings();
+  const { activeStaff, permissions } = useStaffSession();
+  const canApplyDiscounts = Boolean(permissions?.can_apply_discounts);
+  const canManageCash = Boolean(permissions?.can_manage_cash_register);
+  const canSeeHome = Boolean(permissions?.sections?.home);
   const tpvTaxRatePct = Number(businessConfig?.tpvTaxRatePct ?? 10);
   const brandName = businessConfig?.brandName || 'BaChan';
 
@@ -641,7 +646,9 @@ export default function POS() {
           quantity_multiplier: i.quantity_multiplier || 1
         })),
         status: action === 'charge' ? 'completed' : 'pending', 
-        payment_method: action === 'charge' ? method : null
+        payment_method: action === 'charge' ? method : null,
+        staff_id: activeStaff?.id || null,
+        staff_name: activeStaff?.name || null,
       };
 
       let error;
@@ -737,20 +744,36 @@ export default function POS() {
                 <h1 className="pos-logo-text">BaChan <span className="pos-logo-accent">POS</span></h1>
              </div>
              <div className="pos-header-actions">
-                <button
-                  type="button"
-                  onClick={() => setCashModal({ open: true, tab: cashOpenSession ? 'close' : 'open' })}
-                  className="pos-allergen-btn"
-                  style={{
-                    background: cashOpenSession ? '#ecfdf5' : '#fff7ed',
-                    color: cashOpenSession ? '#047857' : '#c2410c',
-                    border: cashOpenSession ? '1.5px solid #a7f3d0' : '1.5px solid #fed7aa',
-                  }}
-                  title={cashOpenSession ? 'Caja abierta: abrir arqueo, movimientos o Cierre Z' : 'Caja cerrada: pulsar para abrir turno'}
-                >
-                  {cashOpenSession ? <LockOpen size={15} /> : <Lock size={15} />}
-                  <span>{cashOpenSession ? 'Caja Abierta · Arqueo' : 'Abrir Caja'}</span>
-                </button>
+                {canManageCash ? (
+                  <button
+                    type="button"
+                    onClick={() => setCashModal({ open: true, tab: cashOpenSession ? 'close' : 'open' })}
+                    className="pos-allergen-btn"
+                    style={{
+                      background: cashOpenSession ? '#ecfdf5' : '#fff7ed',
+                      color: cashOpenSession ? '#047857' : '#c2410c',
+                      border: cashOpenSession ? '1.5px solid #a7f3d0' : '1.5px solid #fed7aa',
+                    }}
+                    title={cashOpenSession ? 'Caja abierta: abrir arqueo, movimientos o Cierre Z' : 'Caja cerrada: pulsar para abrir turno'}
+                  >
+                    {cashOpenSession ? <LockOpen size={15} /> : <Lock size={15} />}
+                    <span>{cashOpenSession ? 'Caja Abierta · Arqueo' : 'Abrir Caja'}</span>
+                  </button>
+                ) : (
+                  <span
+                    className="pos-allergen-btn"
+                    style={{
+                      background: cashOpenSession ? '#ecfdf5' : '#f1f5f9',
+                      color: cashOpenSession ? '#047857' : '#64748b',
+                      border: '1px solid #e2e8f0',
+                      cursor: 'default',
+                    }}
+                    title="Estado de caja (solo mandos pueden abrir o cerrar caja)"
+                  >
+                    {cashOpenSession ? <LockOpen size={14} /> : <Lock size={14} />}
+                    <span>{cashOpenSession ? 'Caja Abierta' : 'Caja Cerrada'}</span>
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowAllergenPanel(prev => !prev)}
@@ -774,10 +797,12 @@ export default function POS() {
                 </button>
                 <button onClick={() => fetchProducts()} className="pos-icon-btn" title="Refrescar"><RefreshCw size={20} className={loading ? 'animate-spin' : ''}/></button>
                 <button onClick={() => setShowSettings(true)} className="pos-icon-btn" title="Ajustes"><Settings size={20}/></button>
-                <button onClick={() => window.location.href='/'} className="btn-dashboard">
-                   <LayoutGrid size={18}/>
-                   <span>Inicio</span>
-                </button>
+                {canSeeHome && (
+                  <button onClick={() => window.location.href='/'} className="btn-dashboard">
+                     <LayoutGrid size={18}/>
+                     <span>Inicio</span>
+                  </button>
+                )}
              </div>
           </div>
           <nav className="pos-category-nav">
@@ -1217,14 +1242,25 @@ export default function POS() {
          {/* RESUMEN Y ACCIONES */}
          <footer className="pos-sidebar-footer">
             
-            {/* BOTÓN DESCUENTO */}
-            <button 
-              onClick={() => setShowDiscountModal(true)} 
-              className={`pos-discount-btn ${discountValue > 0 ? 'active' : ''}`}
-            >
-               <Sparkles size={16}/>
-               <span>{discountValue > 0 ? `Descuento: ${discountValue}${discountType === 'percent' ? '%' : '€'}` : 'Aplicar Descuento'}</span>
-            </button>
+            {/* BOTÓN DESCUENTO (bloqueado para perfiles sin descuento libre; mantiene dto automático de ficha cliente) */}
+            {canApplyDiscounts ? (
+              <button 
+                onClick={() => setShowDiscountModal(true)} 
+                className={`pos-discount-btn ${discountValue > 0 ? 'active' : ''}`}
+              >
+                 <Sparkles size={16}/>
+                 <span>{discountValue > 0 ? `Descuento: ${discountValue}${discountType === 'percent' ? '%' : '€'}` : 'Aplicar Descuento'}</span>
+              </button>
+            ) : discountValue > 0 ? (
+              <div
+                className="pos-discount-btn active"
+                style={{ cursor: 'default', opacity: 0.9 }}
+                title="Descuento automático aplicado desde la ficha del cliente"
+              >
+                <Sparkles size={16} />
+                <span>Dto. ficha cliente: {discountValue}{discountType === 'percent' ? '%' : '€'}</span>
+              </div>
+            ) : null}
 
             <div className="pos-summary-row"><span>Subtotal</span><span>{(subtotal).toFixed(2)}€</span></div>
             
@@ -1571,7 +1607,7 @@ export default function POS() {
       )}
 
       {/* DISCOUNT MODAL */}
-      {showDiscountModal && (
+      {showDiscountModal && canApplyDiscounts && (
         <DiscountModal 
           value={discountValue}
           type={discountType}

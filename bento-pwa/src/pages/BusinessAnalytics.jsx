@@ -43,26 +43,37 @@ import {
 import StockMrpPanel from '../components/Analytics/StockMrpPanel';
 import FinancialControlPanel from '../components/Analytics/FinancialControlPanel';
 import SalesHistoryPanel from '../components/Analytics/SalesHistoryPanel';
+import { useStaffSession } from '../hooks/useStaffSession';
 import '../styles/Common.css';
 import './BusinessAnalytics.css';
 
 export default function BusinessAnalytics() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { permissions } = useStaffSession();
+  const canSeeSales = Boolean(permissions?.analytics_tabs?.sales);
+  const canSeeFinancial = Boolean(permissions?.analytics_tabs?.financial);
+  const canSeeMrp = Boolean(permissions?.analytics_tabs?.mrp);
+  const canViewCosts = Boolean(permissions?.can_view_costs);
+
+  const resolveAllowedMainTab = (requested) => {
+    if (requested === 'financial' && canSeeFinancial) return 'financial';
+    if (requested === 'mrp' && canSeeMrp) return 'mrp';
+    if (requested === 'sales' && canSeeSales) return 'sales';
+    if (canSeeSales) return 'sales';
+    if (canSeeFinancial) return 'financial';
+    if (canSeeMrp) return 'mrp';
+    return 'sales';
+  };
+
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeMainTab, setActiveMainTab] = useState(() => {
-    const t = searchParams.get('tab');
-    return t === 'mrp' || t === 'financial' ? t : 'sales';
-  }); // 'sales' | 'financial' | 'mrp'
+  const [activeMainTab, setActiveMainTab] = useState(() => resolveAllowedMainTab(searchParams.get('tab')));
   const [period, setPeriod] = useState('today'); // today, 7d, 30d, all
 
   useEffect(() => {
-    const t = searchParams.get('tab');
-    if (t === 'mrp' || t === 'financial' || t === 'sales') {
-      setActiveMainTab(t);
-    }
-  }, [searchParams]);
+    setActiveMainTab(resolveAllowedMainTab(searchParams.get('tab')));
+  }, [searchParams, canSeeSales, canSeeFinancial, canSeeMrp]);
 
   const handleSelectMainTab = (nextTab) => {
     setActiveMainTab(nextTab);
@@ -408,41 +419,47 @@ export default function BusinessAnalytics() {
 
       {/* ── Main View Tabs: Ventas vs Control Financiero vs Previsión MRP ── */}
       <div className="analytics-main-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeMainTab === 'sales'}
-          className={`analytics-main-tab ${activeMainTab === 'sales' ? 'active' : ''}`}
-          onClick={() => handleSelectMainTab('sales')}
-        >
-          <BarChart3 size={16} />
-          <span>Resumen y Ventas</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeMainTab === 'financial'}
-          className={`analytics-main-tab ${activeMainTab === 'financial' ? 'active' : ''}`}
-          onClick={() => handleSelectMainTab('financial')}
-        >
-          <Wallet size={16} />
-          <span>Control Financiero</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeMainTab === 'mrp'}
-          className={`analytics-main-tab ${activeMainTab === 'mrp' ? 'active' : ''}`}
-          onClick={() => handleSelectMainTab('mrp')}
-        >
-          <Package size={16} />
-          <span>Previsión y Stock (MRP)</span>
-        </button>
+        {canSeeSales && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMainTab === 'sales'}
+            className={`analytics-main-tab ${activeMainTab === 'sales' ? 'active' : ''}`}
+            onClick={() => handleSelectMainTab('sales')}
+          >
+            <BarChart3 size={16} />
+            <span>Resumen y Ventas</span>
+          </button>
+        )}
+        {canSeeFinancial && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMainTab === 'financial'}
+            className={`analytics-main-tab ${activeMainTab === 'financial' ? 'active' : ''}`}
+            onClick={() => handleSelectMainTab('financial')}
+          >
+            <Wallet size={16} />
+            <span>Control Financiero</span>
+          </button>
+        )}
+        {canSeeMrp && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMainTab === 'mrp'}
+            className={`analytics-main-tab ${activeMainTab === 'mrp' ? 'active' : ''}`}
+            onClick={() => handleSelectMainTab('mrp')}
+          >
+            <Package size={16} />
+            <span>Previsión y Stock (MRP)</span>
+          </button>
+        )}
       </div>
 
-      {activeMainTab === 'financial' ? (
+      {activeMainTab === 'financial' && canSeeFinancial ? (
         <FinancialControlPanel orders={orders} menuItems={menuItems} />
-      ) : activeMainTab === 'mrp' ? (
+      ) : activeMainTab === 'mrp' && canSeeMrp ? (
         <StockMrpPanel orders={orders} menuItems={menuItems} />
       ) : (
         <>
@@ -486,20 +503,24 @@ export default function BusinessAnalytics() {
                   <TrendingUp size={12} /> {filteredOrders.length} pedidos
                 </div>
               </div>
-              <div className="kpi-card cost">
-                <div className="kpi-label">Coste Total (Food Cost)</div>
-                <div className="kpi-value">{kpis.totalCost.toFixed(0)}€</div>
-                <div className="kpi-trend negative">
-                  <TrendingDown size={12} /> Salida de caja
-                </div>
-              </div>
-              <div className="kpi-card profit">
-                <div className="kpi-label">Beneficio Neto</div>
-                <div className="kpi-value">{kpis.netProfit.toFixed(0)}€</div>
-                <div className="kpi-trend positive">
-                  <ArrowUpRight size={12} /> Beneficio real
-                </div>
-              </div>
+              {canViewCosts && (
+                <>
+                  <div className="kpi-card cost">
+                    <div className="kpi-label">Coste Total (Food Cost)</div>
+                    <div className="kpi-value">{kpis.totalCost.toFixed(0)}€</div>
+                    <div className="kpi-trend negative">
+                      <TrendingDown size={12} /> Salida de caja
+                    </div>
+                  </div>
+                  <div className="kpi-card profit">
+                    <div className="kpi-label">Beneficio Neto</div>
+                    <div className="kpi-value">{kpis.netProfit.toFixed(0)}€</div>
+                    <div className="kpi-trend positive">
+                      <ArrowUpRight size={12} /> Beneficio real
+                    </div>
+                  </div>
+                </>
+              )}
               <div className="kpi-card orders">
                 <div className="kpi-label">Ticket Medio</div>
                 <div className="kpi-value">{kpis.avgTicket.toFixed(2)}€</div>
@@ -507,14 +528,16 @@ export default function BusinessAnalytics() {
                   <ShoppingBag size={12} /> Por pedido
                 </div>
               </div>
-              <div className="kpi-card margin">
-                <div className="kpi-label">Margen Medio</div>
-                <div className="kpi-value">{kpis.avgMargin.toFixed(1)}%</div>
-                <div className={`kpi-trend ${kpis.avgMargin >= 60 ? 'positive' : 'negative'}`}>
-                  {kpis.avgMargin >= 60 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                  {kpis.avgMargin >= 60 ? 'Saludable' : 'Mejorar costes'}
+              {canViewCosts && (
+                <div className="kpi-card margin">
+                  <div className="kpi-label">Margen Medio</div>
+                  <div className="kpi-value">{kpis.avgMargin.toFixed(1)}%</div>
+                  <div className={`kpi-trend ${kpis.avgMargin >= 60 ? 'positive' : 'negative'}`}>
+                    {kpis.avgMargin >= 60 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                    {kpis.avgMargin >= 60 ? 'Saludable' : 'Mejorar costes'}
+                  </div>
                 </div>
-              </div>
+              )}
               <div className="kpi-card items">
                 <div className="kpi-label">Unidades Vendidas</div>
                 <div className="kpi-value">{kpis.totalItemsSold}</div>
@@ -592,7 +615,8 @@ export default function BusinessAnalytics() {
             )}
           </div>
 
-          {/* ── Análisis de Margen ──────────── */}
+          {/* ── Análisis de Margen (solo perfiles con permiso de costes) ── */}
+          {canViewCosts && (
           <div className="analytics-accordion-section mb-6">
             <button className="accordion-trigger" onClick={() => toggleSection('margin')}>
               <div className="flex items-center gap-3">
@@ -648,7 +672,10 @@ export default function BusinessAnalytics() {
             )}
           </div>
 
-          {/* ── Ingeniería de Menú (BCG Matrix) ── */}
+          )}
+
+          {/* ── Ingeniería de Menú (BCG Matrix · solo perfiles con permiso de costes) ── */}
+          {canViewCosts && (
           <div className="analytics-accordion-section mb-6">
             <button className="accordion-trigger" onClick={() => toggleSection('engineering')}>
               <div className="flex items-center gap-3">
@@ -753,6 +780,7 @@ export default function BusinessAnalytics() {
               </div>
             )}
           </div>
+          )}
 
           {/* Fin bloque rankings/BCG */}
         </>

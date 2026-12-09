@@ -183,12 +183,18 @@ export const DEFAULT_MRP_STOCK_CONFIG = {
   lastUpdatedCount: null,
 };
 
+export const DEFAULT_SECURITY_CONFIG = {
+  allowLegacyMasterKey: true,
+  autoLockMinutes: 0, // 0 | 5 | 10 | 15
+};
+
 export const DEFAULT_APP_SETTINGS = {
   navigation_config: DEFAULT_NAVIGATION_CONFIG,
   costing_config: DEFAULT_COSTING_CONFIG,
   business_config: DEFAULT_BUSINESS_CONFIG,
   operations_ux_config: DEFAULT_OPERATIONS_UX_CONFIG,
   mrp_stock_config: DEFAULT_MRP_STOCK_CONFIG,
+  security_config: DEFAULT_SECURITY_CONFIG,
 };
 
 const clampNumber = (val, min, max, fallback) => {
@@ -363,6 +369,17 @@ export function normalizeMrpStockConfig(raw) {
   };
 }
 
+export function normalizeSecurityConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const allowedLock = [0, 5, 10, 15];
+  const parsedMinutes = Number(src.autoLockMinutes);
+  return {
+    allowLegacyMasterKey:
+      src.allowLegacyMasterKey !== undefined ? Boolean(src.allowLegacyMasterKey) : true,
+    autoLockMinutes: allowedLock.includes(parsedMinutes) ? parsedMinutes : 0,
+  };
+}
+
 export function normalizeAllAppSettings(rawMap = {}) {
   return {
     navigation_config: normalizeNavigationConfig(rawMap.navigation_config),
@@ -370,6 +387,7 @@ export function normalizeAllAppSettings(rawMap = {}) {
     business_config: normalizeBusinessConfig(rawMap.business_config),
     operations_ux_config: normalizeOperationsUxConfig(rawMap.operations_ux_config),
     mrp_stock_config: normalizeMrpStockConfig(rawMap.mrp_stock_config),
+    security_config: normalizeSecurityConfig(rawMap.security_config),
   };
 }
 

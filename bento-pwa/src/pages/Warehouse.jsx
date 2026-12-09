@@ -14,6 +14,7 @@ import SupplierOrderModal from '../components/Warehouse/SupplierOrderModal';
 import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
+import { useStaffSession } from '../hooks/useStaffSession';
 import '../styles/UnifiedHub.css';
 
 const formatMrpTimestamp = (iso) => {
@@ -34,11 +35,22 @@ export default function Warehouse() {
   const { ingredients, updateIngredient } = useIngredients();
   const { providers } = useProviders();
   const { mrpStockConfig } = useAppSettings();
+  const { permissions } = useStaffSession();
 
   const [orderModalOpen, setOrderModalOpen] = useState(false);
 
+  const canSeeCatalog = Boolean(permissions?.warehouse_tabs?.catalog);
+  const canSeeStock = Boolean(permissions?.warehouse_tabs?.stock);
+  const canCreateOrders = Boolean(permissions?.can_create_supplier_orders);
+  const canSeeMrp = Boolean(permissions?.analytics_tabs?.mrp);
+
   const tabParam = searchParams.get('tab');
-  const activeTab = tabParam === 'stock' ? 'stock' : 'catalog';
+  const activeTab =
+    tabParam === 'stock'
+      ? canSeeStock ? 'stock' : 'catalog'
+      : tabParam === 'catalog'
+      ? canSeeCatalog ? 'catalog' : 'stock'
+      : canSeeCatalog ? 'catalog' : 'stock';
 
   const setTab = (nextTab) => {
     setSearchParams({ tab: nextTab }, { replace: true });
@@ -72,68 +84,76 @@ export default function Warehouse() {
         </div>
 
         <div className="hub-actions">
-          <button
-            type="button"
-            className="hub-btn-order"
-            onClick={() => setOrderModalOpen(true)}
-          >
-            <ShoppingCart size={17} />
-            <span>Pedido a Proveedores</span>
-            <span className={`hub-btn-order-badge ${lowStockCount === 0 ? 'is-zero' : ''}`}>
-              {lowStockCount}
-            </span>
-          </button>
-
-          <div className="hub-action-stack">
+          {canCreateOrders && (
             <button
               type="button"
-              className="hub-btn-mrp"
-              onClick={() => navigate('/analytics?tab=mrp')}
+              className="hub-btn-order"
+              onClick={() => setOrderModalOpen(true)}
             >
-              <Calculator size={17} />
-              <span>Calcular Mín/Máx (MRP)</span>
+              <ShoppingCart size={17} />
+              <span>Pedido a Proveedores</span>
+              <span className={`hub-btn-order-badge ${lowStockCount === 0 ? 'is-zero' : ''}`}>
+                {lowStockCount}
+              </span>
             </button>
-            <span className="hub-mrp-meta">
-              <Clock size={12} />
-              {lastMrpTime
-                ? `Último cálculo MRP: ${lastMrpTime}${
-                    lastMrpCount !== null && lastMrpCount !== undefined ? ` · ${lastMrpCount} insumos` : ''
-                  }`
-                : 'Sin cálculo MRP aplicado todavía'}
-            </span>
-          </div>
+          )}
+
+          {canSeeMrp && (
+            <div className="hub-action-stack">
+              <button
+                type="button"
+                className="hub-btn-mrp"
+                onClick={() => navigate('/analytics?tab=mrp')}
+              >
+                <Calculator size={17} />
+                <span>Calcular Mín/Máx (MRP)</span>
+              </button>
+              <span className="hub-mrp-meta">
+                <Clock size={12} />
+                {lastMrpTime
+                  ? `Último cálculo MRP: ${lastMrpTime}${
+                      lastMrpCount !== null && lastMrpCount !== undefined ? ` · ${lastMrpCount} insumos` : ''
+                    }`
+                  : 'Sin cálculo MRP aplicado todavía'}
+              </span>
+            </div>
+          )}
         </div>
       </header>
 
       {/* Pestañas superiores */}
       <div className="hub-tabs-bar" role="tablist" aria-label="Secciones de Almacén">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'catalog'}
-          className={`hub-tab-btn ${activeTab === 'catalog' ? 'is-active' : ''}`}
-          onClick={() => setTab('catalog')}
-        >
-          <Carrot size={17} />
-          <span>Catálogo y Precios</span>
-          <span className="hub-tab-count">{ingredients.length}</span>
-        </button>
+        {canSeeCatalog && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'catalog'}
+            className={`hub-tab-btn ${activeTab === 'catalog' ? 'is-active' : ''}`}
+            onClick={() => setTab('catalog')}
+          >
+            <Carrot size={17} />
+            <span>Catálogo y Precios</span>
+            <span className="hub-tab-count">{ingredients.length}</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'stock'}
-          className={`hub-tab-btn ${activeTab === 'stock' ? 'is-active' : ''}`}
-          onClick={() => setTab('stock')}
-        >
-          <ClipboardList size={17} />
-          <span>Control de Stock</span>
-          {lowStockCount > 0 && (
-            <span className="hub-tab-count is-alert" title="Insumos bajo mínimo">
-              {lowStockCount}
-            </span>
-          )}
-        </button>
+        {canSeeStock && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'stock'}
+            className={`hub-tab-btn ${activeTab === 'stock' ? 'is-active' : ''}`}
+            onClick={() => setTab('stock')}
+          >
+            <ClipboardList size={17} />
+            <span>Control de Stock</span>
+            {lowStockCount > 0 && (
+              <span className="hub-tab-count is-alert" title="Insumos bajo mínimo">
+                {lowStockCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {/* Contenido de la pestaña activa */}

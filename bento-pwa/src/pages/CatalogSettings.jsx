@@ -20,12 +20,14 @@ import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
+import UsersRolesSettingsTab from '../components/Settings/UsersRolesSettingsTab';
 import pkg from '../../package.json';
 
 import '../styles/Common.css';
 import './CatalogSettings.css';
 
 const MAIN_SECTIONS = [
+  { id: 'users_roles', label: 'Usuarios y Perfiles', icon: Users },
   { id: 'navigation', label: 'Menú y Navegación', icon: Compass },
   { id: 'categories', label: 'Categorías', icon: Tag },
   { id: 'costing', label: 'Escandallos y Rentabilidad', icon: Calculator },
@@ -1545,6 +1547,13 @@ export default function CatalogSettings() {
             </div>
           </form>
         </div>
+      )}
+
+      {/* ═════════════════════════════════════════════════════════════
+          SECCIÓN 0: USUARIOS, PERFILES, PINS Y SEGURIDAD
+          ═════════════════════════════════════════════════════════════ */}
+      {activeSection === 'users_roles' && (
+        <UsersRolesSettingsTab showToast={showToast} />
       )}
 
       {/* ═════════════════════════════════════════════════════════════

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
+import { useStaffSession } from '../../hooks/useStaffSession';
 import { useUnits } from '../../hooks/useUnits';
 import { useProviders } from '../../hooks/useProviders';
 import { useIngredientCategories } from '../../hooks/useIngredientCategories';
@@ -113,11 +114,20 @@ export default function IngredientDetailModal({
   canEditCatalog: canEditCatalogProp,
 }) {
   const { user } = useAuth();
-  const { canViewPrices, canEditCatalog } = resolveIngredientPermissions(
-    user,
-    canViewPricesProp,
-    canEditCatalogProp
-  );
+  const { activeStaff, permissions: staffPerms } = useStaffSession();
+  const resolvedBase = resolveIngredientPermissions(user, canViewPricesProp, canEditCatalogProp);
+  const canViewPrices =
+    canViewPricesProp !== undefined
+      ? Boolean(canViewPricesProp)
+      : activeStaff
+      ? Boolean(staffPerms?.can_view_costs)
+      : resolvedBase.canViewPrices;
+  const canEditCatalog =
+    canEditCatalogProp !== undefined
+      ? Boolean(canEditCatalogProp)
+      : activeStaff
+      ? Boolean(staffPerms?.can_edit_catalog)
+      : resolvedBase.canEditCatalog;
 
   const { units } = useUnits();
   const { providers, addProvider } = useProviders();

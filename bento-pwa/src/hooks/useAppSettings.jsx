@@ -9,6 +9,7 @@ import {
   normalizeBusinessConfig,
   normalizeOperationsUxConfig,
   normalizeMrpStockConfig,
+  normalizeSecurityConfig,
   getOrderedNavItems,
   getOrderedHomeItems,
 } from '../lib/appSettingsDefaults';
@@ -21,6 +22,7 @@ const NORMALIZERS = {
   business_config: normalizeBusinessConfig,
   operations_ux_config: normalizeOperationsUxConfig,
   mrp_stock_config: normalizeMrpStockConfig,
+  security_config: normalizeSecurityConfig,
 };
 
 function readCachedSettings() {
@@ -154,6 +156,7 @@ export function AppSettingsProvider({ children }) {
     businessConfig: settingsMap.business_config,
     operationsUxConfig: settingsMap.operations_ux_config,
     mrpStockConfig: settingsMap.mrp_stock_config,
+    securityConfig: settingsMap.security_config,
     orderedNavItems,
     desktopNavItems,
     mobileNavItems,
@@ -196,6 +199,7 @@ export function useAppSettings() {
     businessConfig: fallback.business_config,
     operationsUxConfig: fallback.operations_ux_config,
     mrpStockConfig: fallback.mrp_stock_config,
+    securityConfig: fallback.security_config,
     orderedNavItems: getOrderedNavItems(fallback.navigation_config),
     desktopNavItems: getOrderedNavItems(fallback.navigation_config).filter(i => i.visibleDesktop),
     mobileNavItems: getOrderedNavItems(fallback.navigation_config).filter(i => i.visibleMobile),

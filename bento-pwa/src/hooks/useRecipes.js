@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { useAuth } from './useAuth'
 import { computeRecipeSaleCost, computePlatosPerBatch } from '../lib/cookingMeta'
 
 export function useRecipes(type = null) {
+  const { user } = useAuth()
   const [recipes, setRecipes] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -15,7 +17,7 @@ export function useRecipes(type = null) {
       
       const parsedType = JSON.parse(typeDep);
 
-      const isMaster = localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure';
+      const isMaster = Boolean(user) || localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure';
       if (!isMaster) {
         setLoading(false);
         return;
@@ -58,10 +60,10 @@ export function useRecipes(type = null) {
     } finally {
       setLoading(false)
     }
-  }, [typeDep]);
+  }, [typeDep, user]);
 
   useEffect(() => {
-    const isMaster = localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure';
+    const isMaster = Boolean(user) || localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure';
     
     fetchRecipes()
     

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import { useStaffSession } from '../../hooks/useStaffSession';
 import { useCashRegister } from '../../hooks/useCashRegister';
 import { printKitchenTicket, printCustomerReceipt } from '../../lib/thermalPrint';
 import CashRegisterModal from '../POS/CashRegisterModal';
@@ -79,6 +80,9 @@ const paymentBadgeMeta = {
 
 export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshOrders }) {
   const { businessConfig } = useAppSettings();
+  const { permissions } = useStaffSession();
+  const canVoidOrders = Boolean(permissions?.can_void_orders);
+  const canManageCash = Boolean(permissions?.can_manage_cash_register);
   const brandName = businessConfig?.brandName || 'BaChan';
   const taxRatePct = Number(businessConfig?.tpvTaxRatePct ?? 10);
 
@@ -98,6 +102,7 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('all'); // 'all' | 'cash' | 'bizum' | 'card'
   const [channelFilter, setChannelFilter] = useState('all'); // 'all' | 'local' | 'takeaway' | 'delivery'
+  const [staffFilter, setStaffFilter] = useState('all');
   const [periodFilter, setPeriodFilter] = useState('all'); // 'today' | 'yesterday' | '7d' | 'month' | 'all' | 'custom'
   const [customStart, setCustomStart] = useState(() => {
     const d = new Date();
@@ -143,20 +148,52 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
         return false;
       }
 
+      if (staffFilter !== 'all') {
+        const orderStaffKey = o.staff_name || '__unassigned__';
+        if (orderStaffKey !== staffFilter) return false;
+      }
+
       if (q) {
         const ticketStr = String(o.ticket_number || '').toLowerCase();
         const customerStr = String(o.customer_name || '').toLowerCase();
+        const staffStr = String(o.staff_name || '').toLowerCase();
         const dishesStr = (Array.isArray(o.items) ? o.items : [])
           .map(i => String(i.name || '').toLowerCase())
           .join(' ');
-        if (!ticketStr.includes(q) && !customerStr.includes(q) && !dishesStr.includes(q)) {
+        if (!ticketStr.includes(q) && !customerStr.includes(q) && !staffStr.includes(q) && !dishesStr.includes(q)) {
           return false;
         }
       }
 
       return true;
     });
-  }, [validOrders, periodFilter, customStart, customEnd, paymentFilter, channelFilter, searchQuery]);
+  }, [validOrders, periodFilter, customStart, customEnd, paymentFilter, channelFilter, staffFilter, searchQuery]);
+
+  // Lista única de operarios presentes en las ventas y rendimiento del equipo
+  const staffOptions = useMemo(() => {
+    const names = new Set();
+    let hasUnassigned = false;
+    for (const o of validOrders) {
+      if (o.staff_name) names.add(o.staff_name);
+      else hasUnassigned = true;
+    }
+    return {
+      names: Array.from(names).sort((a, b) => a.localeCompare(b, 'es')),
+      hasUnassigned,
+    };
+  }, [validOrders]);
+
+  const teamBreakdown = useMemo(() => {
+    const map = new Map();
+    for (const o of filteredOrders) {
+      const key = o.staff_name || 'Sin asignar';
+      const cur = map.get(key) || { name: key, tickets: 0, total: 0 };
+      cur.tickets += 1;
+      cur.total += Number(o.total || 0);
+      map.set(key, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [filteredOrders]);
 
   // Agrupación cronológica por jornada (YYYY-MM-DD)
   const dayGroups = useMemo(() => {
@@ -268,31 +305,33 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
         </div>
 
         <div className="sales-cash-actions">
-          {openSession ? (
-            <>
+          {canManageCash && (
+            openSession ? (
+              <>
+                <button
+                  type="button"
+                  className="sales-cash-btn is-outline"
+                  onClick={() => setCashModal({ open: true, tab: 'movement' })}
+                >
+                  <Banknote size={15} /> Movimientos
+                </button>
+                <button
+                  type="button"
+                  className="sales-cash-btn is-primary"
+                  onClick={() => setCashModal({ open: true, tab: 'close' })}
+                >
+                  <Lock size={15} /> Arqueo / Cierre Z
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                className="sales-cash-btn is-outline"
-                onClick={() => setCashModal({ open: true, tab: 'movement' })}
+                className="sales-cash-btn is-open-cta"
+                onClick={() => setCashModal({ open: true, tab: 'open' })}
               >
-                <Banknote size={15} /> Movimientos
+                <LockOpen size={15} /> Abrir Caja
               </button>
-              <button
-                type="button"
-                className="sales-cash-btn is-primary"
-                onClick={() => setCashModal({ open: true, tab: 'close' })}
-              >
-                <Lock size={15} /> Arqueo / Cierre Z
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="sales-cash-btn is-open-cta"
-              onClick={() => setCashModal({ open: true, tab: 'open' })}
-            >
-              <LockOpen size={15} /> Abrir Caja
-            </button>
+            )
           )}
           <button
             type="button"
@@ -385,7 +424,72 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
               </button>
             ))}
           </div>
+
+          {(staffOptions.names.length > 0 || staffOptions.hasUnassigned) && (
+            <div className="sales-filter-group">
+              <span className="sales-filter-label">Operario:</span>
+              <select
+                value={staffFilter}
+                onChange={(e) => setStaffFilter(e.target.value)}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  color: '#0c1c2e',
+                }}
+              >
+                <option value="all">Todos los operarios</option>
+                {staffOptions.names.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+                {staffOptions.hasUnassigned && (
+                  <option value="__unassigned__">Sin operario registrado</option>
+                )}
+              </select>
+            </div>
+          )}
         </div>
+
+        {/* Desglose de ventas por operario (analítica de equipo) */}
+        {teamBreakdown.length > 0 && teamBreakdown.some((t) => t.name !== 'Sin asignar') && (
+          <div style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '8px',
+            marginTop: '10px',
+            paddingTop: '10px',
+            borderTop: '1px dashed #e2e8f0',
+            alignItems: 'center',
+          }}>
+            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>
+              Equipo:
+            </span>
+            {teamBreakdown.map((t) => (
+              <span
+                key={t.name}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  background: '#f1f5f9',
+                  border: '1px solid #e2e8f0',
+                  fontSize: '0.76rem',
+                  fontWeight: 700,
+                  color: '#0f172a',
+                }}
+              >
+                <span>{t.name}</span>
+                <strong style={{ color: '#0c1c2e' }}>{fmtEur(t.total)}</strong>
+                <span style={{ color: '#64748b' }}>({t.tickets})</span>
+              </span>
+            ))}
+          </div>
+        )}
 
         {/* Barra de resumen del filtro activo */}
         <div className="sales-summary-strip">
@@ -482,6 +586,22 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                               <span className={`sales-channel-badge ${chMeta.cls}`}>
                                 {chMeta.label}
                               </span>
+                              {order.staff_name && (
+                                <span
+                                  style={{
+                                    fontSize: '0.7rem',
+                                    fontWeight: 800,
+                                    color: '#475569',
+                                    background: '#f1f5f9',
+                                    border: '1px solid #e2e8f0',
+                                    padding: '1px 8px',
+                                    borderRadius: '999px',
+                                  }}
+                                  title="Operario que cobró el ticket"
+                                >
+                                  👤 {order.staff_name}
+                                </span>
+                              )}
                             </div>
                             <p className="sales-ticket-dishes">
                               {itemsSummary || 'Sin detalle de platos'}
@@ -497,7 +617,7 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                           </div>
 
                           <div className="sales-ticket-actions">
-                            {typeof onEditOrder === 'function' && (
+                            {canVoidOrders && typeof onEditOrder === 'function' && (
                               <button
                                 type="button"
                                 className="sales-row-btn"
@@ -526,14 +646,16 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
                               <Printer size={14} />
                               <span>Ticket</span>
                             </button>
-                            <button
-                              type="button"
-                              className="sales-row-btn is-danger"
-                              onClick={() => setConfirmVoidOrder(order)}
-                              title="Anular ticket"
-                            >
-                              <Ban size={14} />
-                            </button>
+                            {canVoidOrders && (
+                              <button
+                                type="button"
+                                className="sales-row-btn is-danger"
+                                onClick={() => setConfirmVoidOrder(order)}
+                                title="Anular ticket"
+                              >
+                                <Ban size={14} />
+                              </button>
+                            )}
                           </div>
                         </div>
                       );

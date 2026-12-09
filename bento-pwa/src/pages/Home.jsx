@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useAppSettings } from '../hooks/useAppSettings';
+import { useStaffSession } from '../hooks/useStaffSession';
 import AIActionSheet from '../components/Nana/AIActionSheet';
 import './Home.css';
 import {
@@ -58,7 +59,13 @@ export default function Home() {
   const navigate = useNavigate();
   const { openNana } = useOutletContext();
   const { homeMenuItems, businessConfig } = useAppSettings();
+  const { activeStaff, permissions } = useStaffSession();
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
+
+  const visibleHomeItems = useMemo(() => {
+    if (!activeStaff) return homeMenuItems;
+    return homeMenuItems.filter((item) => Boolean(permissions.sections?.[item.id]));
+  }, [homeMenuItems, activeStaff, permissions]);
 
   return (
     <div className="home-root">
@@ -76,7 +83,7 @@ export default function Home() {
       {/* ── BODY: Dashboard de tarjetas (orden sincronizado con Ajustes) ──── */}
       <main className="body-paper">
         <div className="home-menu-container">
-          {homeMenuItems.map((item) => {
+          {visibleHomeItems.map((item) => {
             const IconRenderer = HOME_ICONS[item.iconName] || HOME_ICONS.LayoutGrid;
             return (
               <button

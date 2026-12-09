@@ -94,7 +94,7 @@ export function useCashRegister() {
     };
   }, [fetchSessions]);
 
-  const startSession = useCallback(async ({ openingFloat = 0, notes = '' }) => {
+  const startSession = useCallback(async ({ openingFloat = 0, notes = '', staff = null }) => {
     setSaving(true);
     try {
       const floatVal = Math.max(0, Number(openingFloat) || 0);
@@ -107,6 +107,8 @@ export function useCashRegister() {
           expected_cash: floatVal,
           movements: [],
           notes: notes?.trim() || null,
+          opened_by_id: staff?.id || null,
+          opened_by_name: staff?.name || null,
         }])
         .select()
         .single();
@@ -121,7 +123,7 @@ export function useCashRegister() {
     }
   }, []);
 
-  const registerMovement = useCallback(async (session, { type, amount, concept }) => {
+  const registerMovement = useCallback(async (session, { type, amount, concept, staff = null }) => {
     if (!session?.id) return { success: false, error: 'No hay caja abierta' };
     const amt = Math.max(0, Number(amount) || 0);
     if (amt <= 0) return { success: false, error: 'Importe inválido' };
@@ -135,6 +137,8 @@ export function useCashRegister() {
         amount: amt,
         concept: concept?.trim() || (type === 'out' ? 'Retirada efectivo' : 'Ingreso efectivo'),
         at: new Date().toISOString(),
+        staff_id: staff?.id || null,
+        staff_name: staff?.name || null,
       };
       const nextMovs = [...prevMovs, nextMov];
       const nextCashIn = nextMovs.filter(m => m.type === 'in').reduce((s, m) => s + Number(m.amount || 0), 0);
@@ -162,7 +166,7 @@ export function useCashRegister() {
     }
   }, []);
 
-  const closeCurrentSession = useCallback(async (session, orders, { countedCash, notes = '' }) => {
+  const closeCurrentSession = useCallback(async (session, orders, { countedCash, notes = '', staff = null }) => {
     if (!session?.id) return { success: false, error: 'No hay caja abierta' };
     setSaving(true);
     try {
@@ -187,6 +191,8 @@ export function useCashRegister() {
           total_sales: metrics.total_sales,
           tickets_count: metrics.tickets_count,
           notes: notes?.trim() || session.notes || null,
+          closed_by_id: staff?.id || null,
+          closed_by_name: staff?.name || null,
           updated_at: closedAt,
         })
         .eq('id', session.id)

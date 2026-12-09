@@ -1,15 +1,17 @@
-import { useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useMemo } from 'react'
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useAppSettings } from '../hooks/useAppSettings'
+import { useStaffSession } from '../hooks/useStaffSession'
 import { useIngredients } from '../hooks/useIngredients'
 import { useRecipes } from '../hooks/useRecipes'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { processCommand } from '../lib/geminiClient'
-import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package } from 'lucide-react'
+import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight } from 'lucide-react'
 import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
+import StaffLockScreen from './Staff/StaffLockScreen'
 import '../styles/theme.css'
 
 const NAV_ICON_COMPONENTS = {
@@ -28,9 +30,17 @@ const NAV_ICON_COMPONENTS = {
 }
 
 export default function Layout() {
-  const { signOut } = useAuth()
+  const { user, signIn, signOut } = useAuth()
   const navigate = useNavigate()
-  const { desktopNavItems, mobileNavItems, businessConfig } = useAppSettings()
+  const location = useLocation()
+  const { desktopNavItems, mobileNavItems, businessConfig, securityConfig } = useAppSettings()
+  const {
+    activeStaff,
+    permissions,
+    isSwitcherOpen,
+    openSwitcher,
+    closeSwitcher,
+  } = useStaffSession()
   
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false)
   
@@ -44,85 +54,219 @@ export default function Layout() {
   const { ingredients } = useIngredients()
   const { recipes } = useRecipes()
 
-  const isMaster = localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure';
-  
-  // 🔑 MASTER ACCESS LOGIC (Shock Recovery)
-  const [accessKey, setAccessKey] = useState('');
-  const [showGate, setShowGate] = useState(!isMaster);
-  const [clickCount, setClickCount] = useState(0);
+  const allowLegacyMasterKey = securityConfig?.allowLegacyMasterKey !== false
+  const hasMasterToken = localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure'
+  const isDeviceAuthorized = Boolean(user) || (allowLegacyMasterKey && hasMasterToken)
+  const isMaster = isDeviceAuthorized
 
-  // Auto-validate via URL
-  useState(() => {
-    const params = new URLSearchParams(window.location.search);
+  // Capa 1: Autorización del dispositivo (Supabase Auth email+pass + llave transición opcional)
+  const [authTab, setAuthTab] = useState('supabase') // 'supabase' | 'legacy'
+  const [loginEmail, setLoginEmail] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [authLoading, setAuthLoading] = useState(false)
+  const [authError, setAuthError] = useState('')
+  const [accessKey, setAccessKey] = useState('')
+  const [clickCount, setClickCount] = useState(0)
+
+  // Auto-validate via URL solo si la llave de transición está habilitada
+  useEffect(() => {
+    if (!allowLegacyMasterKey) return
+    const params = new URLSearchParams(window.location.search)
     if (params.get('access') === 'master' || params.get('key') === 'BENTO2026') {
-      localStorage.setItem('bachan_admin_token', 'BachAn_Master_2026_Secure');
-      window.location.href = '/';
+      localStorage.setItem('bachan_admin_token', 'BachAn_Master_2026_Secure')
+      window.location.href = '/'
     }
-  });
+  }, [allowLegacyMasterKey])
+
+  // Si el operario activo no tiene permiso en Home ('/'), llevarlo a su ruta inicial
+  useEffect(() => {
+    if (isDeviceAuthorized && activeStaff && location.pathname === '/' && !permissions.sections?.home) {
+      navigate(activeStaff.default_landing_route || '/pos', { replace: true })
+    }
+  }, [isDeviceAuthorized, activeStaff, location.pathname, permissions.sections?.home, navigate])
+
+  const filteredDesktopNav = useMemo(() => {
+    if (!activeStaff) return desktopNavItems
+    return desktopNavItems.filter((item) => Boolean(permissions.sections?.[item.id]))
+  }, [desktopNavItems, activeStaff, permissions])
+
+  const filteredMobileNav = useMemo(() => {
+    if (!activeStaff) return mobileNavItems
+    return mobileNavItems.filter((item) => Boolean(permissions.sections?.[item.id]))
+  }, [mobileNavItems, activeStaff, permissions])
+
+  const handleSupabaseLogin = async (e) => {
+    e.preventDefault()
+    setAuthError('')
+    setAuthLoading(true)
+    try {
+      const { error } = await signIn(loginEmail.trim(), loginPassword)
+      if (error) {
+        setAuthError(error.message || 'Credenciales incorrectas')
+      } else {
+        // Guardar también marca local para compatibilidad de hooks existentes
+        localStorage.setItem('bachan_admin_token', 'BachAn_Master_2026_Secure')
+      }
+    } catch (err) {
+      setAuthError(err?.message || 'Error iniciando sesión')
+    } finally {
+      setAuthLoading(false)
+    }
+  }
 
   const handleGateSubmit = (e) => {
-    e.preventDefault();
-    if (accessKey.toUpperCase() === 'BENTO2026') {
-      localStorage.setItem('bachan_admin_token', 'BachAn_Master_2026_Secure');
-      setShowGate(false);
-      window.location.reload();
-    } else {
-      alert('Llave incorrecta');
-      setAccessKey('');
+    e.preventDefault()
+    if (!allowLegacyMasterKey) {
+      setAuthError('La llave de transición está desactivada. Inicia sesión con Supabase Auth.')
+      return
     }
-  };
+    if (accessKey.toUpperCase() === 'BENTO2026') {
+      localStorage.setItem('bachan_admin_token', 'BachAn_Master_2026_Secure')
+      window.location.reload()
+    } else {
+      setAuthError('Llave de transición incorrecta')
+      setAccessKey('')
+    }
+  }
 
   const handleLogoClick = () => {
-    const next = clickCount + 1;
+    const next = clickCount + 1
     if (next >= 5) {
-      const key = prompt('Introduce la Llave Maestra:');
-      if (key?.toUpperCase() === 'BENTO2026') {
-        localStorage.setItem('bachan_admin_token', 'BachAn_Master_2026_Secure');
-        window.location.reload();
+      if (allowLegacyMasterKey) {
+        const key = prompt('Introduce la Llave de Transición:')
+        if (key?.toUpperCase() === 'BENTO2026') {
+          localStorage.setItem('bachan_admin_token', 'BachAn_Master_2026_Secure')
+          window.location.reload()
+        }
       }
-      setClickCount(0);
+      setClickCount(0)
     } else {
-      setClickCount(next);
+      setClickCount(next)
     }
-  };
+  }
 
   // Activar Notificaciones (Gong + Desktop)
-  useOrderNotifications(isMaster);
+  useOrderNotifications(isMaster)
 
-  if (showGate) {
+  // CAPA 1: Dispositivo no autorizado -> Supabase Auth + llave de transición (si activa)
+  if (!isDeviceAuthorized) {
     return (
       <div style={{
-        height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column',
+        minHeight: '100vh', width: '100vw', display: 'flex', flexDirection: 'column',
         alignItems: 'center', justifyContent: 'center', backgroundColor: '#0c1c2e',
-        color: 'white', padding: '24px', textAlign: 'center'
+        color: 'white', padding: '24px', textAlign: 'center', boxSizing: 'border-box'
       }}>
-        <div style={{ marginBottom: '32px', animation: 'float 3s ease-in-out infinite' }}>
-          <img src="/logo-bachan.png" alt="BaChan" style={{ width: '120px', filter: 'drop-shadow(0 0 20px rgba(245,230,200,0.3))' }} />
+        <div style={{ marginBottom: '20px', animation: 'float 3s ease-in-out infinite' }}>
+          <img src="/logo-bachan.png" alt="BaChan" style={{ width: '96px', filter: 'drop-shadow(0 0 20px rgba(245,230,200,0.3))' }} />
         </div>
-        <h2 style={{ fontFamily: 'var(--font-serif)', color: '#f5e6c8', marginBottom: '8px' }}>BaChan BentoBox</h2>
-        <p style={{ color: '#aaa', fontSize: '14px', marginBottom: '32px' }}>Puerta de Enlace de Administración</p>
-        
-        <form onSubmit={handleGateSubmit} style={{ width: '100%', maxWidth: '300px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <input 
-            type="password"
-            placeholder="Introduce la llave..."
-            value={accessKey}
-            onChange={(e) => setAccessKey(e.target.value)}
-            style={{
-              padding: '16px', borderRadius: '16px', border: '1px solid rgba(255,255,255,0.1)',
-              backgroundColor: 'rgba(255,255,255,0.05)', color: 'white', textAlign: 'center',
-              fontSize: '18px', fontWeight: 'bold', outline: 'none'
-            }}
-          />
-          <button type="submit" className="btn-primary" style={{ backgroundColor: '#f5e6c8', color: '#000', padding: '16px', borderRadius: '16px', fontWeight: '900' }}>
-            VALIDAR ACCESO
-          </button>
-        </form>
-        <p style={{ marginTop: '40px', fontSize: '10px', color: 'rgba(255,255,255,0.2)', textTransform: 'uppercase', letterSpacing: '2px' }}>
+        <h2 style={{ fontFamily: 'var(--font-serif)', color: '#f5e6c8', margin: '0 0 6px' }}>
+          {businessConfig?.brandName || 'BaChan BentoBox'}
+        </h2>
+        <p style={{ color: '#94a3b8', fontSize: '13px', margin: '0 0 22px' }}>
+          Autorización del Dispositivo (Capa 1 · Supabase Auth)
+        </p>
+
+        {allowLegacyMasterKey && (
+          <div style={{
+            display: 'inline-flex', background: 'rgba(255,255,255,0.08)', padding: '4px',
+            borderRadius: '14px', gap: '4px', marginBottom: '20px'
+          }}>
+            <button
+              type="button"
+              onClick={() => { setAuthTab('supabase'); setAuthError('') }}
+              style={{
+                padding: '8px 14px', borderRadius: '10px', border: 'none', cursor: 'pointer',
+                fontWeight: 800, fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px',
+                background: authTab === 'supabase' ? '#f5e6c8' : 'transparent',
+                color: authTab === 'supabase' ? '#0c1c2e' : '#cbd5e1',
+              }}
+            >
+              <Mail size={14} /> Cuenta Supabase
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAuthTab('legacy'); setAuthError('') }}
+              style={{
+                padding: '8px 14px', borderRadius: '10px', border: 'none', cursor: 'pointer',
+                fontWeight: 800, fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px',
+                background: authTab === 'legacy' ? '#f5e6c8' : 'transparent',
+                color: authTab === 'legacy' ? '#0c1c2e' : '#cbd5e1',
+              }}
+            >
+              <KeyRound size={14} /> Llave Transición
+            </button>
+          </div>
+        )}
+
+        {authTab === 'supabase' || !allowLegacyMasterKey ? (
+          <form onSubmit={handleSupabaseLogin} style={{ width: '100%', maxWidth: '340px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <input
+              type="email"
+              required
+              placeholder="Email de Supabase Auth..."
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+              style={{
+                padding: '14px 16px', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.14)',
+                backgroundColor: 'rgba(255,255,255,0.06)', color: 'white', fontSize: '15px', outline: 'none'
+              }}
+            />
+            <input
+              type="password"
+              required
+              placeholder="Contraseña..."
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+              style={{
+                padding: '14px 16px', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.14)',
+                backgroundColor: 'rgba(255,255,255,0.06)', color: 'white', fontSize: '15px', outline: 'none'
+              }}
+            />
+            {authError && (
+              <div style={{ color: '#fca5a5', fontSize: '13px', fontWeight: 700 }}>{authError}</div>
+            )}
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="btn-primary"
+              style={{ backgroundColor: '#f5e6c8', color: '#0c1c2e', padding: '15px', borderRadius: '14px', fontWeight: 900, justifyContent: 'center' }}
+            >
+              {authLoading ? <Loader2 size={18} className="animate-spin" /> : <Lock size={17} />}
+              <span>{authLoading ? 'AUTORIZANDO...' : 'AUTORIZAR DISPOSITIVO'}</span>
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleGateSubmit} style={{ width: '100%', maxWidth: '320px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <input
+              type="password"
+              placeholder="Llave de transición..."
+              value={accessKey}
+              onChange={(e) => setAccessKey(e.target.value)}
+              style={{
+                padding: '16px', borderRadius: '16px', border: '1px solid rgba(255,255,255,0.14)',
+                backgroundColor: 'rgba(255,255,255,0.06)', color: 'white', textAlign: 'center',
+                fontSize: '18px', fontWeight: 'bold', outline: 'none'
+              }}
+            />
+            {authError && (
+              <div style={{ color: '#fca5a5', fontSize: '13px', fontWeight: 700 }}>{authError}</div>
+            )}
+            <button type="submit" className="btn-primary" style={{ backgroundColor: '#f5e6c8', color: '#000', padding: '16px', borderRadius: '16px', fontWeight: '900', justifyContent: 'center' }}>
+              VALIDAR ACCESO
+            </button>
+          </form>
+        )}
+
+        <p style={{ marginTop: '32px', fontSize: '10px', color: 'rgba(255,255,255,0.28)', textTransform: 'uppercase', letterSpacing: '2px' }}>
           Sistema Privado • v{pkg.version}
         </p>
       </div>
-    );
+    )
+  }
+
+  // CAPA 2: Dispositivo autorizado pero sin operario activo -> Selector Avatar + PIN
+  if (!activeStaff) {
+    return <StaffLockScreen isModal={false} />
   }
 
   const handleSendMessage = async (text, imageBase64 = null) => {
@@ -229,7 +373,7 @@ export default function Layout() {
             <div onClick={handleLogoClick} style={{ cursor: 'pointer' }} className="nav-brand">🍱 {businessConfig?.brandName || 'BaChan'}</div>
             {isMaster && (
               <div className="desktop-nav">
-                {desktopNavItems.map(item => (
+                {filteredDesktopNav.map(item => (
                   <NavLink
                     key={item.id}
                     to={item.path}
@@ -241,11 +385,31 @@ export default function Layout() {
                 ))}
               </div>
             )}
+            {activeStaff && (
+              <button
+                type="button"
+                className="staff-header-pill"
+                onClick={openSwitcher}
+                title="Cambiar operario o bloquear pantalla"
+              >
+                <span
+                  className="staff-header-avatar"
+                  style={{ background: activeStaff.avatar_color || '#0c1c2e' }}
+                >
+                  {activeStaff.avatar_emoji || '👤'}
+                </span>
+                <span className="staff-header-meta">
+                  <span className="staff-header-name">{activeStaff.name}</span>
+                  <span className="staff-header-role">{activeStaff.role_label}</span>
+                </span>
+                <ArrowLeftRight size={13} style={{ color: '#94a3b8', marginLeft: '2px' }} />
+              </button>
+            )}
           </div>
           
           {isMaster && (
             <nav className="mobile-icon-nav" style={{ justifyContent: 'space-around', gap: '2px' }}>
-              {mobileNavItems.map(item => {
+              {filteredMobileNav.map(item => {
                 const IconComp = NAV_ICON_COMPONENTS[item.iconName] || LayoutGrid
                 return (
                   <NavLink
@@ -284,6 +448,10 @@ export default function Layout() {
         onSendMessage={handleSendMessage}
         initialVisionMode={initialVisionMode}
       />
+
+      {isSwitcherOpen && (
+        <StaffLockScreen isModal onClose={closeSwitcher} />
+      )}
     </div>
   )
 }

@@ -1,0 +1,346 @@
+/* ═══════════════════════════════════════════════════════════════
+   STAFF LOCK SCREEN — Selector Rápido por Avatar + Teclado PIN 4 dígitos
+   ═══════════════════════════════════════════════════════════════ */
+
+.sls-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10090;
+  background: radial-gradient(circle at top, #152b44 0%, #0c1c2e 68%, #07111d 100%);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.sls-card {
+  width: 100%;
+  max-width: 720px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(245, 230, 200, 0.16);
+  border-radius: 28px;
+  padding: 28px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 32px 80px -20px rgba(0, 0, 0, 0.6);
+  position: relative;
+}
+
+.sls-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.sls-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sls-brand-logo {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 12px rgba(245, 230, 200, 0.25));
+}
+
+.sls-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 900;
+  color: #f5e6c8;
+  font-family: var(--font-serif, Georgia, serif);
+}
+
+.sls-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.sls-close-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sls-close-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* ─── Grid de Avatares ─────────────────────────────────────────── */
+.sls-avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sls-avatar-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.sls-avatar-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(245, 230, 200, 0.45);
+}
+
+.sls-avatar-btn:active {
+  transform: scale(0.98);
+}
+
+.sls-avatar-btn.is-current {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.sls-avatar-circle {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+}
+
+.sls-avatar-name {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: #ffffff;
+  text-align: center;
+}
+
+.sls-avatar-role {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px 10px;
+  border-radius: 999px;
+  text-align: center;
+}
+
+/* ─── Teclado PIN Táctil (4 dígitos) ───────────────────────────── */
+.sls-pin-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  max-width: 340px;
+  margin: 0 auto;
+}
+
+.sls-selected-user {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.sls-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: #93c5fd;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.sls-back-link:hover {
+  color: #ffffff;
+}
+
+.sls-dots {
+  display: flex;
+  gap: 16px;
+  margin: 6px 0;
+}
+
+.sls-dots.is-shake {
+  animation: slsShake 0.35s ease;
+}
+
+@keyframes slsShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+
+.sls-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(245, 230, 200, 0.45);
+  background: transparent;
+  transition: all 0.14s ease;
+}
+
+.sls-dot.is-filled {
+  background: #f5e6c8;
+  border-color: #f5e6c8;
+  transform: scale(1.1);
+}
+
+.sls-error {
+  min-height: 20px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #fca5a5;
+  text-align: center;
+}
+
+.sls-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  width: 100%;
+}
+
+.sls-key {
+  height: 64px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 1.5rem;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, transform 0.1s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sls-key:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.sls-key:active:not(:disabled) {
+  transform: scale(0.95);
+  background: #f5e6c8;
+  color: #0c1c2e;
+}
+
+.sls-key.is-muted {
+  font-size: 0.88rem;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sls-key:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ─── Cabecera Badge Operario Activo ───────────────────────────── */
+.staff-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 230, 200, 0.25);
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+  flex-shrink: 0;
+}
+
+.staff-header-pill:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(245, 230, 200, 0.55);
+}
+
+.staff-header-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+
+.staff-header-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.1;
+}
+
+.staff-header-name {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #f5e6c8;
+}
+
+.staff-header-role {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+@media (max-width: 640px) {
+  .sls-card {
+    padding: 20px 16px;
+    border-radius: 22px;
+  }
+
+  .sls-avatar-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .sls-avatar-btn {
+    padding: 16px 10px;
+  }
+
+  .sls-avatar-circle {
+    width: 54px;
+    height: 54px;
+    font-size: 1.7rem;
+  }
+
+  .sls-key {
+    height: 58px;
+  }
+
+  .staff-header-role {
+    display: none;
+  }
+}

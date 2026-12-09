@@ -8,6 +8,7 @@ import { computeRecipeAllergens } from '../../lib/allergens';
 import { isBentoFamilyCategory, formatPrepTime } from '../../lib/cookingMeta';
 import useBentoMaker, { normalizeUnit } from '../../hooks/useBentoMaker';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import { useStaffSession } from '../../hooks/useStaffSession';
 import { usePrepCategories } from '../../hooks/usePrepCategories';
 import { useMenuCategories } from '../../hooks/useMenuCategories';
 import { useIngredients } from '../../hooks/useIngredients';
@@ -34,6 +35,9 @@ export default function BentoMaker({ recipe = null, onClose }) {
   } = useBentoMaker(recipe, 'bento');
   
   const { categories: prepCats } = usePrepCategories();
+  const { permissions } = useStaffSession();
+  const canViewCosts = Boolean(permissions?.can_view_costs);
+  const canEditRecipes = Boolean(permissions?.can_edit_recipes);
   const bentoFamilyCats = useMemo(() => {
     const order = ['bentos', 'e-bentos', 'teishoku'];
     return (prepCats || [])
@@ -201,23 +205,25 @@ export default function BentoMaker({ recipe = null, onClose }) {
           {bentoName || 'Nuevo Producto'}
         </h2>
         
-        <button 
-          className={`btn-primary bento-save-btn-top shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`} 
-          onClick={handleSave}
-          disabled={isSaving || isSaved}
-          style={{ opacity: (isSaving || isSaved) ? 0.8 : 1 }}
-        >
-          {isSaving ? (
-            <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Guardando...</span>
-          ) : isSaved ? (
-            <span className="flex items-center gap-2"><CheckCircle2 size={20} /> ¡Guardado!</span>
-          ) : (
-            <span className="flex items-center gap-2"><Save size={20} /> Guardar Producto</span>
-          )}
-        </button>
+        {canEditRecipes && (
+          <button 
+            className={`btn-primary bento-save-btn-top shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`} 
+            onClick={handleSave}
+            disabled={isSaving || isSaved}
+            style={{ opacity: (isSaving || isSaved) ? 0.8 : 1 }}
+          >
+            {isSaving ? (
+              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Guardando...</span>
+            ) : isSaved ? (
+              <span className="flex items-center gap-2"><CheckCircle2 size={20} /> ¡Guardado!</span>
+            ) : (
+              <span className="flex items-center gap-2"><Save size={20} /> Guardar Producto</span>
+            )}
+          </button>
+        )}
       </div>
 
-      {Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
+      {canViewCosts && Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
         <div className="mb-4 p-4 rounded-2xl animate-in fade-in slide-in-from-top-2 bg-amber-500/10 border border-amber-500/20">
           <div className="flex items-center gap-3 mb-2">
             <div className="w-6 h-6 rounded-full bg-amber-500/20 flex items-center justify-center">
@@ -234,7 +240,8 @@ export default function BentoMaker({ recipe = null, onClose }) {
       <div className="cockpit-grid bento-cockpit">
         {/* ZONA DERECHA (Desktop sticky 320px) / TOP+DERECHA (Tablet) / TOP (Móvil) */}
         <aside className="cockpit-right-rail">
-          {/* Dynamic Análisis de Costes */}
+          {/* Dynamic Análisis de Costes (oculto para Cocinero / Camarero) */}
+          {canViewCosts && (
           <div className="cockpit-zone-costs">
             <div className="bento-horizontal-analysis">
               <h3 className="section-title mb-4 flex items-center gap-2">
@@ -321,6 +328,7 @@ export default function BentoMaker({ recipe = null, onClose }) {
               </div>
             </div>
           </div>
+          )}
 
           {/* ALÉRGENOS DEL BENTO (HERENCIA AUTOMÁTICA + AJUSTE MANUAL) */}
           <div className="cockpit-zone-allergens">
@@ -472,17 +480,19 @@ export default function BentoMaker({ recipe = null, onClose }) {
             </button>
 
             <div className="tech-collapsible-actions">
-              <button
-                type="button"
-                className="btn-add-item-small"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setOpenSections(prev => ({ ...prev, components: true }));
-                  setShowSelector(true);
-                }}
-              >
-                <Plus size={14} /> Añadir
-              </button>
+              {canEditRecipes && (
+                <button
+                  type="button"
+                  className="btn-add-item-small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenSections(prev => ({ ...prev, components: true }));
+                    setShowSelector(true);
+                  }}
+                >
+                  <Plus size={14} /> Añadir
+                </button>
+              )}
               <span
                 className={`tech-collapsible-chevron ${openSections.components ? 'is-open' : ''}`}
                 aria-hidden="true"
@@ -542,23 +552,29 @@ export default function BentoMaker({ recipe = null, onClose }) {
                           </div>
 
                           {/* Lado Derecho */}
-                          <div className="bento-component-right">
-                            <div className="bento-component-pricing text-right">
-                              <div className="bento-component-total-price text-slate-900 font-extrabold text-sm">
-                                {lineTotal.toFixed(2)}€
-                              </div>
-                              <div className="bento-component-unit-price text-slate-400 text-[10px] font-semibold mt-0.5">
-                                {unitCost.toFixed(2)}€/{unitPriceSuffix}
-                              </div>
+                          {(canViewCosts || canEditRecipes) && (
+                            <div className="bento-component-right">
+                              {canViewCosts && (
+                                <div className="bento-component-pricing text-right">
+                                  <div className="bento-component-total-price text-slate-900 font-extrabold text-sm">
+                                    {lineTotal.toFixed(2)}€
+                                  </div>
+                                  <div className="bento-component-unit-price text-slate-400 text-[10px] font-semibold mt-0.5">
+                                    {unitCost.toFixed(2)}€/{unitPriceSuffix}
+                                  </div>
+                                </div>
+                              )}
+                              {canEditRecipes && (
+                                <button 
+                                  onClick={() => removeItem(item._key)}
+                                  className="bento-component-delete-btn"
+                                  title="Eliminar ingrediente"
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              )}
                             </div>
-                            <button 
-                              onClick={() => removeItem(item._key)}
-                              className="bento-component-delete-btn"
-                              title="Eliminar ingrediente"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
+                          )}
                         </div>
                         );
                       })}

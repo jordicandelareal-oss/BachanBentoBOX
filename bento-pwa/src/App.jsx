@@ -2,6 +2,7 @@ import { useState, useEffect, Component } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './hooks/useAuth'
 import { AppSettingsProvider } from './hooks/useAppSettings'
+import { StaffSessionProvider } from './hooks/useStaffSession'
 import pkg from '../package.json'
 
 import Layout          from './components/Layout'
@@ -90,7 +91,8 @@ function App() {
     <ErrorBoundary>
       <AuthProvider>
         <AppSettingsProvider>
-          <BrowserRouter>
+          <StaffSessionProvider>
+            <BrowserRouter>
             <Routes>
               <Route path="/login" element={<Navigate to="/" replace />} />
 
@@ -119,7 +121,8 @@ function App() {
                 </Route>
               </Route>
             </Routes>
-          </BrowserRouter>
+            </BrowserRouter>
+          </StaffSessionProvider>
         </AppSettingsProvider>
       </AuthProvider>
     </ErrorBoundary>

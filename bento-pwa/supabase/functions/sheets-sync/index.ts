@@ -1026,7 +1026,7 @@ async function syncCashSessionsSheet(
     iso ? new Date(iso).toLocaleString("es-ES", { timeZone: "Europe/Madrid" }) : "";
 
   batch.raw.push({
-    range: "Arqueos_Caja!A1:N1",
+    range: "Arqueos_Caja!A1:P1",
     values: [[
       "Fecha Apertura",
       "Fecha Cierre",
@@ -1042,6 +1042,8 @@ async function syncCashSessionsSheet(
       "Nº Tickets",
       "Notas",
       "supabase_id",
+      "Abierta por",
+      "Cerrada por",
     ]],
   });
 
@@ -1062,12 +1064,14 @@ async function syncCashSessionsSheet(
       Math.round(toNum(s.tickets_count, 0)),
       cleanStr(s.notes),
       cleanStr(s.id),
+      cleanStr(s.opened_by_name),
+      cleanStr(s.closed_by_name),
     ];
   });
 
   if (rows.length > 0) {
     batch.userEntered.push({
-      range: `Arqueos_Caja!A2:N${rows.length + 1}`,
+      range: `Arqueos_Caja!A2:P${rows.length + 1}`,
       values: rows,
     });
   }

@@ -20,6 +20,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { computeLiveSessionMetrics } from '../../hooks/useCashRegister';
 import { printZClosureReport } from '../../lib/thermalPrint';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import { useStaffSession } from '../../hooks/useStaffSession';
 import './CashRegisterModal.css';
 
 const DENOMINATIONS = [
@@ -57,6 +58,7 @@ export default function CashRegisterModal({
   orders: externalOrders = null,
 }) {
   const { businessConfig } = useAppSettings();
+  const { activeStaff } = useStaffSession();
   const brandName = businessConfig?.brandName || 'BaChan';
 
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -143,7 +145,11 @@ export default function CashRegisterModal({
   const handleOpenSubmit = async (e) => {
     e.preventDefault();
     setFeedback(null);
-    const res = await onOpenSession({ openingFloat: parseFloat(openingFloat) || 0, notes: openNotes });
+    const res = await onOpenSession({
+      openingFloat: parseFloat(openingFloat) || 0,
+      notes: openNotes,
+      staff: activeStaff,
+    });
     if (res.success) {
       setOpenNotes('');
       setFeedback({ type: 'success', text: 'Caja abierta correctamente.' });
@@ -160,6 +166,7 @@ export default function CashRegisterModal({
       type: movType,
       amount: parseFloat(movAmount) || 0,
       concept: movConcept,
+      staff: activeStaff,
     });
     if (res.success) {
       setMovAmount('');
@@ -175,6 +182,7 @@ export default function CashRegisterModal({
     const res = await onCloseSession(openSession, shiftOrders, {
       countedCash: parseFloat(countedCash) || 0,
       notes: closeNotes,
+      staff: activeStaff,
     });
     if (res.success) {
       if (shouldPrint && res.data) {

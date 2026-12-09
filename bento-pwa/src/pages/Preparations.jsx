@@ -6,6 +6,7 @@ import { useUnits } from '../hooks/useUnits';
 import { usePrepCategories } from '../hooks/usePrepCategories';
 import { useMenuCategories } from '../hooks/useMenuCategories';
 import { useAppSettings } from '../hooks/useAppSettings';
+import { useStaffSession } from '../hooks/useStaffSession';
 import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, ChevronDown, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen } from 'lucide-react';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
@@ -167,6 +168,9 @@ export function Preparations({ mode = 'elaboraciones' }) {
   const { categories: prepCats, reorderCategories: reorderPrepCategories } = usePrepCategories();
   const { categories: menuCats } = useMenuCategories();
   const { operationsUxConfig } = useAppSettings();
+  const { permissions } = useStaffSession();
+  const canViewCosts = Boolean(permissions?.can_view_costs);
+  const canEditRecipes = Boolean(permissions?.can_edit_recipes);
   const [editingRecipe, setEditingRecipe] = useState(null);
   const [activeTabId, setActiveTabId] = useState(isBentoMode ? 'ALL' : null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -418,7 +422,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
               <LayoutGrid size={17} />
             </button>
           </div>
-          {!isBentoMode && (
+          {!isBentoMode && canEditRecipes && (
             <button
               type="button"
               className="btn-reorder-categories"
@@ -429,13 +433,15 @@ export function Preparations({ mode = 'elaboraciones' }) {
               <span>Ordenar</span>
             </button>
           )}
-          <button
-            className="btn-icon-main"
-            onClick={() => handleOpenEditor()}
-            title={isBentoMode ? 'Nuevo Bento / Teishoku' : 'Nueva elaboración'}
-          >
-            <Plus size={24} />
-          </button>
+          {canEditRecipes && (
+            <button
+              className="btn-icon-main"
+              onClick={() => handleOpenEditor()}
+              title={isBentoMode ? 'Nuevo Bento / Teishoku' : 'Nueva elaboración'}
+            >
+              <Plus size={24} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -600,60 +606,70 @@ export function Preparations({ mode = 'elaboraciones' }) {
                   </div>
 
                   <div className="prep-card-footer" onClick={(e) => e.stopPropagation()}>
-                    <div className="prep-card-costs">
-                      <span
-                        className="financial-pill"
-                        title={hasDualSaleCost ? `Coste ración: ${saleCost.toFixed(2)}€ · Sub-receta: ${cost.toFixed(2)}€/kg` : undefined}
-                      >
-                        <span className="pill-label">C:</span>
-                        {hasDualSaleCost ? (
-                          <>
-                            <span>{saleCost.toFixed(2)}€</span>
-                            <span className="financial-pill-sub">({cost.toFixed(2)}€/kg)</span>
-                          </>
-                        ) : (
-                          <span>{cost > 0 ? `${cost.toFixed(2)}€${isWeight ? '/kg' : ''}` : '0.00€'}</span>
-                        )}
-                      </span>
-                      {isPublished && pvp > 0 && (
-                        <span className="financial-pill published-pvp">
-                          <span className="pill-label">PVP:</span>
-                          <span>{pvp.toFixed(2)}€</span>
+                    {canViewCosts ? (
+                      <div className="prep-card-costs">
+                        <span
+                          className="financial-pill"
+                          title={hasDualSaleCost ? `Coste ración: ${saleCost.toFixed(2)}€ · Sub-receta: ${cost.toFixed(2)}€/kg` : undefined}
+                        >
+                          <span className="pill-label">C:</span>
+                          {hasDualSaleCost ? (
+                            <>
+                              <span>{saleCost.toFixed(2)}€</span>
+                              <span className="financial-pill-sub">({cost.toFixed(2)}€/kg)</span>
+                            </>
+                          ) : (
+                            <span>{cost > 0 ? `${cost.toFixed(2)}€${isWeight ? '/kg' : ''}` : '0.00€'}</span>
+                          )}
                         </span>
-                      )}
-                    </div>
+                        {isPublished && pvp > 0 && (
+                          <span className="financial-pill published-pvp">
+                            <span className="pill-label">PVP:</span>
+                            <span>{pvp.toFixed(2)}€</span>
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="prep-card-costs">
+                        <span className="financial-pill" style={{ background: '#f1f5f9', color: '#475569' }}>
+                          Ficha técnica
+                        </span>
+                      </div>
+                    )}
 
-                    <div className="prep-card-actions">
-                      <button
-                        type="button"
-                        className={`tpv-store-btn ${isPublished ? 'active' : ''}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleStore(recipe);
-                        }}
-                        title={isPublished ? `Publicado en TPV · PVP ${pvp.toFixed(2)}€ — Click para despublicar` : 'Publicar en TPV (configura PVP)'}
-                        aria-label={isPublished ? 'Despublicar del TPV' : 'Publicar en TPV'}
-                      >
-                        {saving && publishAction?.id === recipe.id
-                          ? <Loader2 size={16} className="animate-spin" />
-                          : <Store size={16} />}
-                      </button>
+                    {canEditRecipes && (
+                      <div className="prep-card-actions">
+                        <button
+                          type="button"
+                          className={`tpv-store-btn ${isPublished ? 'active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleStore(recipe);
+                          }}
+                          title={isPublished ? `Publicado en TPV · PVP ${pvp.toFixed(2)}€ — Click para despublicar` : 'Publicar en TPV (configura PVP)'}
+                          aria-label={isPublished ? 'Despublicar del TPV' : 'Publicar en TPV'}
+                        >
+                          {saving && publishAction?.id === recipe.id
+                            ? <Loader2 size={16} className="animate-spin" />
+                            : <Store size={16} />}
+                        </button>
 
-                      <span className="prep-action-divider" aria-hidden="true" />
+                        <span className="prep-action-divider" aria-hidden="true" />
 
-                      <button
-                        type="button"
-                        className="prep-delete-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRequestDelete(recipe?.id);
-                        }}
-                        title="Eliminar elaboración"
-                        aria-label={`Eliminar ${recipe?.name || 'elaboración'}`}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          className="prep-delete-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRequestDelete(recipe?.id);
+                          }}
+                          title="Eliminar elaboración"
+                          aria-label={`Eliminar ${recipe?.name || 'elaboración'}`}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </article>
               );
@@ -707,8 +723,37 @@ export function Preparations({ mode = 'elaboraciones' }) {
                         <AllergenBadges allergens={recipe.allergens} size="xs" maxVisible={6} />
                       </div>
                     )}
-                    <div className="prep-list-pills-mobile" onClick={(e) => e.stopPropagation()}>
-                      <span className="financial-pill">
+                    {canViewCosts && (
+                      <div className="prep-list-pills-mobile" onClick={(e) => e.stopPropagation()}>
+                        <span className="financial-pill">
+                          <span className="pill-label">C:</span>
+                          {hasDualSaleCost ? (
+                            <>
+                              <span>{saleCost.toFixed(2)}€</span>
+                              <span className="financial-pill-sub">({cost.toFixed(2)}€/kg)</span>
+                            </>
+                          ) : (
+                            <span>{cost > 0 ? `${cost.toFixed(2)}€${isWeight ? '/kg' : ''}` : '0.00€'}</span>
+                          )}
+                        </span>
+                        {isPublished && pvp > 0 && (
+                          <span className="financial-pill published-pvp">
+                            <span className="pill-label">PVP:</span>
+                            <span>{pvp.toFixed(2)}€</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="prep-list-right" onClick={(e) => e.stopPropagation()}>
+                  {canViewCosts && (
+                    <div className="prep-list-pills-desktop">
+                      <span
+                        className="financial-pill"
+                        title={hasDualSaleCost ? `Coste ración: ${saleCost.toFixed(2)}€ · Sub-receta: ${cost.toFixed(2)}€/kg` : undefined}
+                      >
                         <span className="pill-label">C:</span>
                         {hasDualSaleCost ? (
                           <>
@@ -726,64 +771,41 @@ export function Preparations({ mode = 'elaboraciones' }) {
                         </span>
                       )}
                     </div>
-                  </div>
-                </div>
+                  )}
 
-                <div className="prep-list-right" onClick={(e) => e.stopPropagation()}>
-                  <div className="prep-list-pills-desktop">
-                    <span
-                      className="financial-pill"
-                      title={hasDualSaleCost ? `Coste ración: ${saleCost.toFixed(2)}€ · Sub-receta: ${cost.toFixed(2)}€/kg` : undefined}
-                    >
-                      <span className="pill-label">C:</span>
-                      {hasDualSaleCost ? (
-                        <>
-                          <span>{saleCost.toFixed(2)}€</span>
-                          <span className="financial-pill-sub">({cost.toFixed(2)}€/kg)</span>
-                        </>
-                      ) : (
-                        <span>{cost > 0 ? `${cost.toFixed(2)}€${isWeight ? '/kg' : ''}` : '0.00€'}</span>
-                      )}
-                    </span>
-                    {isPublished && pvp > 0 && (
-                      <span className="financial-pill published-pvp">
-                        <span className="pill-label">PVP:</span>
-                        <span>{pvp.toFixed(2)}€</span>
-                      </span>
-                    )}
-                  </div>
+                  {canEditRecipes && (
+                    <div className="prep-card-actions">
+                      <button
+                        type="button"
+                        className={`tpv-store-btn ${isPublished ? 'active' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleStore(recipe);
+                        }}
+                        title={isPublished ? `Publicado en TPV · PVP ${pvp.toFixed(2)}€ — Click para despublicar` : 'Publicar en TPV (configura PVP)'}
+                        aria-label={isPublished ? 'Despublicar del TPV' : 'Publicar en TPV'}
+                      >
+                        {saving && publishAction?.id === recipe.id
+                          ? <Loader2 size={16} className="animate-spin" />
+                          : <Store size={16} />}
+                      </button>
 
-                  <div className="prep-card-actions">
-                    <button
-                      type="button"
-                      className={`tpv-store-btn ${isPublished ? 'active' : ''}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleToggleStore(recipe);
-                      }}
-                      title={isPublished ? `Publicado en TPV · PVP ${pvp.toFixed(2)}€ — Click para despublicar` : 'Publicar en TPV (configura PVP)'}
-                      aria-label={isPublished ? 'Despublicar del TPV' : 'Publicar en TPV'}
-                    >
-                      {saving && publishAction?.id === recipe.id
-                        ? <Loader2 size={16} className="animate-spin" />
-                        : <Store size={16} />}
-                    </button>
+                      <span className="prep-action-divider" aria-hidden="true" />
 
-                    <span className="prep-action-divider" aria-hidden="true" />
-
-                    <button
-                      type="button"
-                      className="prep-delete-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRequestDelete(recipe?.id);
-                      }}
-                      title="Eliminar elaboración"
-                      aria-label={`Eliminar ${recipe?.name || 'elaboración'}`}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        className="prep-delete-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRequestDelete(recipe?.id);
+                        }}
+                        title="Eliminar elaboración"
+                        aria-label={`Eliminar ${recipe?.name || 'elaboración'}`}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  )}
 
                   <ChevronRight size={16} className="prep-list-chevron" aria-hidden="true" />
                 </div>
@@ -883,6 +905,9 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   
   const initialCost = recipe?.cost_per_portion || 0;
   const { costingConfig, businessConfig } = useAppSettings();
+  const { permissions } = useStaffSession();
+  const canViewCosts = Boolean(permissions?.can_view_costs);
+  const canEditRecipes = Boolean(permissions?.can_edit_recipes);
   const targetMarginPct = Number(costingConfig?.targetMarginPct ?? 70);
   const currency = businessConfig?.currencySymbol || '€';
 
@@ -1214,20 +1239,22 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
           {bentoName || 'Nueva Elaboración'}
         </h2>
 
-        <button
-          disabled={isSaving || isSaved}
-          onClick={handleSave}
-          className={`btn-primary bento-save-btn-top hidden md:inline-flex shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`}
-          style={{ opacity: (isSaving || isSaved) ? 0.8 : 1 }}
-        >
-          {isSaving ? (
-            <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Guardando...</span>
-          ) : isSaved ? (
-            <span className="flex items-center gap-2"><CheckCircle2 size={18} /> ¡Guardado!</span>
-          ) : (
-            <span className="flex items-center gap-2"><Save size={18} /> Guardar Elaboración</span>
-          )}
-        </button>
+        {canEditRecipes && (
+          <button
+            disabled={isSaving || isSaved}
+            onClick={handleSave}
+            className={`btn-primary bento-save-btn-top hidden md:inline-flex shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`}
+            style={{ opacity: (isSaving || isSaved) ? 0.8 : 1 }}
+          >
+            {isSaving ? (
+              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Guardando...</span>
+            ) : isSaved ? (
+              <span className="flex items-center gap-2"><CheckCircle2 size={18} /> ¡Guardado!</span>
+            ) : (
+              <span className="flex items-center gap-2"><Save size={18} /> Guardar Elaboración</span>
+            )}
+          </button>
+        )}
       </div>
 
       <div className="cockpit-grid prep-cockpit">
@@ -1367,6 +1394,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
 
         {/* ZONA DERECHA (Desktop sticky 340px) / TOP+DERECHA (Tablet): Costes + Alérgenos + Datos de Producción */}
         <aside className="cockpit-right-rail">
+          {canViewCosts && (
           <div className="cockpit-zone-costs">
             <div className="cost-summary-card prep-cockpit-cost-card">
               <div className="prep-cost-metrics-row">
@@ -1529,6 +1557,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
               )}
             </div>
           </div>
+          )}
 
           {/* ALÉRGENOS DE LA ELABORACIÓN (HERENCIA + AJUSTE MANUAL) */}
           <div className="cockpit-zone-allergens">
@@ -1816,8 +1845,8 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                   </span>
                   <span className="platos-helper">
                     {yieldScenario === 'weight' && totals.autoPlatosEstimados > 0
-                      ? `Calculado automáticamente: ${Math.round(totals.finalNetYield)} g ÷ ${Math.round(Number(servingWeightG))} g · Coste plato ${totals.saleCostPerPortion.toFixed(2)} €`
-                      : '* Valor informativo, no afecta costes.'}
+                      ? `Calculado automáticamente: ${Math.round(totals.finalNetYield)} g ÷ ${Math.round(Number(servingWeightG))} g${canViewCosts ? ` · Coste plato ${totals.saleCostPerPortion.toFixed(2)} €` : ''}`
+                      : '* Valor informativo de rendimiento en cocina.'}
                   </span>
                 </div>
               </div>
@@ -1869,17 +1898,19 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                   <span>Ver Foto</span>
                 </button>
               )}
-              <button
-                type="button"
-                className="btn-add-item-small"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setOpenSections(prev => ({ ...prev, ingredients: true }));
-                  setShowSelector(true);
-                }}
-              >
-                <Plus size={14} /> Añadir
-              </button>
+              {canEditRecipes && (
+                <button
+                  type="button"
+                  className="btn-add-item-small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenSections(prev => ({ ...prev, ingredients: true }));
+                    setShowSelector(true);
+                  }}
+                >
+                  <Plus size={14} /> Añadir
+                </button>
+              )}
               <span
                 className={`tech-collapsible-chevron ${openSections.ingredients ? 'is-open' : ''}`}
                 aria-hidden="true"
@@ -1961,30 +1992,36 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                     </div>
 
                     {/* COL 3: Pricing and Delete Button */}
-                    <div className="bento-component-right">
-                      <div className="bento-component-pricing text-right">
-                        <span className="bento-component-total-price text-slate-900 font-extrabold text-sm block">
-                          {((normalizeUnit(item.unit) === 'g' || normalizeUnit(item.unit) === 'ml')
-                            ? (item.costPerUnit / 1000) * (item.quantity || 0)
-                            : (item.costPerUnit * (item.quantity || 0))
-                          ).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€
-                        </span>
-                        <span className="bento-component-unit-price text-slate-400 text-[10px] font-semibold mt-0.5 block whitespace-nowrap overflow-hidden">
-                          {item.costPerUnit.toFixed(3)}€/{(normalizeUnit(item.unit) === 'g' || normalizeUnit(item.unit) === 'ml') ? 'kg·l' : 'ud'}
-                        </span>
+                    {(canViewCosts || canEditRecipes) && (
+                      <div className="bento-component-right">
+                        {canViewCosts && (
+                          <div className="bento-component-pricing text-right">
+                            <span className="bento-component-total-price text-slate-900 font-extrabold text-sm block">
+                              {((normalizeUnit(item.unit) === 'g' || normalizeUnit(item.unit) === 'ml')
+                                ? (item.costPerUnit / 1000) * (item.quantity || 0)
+                                : (item.costPerUnit * (item.quantity || 0))
+                              ).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€
+                            </span>
+                            <span className="bento-component-unit-price text-slate-400 text-[10px] font-semibold mt-0.5 block whitespace-nowrap overflow-hidden">
+                              {item.costPerUnit.toFixed(3)}€/{(normalizeUnit(item.unit) === 'g' || normalizeUnit(item.unit) === 'ml') ? 'kg·l' : 'ud'}
+                            </span>
+                          </div>
+                        )}
+                        
+                        {canEditRecipes && (
+                          <button 
+                            onClick={() => {
+                              const targetKey = item._key || item.id || `idx-${index}`;
+                              removeItem(targetKey);
+                            }} 
+                            className="bento-component-delete-btn text-slate-300 hover:text-rose-500 p-1.5 transition-colors"
+                            title="Eliminar ingrediente"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
-                      
-                      <button 
-                        onClick={() => {
-                          const targetKey = item._key || item.id || `idx-${index}`;
-                          removeItem(targetKey);
-                        }} 
-                        className="bento-component-delete-btn text-slate-300 hover:text-rose-500 p-1.5 transition-colors"
-                        title="Eliminar ingrediente"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -2059,25 +2096,27 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
       </div>
 
       {/* FOOTER ACCIÓN FLOTANTE (MÓVIL) */}
-      <div className="floating-save-container md:hidden" style={{ bottom: numPad ? '340px' : '32px', transition: 'bottom 0.3s ease' }}>
-        <button 
-          disabled={isSaving || isSaved}
-          onClick={handleSave}
-          className={`floating-save-btn ${isSaved ? 'saved' : ''}`}
-          style={{ 
-            backgroundColor: isSaved ? '#10b981' : undefined,
-            opacity: (isSaving || isSaved) ? 0.8 : 1
-          }}
-        >
-          {isSaving ? (
-            <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Guardando...</span>
-          ) : isSaved ? (
-            <span className="flex items-center gap-2"><CheckCircle2 size={20} /> Guardado</span>
-          ) : (
-            <span className="flex items-center gap-2"><Save size={20} /> Guardar Elaboración</span>
-          )}
-        </button>
-      </div>
+      {canEditRecipes && (
+        <div className="floating-save-container md:hidden" style={{ bottom: numPad ? '340px' : '32px', transition: 'bottom 0.3s ease' }}>
+          <button 
+            disabled={isSaving || isSaved}
+            onClick={handleSave}
+            className={`floating-save-btn ${isSaved ? 'saved' : ''}`}
+            style={{ 
+              backgroundColor: isSaved ? '#10b981' : undefined,
+              opacity: (isSaving || isSaved) ? 0.8 : 1
+            }}
+          >
+            {isSaving ? (
+              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Guardando...</span>
+            ) : isSaved ? (
+              <span className="flex items-center gap-2"><CheckCircle2 size={20} /> Guardado</span>
+            ) : (
+              <span className="flex items-center gap-2"><Save size={20} /> Guardar Elaboración</span>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* CUSTOM NUMPAD */}
       {numPad && (
