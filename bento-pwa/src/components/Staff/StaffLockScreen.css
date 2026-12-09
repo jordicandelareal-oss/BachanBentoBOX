@@ -239,20 +239,17 @@
   height: clamp(88px, 13vh, 128px);
 }
 
-.sls-wordmark-img {
+.sls-wordmark-anim {
   position: relative;
-  width: clamp(230px, 36vw, 430px);
-  max-width: 88vw;
+  width: clamp(230px, 38vw, 460px);
+  max-width: 90vw;
   height: auto;
-  object-fit: contain;
-  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.55));
-  user-select: none;
   transition: width 0.34s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
 }
 
-.sls-logo-hero.is-compact .sls-wordmark-img {
-  width: clamp(148px, 22vw, 220px);
-  opacity: 0.92;
+.sls-logo-hero.is-compact .sls-wordmark-anim {
+  width: clamp(150px, 23vw, 224px);
+  opacity: 0.94;
 }
 
 .sls-loading-wrap {
@@ -665,8 +662,8 @@
     height: clamp(205px, 29vh, 275px);
   }
 
-  .sls-wordmark-img {
-    width: clamp(220px, 76vw, 310px);
+  .sls-wordmark-anim {
+    width: clamp(230px, 80vw, 320px);
   }
 
   .sls-logo-hero.is-compact .sls-logo-img {
@@ -674,7 +671,7 @@
     height: clamp(76px, 11vh, 104px);
   }
 
-  .sls-logo-hero.is-compact .sls-wordmark-img {
+  .sls-logo-hero.is-compact .sls-wordmark-anim {
     width: clamp(148px, 48vw, 196px);
   }
 
@@ -715,7 +712,7 @@
     height: 72px;
   }
 
-  .sls-logo-hero.is-compact .sls-wordmark-img {
+  .sls-logo-hero.is-compact .sls-wordmark-anim {
     width: 140px;
   }
 
