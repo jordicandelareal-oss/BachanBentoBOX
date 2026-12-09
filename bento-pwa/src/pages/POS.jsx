@@ -27,11 +27,18 @@ import {
   Cake,
   AlertTriangle,
   UserCheck,
-  ShieldAlert
+  ShieldAlert,
+  LockOpen,
+  Lock,
+  Printer,
+  ChefHat
 } from 'lucide-react';
 import { getCustomers, checkBirthdayStatus } from '../lib/customerService';
 import { ALLERGENS, ALLERGEN_MAP, matchCustomerAllergens, normalizeAllergenList } from '../lib/allergens';
 import { AllergenBadges, AllergenIcon, AllergenLegend } from '../components/Common/AllergenBadges';
+import { useCashRegister } from '../hooks/useCashRegister';
+import CashRegisterModal from '../components/POS/CashRegisterModal';
+import { printKitchenTicket, printCustomerReceipt } from '../lib/thermalPrint';
 
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, TouchSensor, MouseSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -191,6 +198,18 @@ export default function POS() {
   
   const { businessConfig } = useAppSettings();
   const tpvTaxRatePct = Number(businessConfig?.tpvTaxRatePct ?? 10);
+  const brandName = businessConfig?.brandName || 'BaChan';
+
+  const {
+    openSession: cashOpenSession,
+    closedSessions: cashClosedSessions,
+    saving: cashSaving,
+    startSession: startCashSession,
+    registerMovement: registerCashMovement,
+    closeCurrentSession: closeCashSession,
+  } = useCashRegister();
+  const [cashModal, setCashModal] = useState({ open: false, tab: 'close' });
+  const [lastSavedOrder, setLastSavedOrder] = useState(null);
 
   // New Workflow States
   const [customerName, setCustomerName] = useState('');
@@ -641,18 +660,18 @@ export default function POS() {
 
       if (action === 'charge') {
         await deductStockForOrder(orderData);
+        setLastSavedOrder(orderData);
         setSaleSuccess(true);
         fetchTicketSeq();
-        setTimeout(() => {
-          setSaleSuccess(false);
-          setShowCheckout(false);
-          setCart([]);
-          setCustomerName('');
-          setSelectedCustomerObj(null);
-          setActiveOrderId(null);
-          setDeliveryCost(3.00);
-          setDeliveryInput('3.00');
-        }, 1500);
+        if (viewSettings.autoPrintKitchen) {
+          printKitchenTicket(orderData, { brandName });
+        }
+        setCart([]);
+        setCustomerName('');
+        setSelectedCustomerObj(null);
+        setActiveOrderId(null);
+        setDeliveryCost(3.00);
+        setDeliveryInput('3.00');
       } else {
         setCart([]);
         setCustomerName('');
@@ -718,6 +737,20 @@ export default function POS() {
                 <h1 className="pos-logo-text">BaChan <span className="pos-logo-accent">POS</span></h1>
              </div>
              <div className="pos-header-actions">
+                <button
+                  type="button"
+                  onClick={() => setCashModal({ open: true, tab: cashOpenSession ? 'close' : 'open' })}
+                  className="pos-allergen-btn"
+                  style={{
+                    background: cashOpenSession ? '#ecfdf5' : '#fff7ed',
+                    color: cashOpenSession ? '#047857' : '#c2410c',
+                    border: cashOpenSession ? '1.5px solid #a7f3d0' : '1.5px solid #fed7aa',
+                  }}
+                  title={cashOpenSession ? 'Caja abierta: abrir arqueo, movimientos o Cierre Z' : 'Caja cerrada: pulsar para abrir turno'}
+                >
+                  {cashOpenSession ? <LockOpen size={15} /> : <Lock size={15} />}
+                  <span>{cashOpenSession ? 'Caja Abierta · Arqueo' : 'Abrir Caja'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowAllergenPanel(prev => !prev)}
@@ -1280,8 +1313,39 @@ export default function POS() {
                {saleSuccess ? (
                  <div className="pos-success-body">
                     <div className="pos-success-icon"><CheckCircle2 size={56}/></div>
-                    <h2 className="pos-modal-title">¡LISTO!</h2>
-                    <p className="pos-modal-subtitle">Venta registrada</p>
+                    <h2 className="pos-modal-title">¡VENTA REGISTRADA!</h2>
+                    <p className="pos-modal-subtitle">
+                      {lastSavedOrder?.ticket_number ? `Ticket #${String(lastSavedOrder.ticket_number).split('-').pop()}` : 'Cobro completado'} · {(Number(lastSavedOrder?.total) || 0).toFixed(2)}€
+                    </p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', width: '100%', marginTop: '20px' }}>
+                      <button
+                        type="button"
+                        className="pos-btn pos-btn-marchar"
+                        style={{ padding: '14px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                        onClick={() => lastSavedOrder && printKitchenTicket(lastSavedOrder, { brandName })}
+                      >
+                        <ChefHat size={18} /> Comanda Cocina
+                      </button>
+                      <button
+                        type="button"
+                        className="pos-btn pos-btn-cobrar"
+                        style={{ padding: '14px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                        onClick={() => lastSavedOrder && printCustomerReceipt(lastSavedOrder, { brandName, taxRatePct: tpvTaxRatePct })}
+                      >
+                        <Printer size={18} /> Ticket / Cajón
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="pos-btn-back-checkout"
+                      style={{ marginTop: '14px' }}
+                      onClick={() => {
+                        setSaleSuccess(false);
+                        setShowCheckout(false);
+                      }}
+                    >
+                      Nuevo Pedido
+                    </button>
                  </div>
                ) : (
                  <div className="pos-modal-body">
@@ -1430,6 +1494,16 @@ export default function POS() {
                      </button>
                   </div>
 
+                  <div className="pos-settings-group" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                     <label className="pos-label">Imprimir Comanda al Cobrar (80mm)</label>
+                     <button 
+                       onClick={() => setViewSettings({...viewSettings, autoPrintKitchen: !viewSettings.autoPrintKitchen})}
+                       className={`pos-toggle-btn ${viewSettings.autoPrintKitchen ? 'active' : ''}`}
+                     >
+                        <div className="pos-toggle-thumb" />
+                     </button>
+                  </div>
+
                   <div className="pos-settings-group">
                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <label className="pos-label">Tamaño Fuente</label>
@@ -1507,6 +1581,19 @@ export default function POS() {
           onApply={() => setShowDiscountModal(false)}
         />
       )}
+
+      {/* MODAL DE CONTROL DE CAJA (APERTURA, MOVIMIENTOS, ARQUEO Z) */}
+      <CashRegisterModal
+        isOpen={cashModal.open}
+        initialTab={cashModal.tab}
+        onClose={() => setCashModal(prev => ({ ...prev, open: false }))}
+        openSession={cashOpenSession}
+        closedSessions={cashClosedSessions}
+        saving={cashSaving}
+        onOpenSession={startCashSession}
+        onRegisterMovement={registerCashMovement}
+        onCloseSession={closeCashSession}
+      />
 
     </div>
   );

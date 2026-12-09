@@ -147,6 +147,8 @@ export default function CatalogSettings() {
   const [sheetsLoading, setSheetsLoading] = useState(false);
   const [sheetsActionMode, setSheetsActionMode] = useState(null);
   const [confirmFullSync, setConfirmFullSync] = useState(false);
+  const [confirmArchiveTests, setConfirmArchiveTests] = useState(false);
+  const [archivingTests, setArchivingTests] = useState(false);
 
   useEffect(() => { setNavDraft(navigationConfig); }, [navigationConfig]);
   useEffect(() => { setCostingDraft(costingConfig); }, [costingConfig]);
@@ -338,6 +340,25 @@ export default function CatalogSettings() {
     const res = await updateSetting('mrp_stock_config', mrpDraft);
     if (res.success) showToast('Reglas de cobertura MRP y redondeo guardadas');
     else showToast('Error al guardar reglas MRP: ' + res.error, 'error');
+  };
+
+  const handleArchiveTestTickets = async () => {
+    setArchivingTests(true);
+    try {
+      const { data, error } = await supabase.rpc('archive_test_orders');
+      if (error) throw error;
+      const cnt = Number(data?.archived_count || 0);
+      showToast(
+        cnt > 0
+          ? `Se archivaron ${cnt} ticket(s) de prueba sin alterar el inventario.`
+          : 'El historial ya está limpio: no se encontraron tickets de prueba.'
+      );
+    } catch (err) {
+      showToast('Error al limpiar tickets de prueba: ' + err.message, 'error');
+    } finally {
+      setArchivingTests(false);
+      setConfirmArchiveTests(false);
+    }
   };
 
   // ── Handlers: Salud y Sync Google Sheets ─────────────────────────
@@ -1499,6 +1520,22 @@ export default function CatalogSettings() {
               </button>
             </div>
 
+            <div className="settings-toggle-row">
+              <div>
+                <strong>Saneamiento seguro de tickets de prueba</strong>
+                <p>Archiva pedidos de prueba (ERR, NULL, Mantenimiento, Test) sin tocar el stock actual de inventario.</p>
+              </div>
+              <button
+                type="button"
+                className="settings-btn-danger-outline"
+                disabled={archivingTests}
+                onClick={() => setConfirmArchiveTests(true)}
+              >
+                {archivingTests ? <Loader2 size={15} className="settings-spin" /> : <Trash2 size={15} />}
+                <span>Limpiar tickets de prueba</span>
+              </button>
+            </div>
+
             <div className="settings-card-footer">
               <button type="submit" className="settings-btn-primary" disabled={savingKey === 'operations_ux_config'}>
                 {savingKey === 'operations_ux_config' ? <Loader2 size={16} className="settings-spin" /> : <Save size={16} />}
@@ -1683,6 +1720,15 @@ export default function CatalogSettings() {
         title="¿Lanzar resincronización completa?"
         message="Reescribirá y reconciliará proveedores, insumos, sub-recetas y recetas en 'Bachan Escandallos'. Úsalo solo si notas desajustes en la hoja."
         confirmText="RESINCRONIZAR"
+        cancelText="CANCELAR"
+      />
+      <ConfirmationModal
+        isOpen={confirmArchiveTests}
+        onClose={() => setConfirmArchiveTests(false)}
+        onConfirm={handleArchiveTestTickets}
+        title="¿Limpiar tickets de prueba?"
+        message="Archivará de forma segura los tickets de prueba (ERR, NULL, Mantenimiento, Test) para que no aparezcan en el historial ni en las métricas, sin modificar el stock actual de insumos."
+        confirmText="LIMPIAR PRUEBAS"
         cancelText="CANCELAR"
       />
     </div>

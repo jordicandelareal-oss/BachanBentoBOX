@@ -42,6 +42,7 @@ import {
 
 import StockMrpPanel from '../components/Analytics/StockMrpPanel';
 import FinancialControlPanel from '../components/Analytics/FinancialControlPanel';
+import SalesHistoryPanel from '../components/Analytics/SalesHistoryPanel';
 import '../styles/Common.css';
 import './BusinessAnalytics.css';
 
@@ -753,7 +754,11 @@ export default function BusinessAnalytics() {
             )}
           </div>
 
-          {/* ── Historial de Ventas ────────────── */}
+          {/* Fin bloque rankings/BCG */}
+        </>
+      )}
+
+          {/* ── Historial de Ventas y Control de Caja (Agrupado por Jornada, siempre visible) ── */}
           <div className="analytics-accordion-section mt-8">
             <button className="accordion-trigger" onClick={() => toggleSection('history')}>
               <div className="flex items-center gap-3">
@@ -761,8 +766,8 @@ export default function BusinessAnalytics() {
                   <ShoppingBag size={18} />
                 </div>
                 <div className="text-left">
-                  <h2 className="accordion-title">Historial de Ventas</h2>
-                  <p className="accordion-subtitle">Tickets de venta cobrados en este periodo</p>
+                  <h2 className="accordion-title">Historial de Ventas y Caja</h2>
+                  <p className="accordion-subtitle">Tickets agrupados por jornada, filtros rápidos, impresión 80mm y arqueo Z</p>
                 </div>
               </div>
               {expanded.history ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
@@ -770,103 +775,14 @@ export default function BusinessAnalytics() {
 
             {expanded.history && (
               <div className="accordion-content scale-in pt-4">
-                <div className="ranking-list" style={{ gap: 0 }}>
-                  {filteredOrders.filter(o => ['completed', 'paid', 'delivered', 'finalizado'].includes(o.status)).length > 0 && (
-                    <div className="flex items-center px-2 py-3 border-b-2 border-slate-200 text-[8px] lg:text-[10px] font-black text-slate-400 uppercase tracking-widest bg-slate-50 rounded-t-xl shrink-0">
-                      <div style={{ flexBasis: '18%' }}>Fecha/Hora</div>
-                      <div style={{ flexBasis: '26%' }}>Cliente & Ticket</div>
-                      <div style={{ flexBasis: '16%' }} className="text-center">Método</div>
-                      <div style={{ flexBasis: '12%' }} className="text-right">Desc.</div>
-                      <div style={{ flexBasis: '14%' }} className="text-right pr-2">Total</div>
-                      <div style={{ flexBasis: '14%' }} className="text-center">Acción</div>
-                    </div>
-                  )}
-
-                  {filteredOrders
-                    .filter(o => ['completed', 'paid', 'delivered', 'finalizado'].includes(o.status))
-                    .map((order, index) => {
-                      const getPaymentStyles = (method) => {
-                        switch(method) {
-                          case 'bizum': return { bg: '#eff6ff', color: '#1d4ed8', label: 'Bizum' };
-                          case 'cash': return { bg: '#f0fdf4', color: '#15803d', label: 'Efectivo' };
-                          case 'card': return { bg: '#faf5ff', color: '#7e22ce', label: 'Tarjeta' };
-                          default: return { bg: '#f8fafc', color: '#64748b', label: 'Otro' };
-                        }
-                      };
-                      const pStyles = getPaymentStyles(order.payment_method);
-                      const discount = Number(order.discount_amount || 0);
-
-                      const formattedDate = `${new Date(order.created_at).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })} ${new Date(order.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-                      const ticketShort = order.ticket_number?.split('-').pop();
-
-                      return (
-                        <div 
-                          key={order.id} 
-                          className={`flex justify-between items-center px-2 py-3 border-b border-slate-100 last:border-0 hover:bg-sky-50/70 transition-colors w-full group ${index % 2 !== 0 ? 'bg-slate-50/60' : 'bg-white'}`}
-                        >
-                          {/* 1. Fecha y Hora */}
-                          <div className="text-[9px] lg:text-xs text-slate-500 font-bold whitespace-nowrap overflow-hidden text-ellipsis pr-2" style={{ flexBasis: '18%', flexShrink: 0 }}>
-                            {formattedDate}
-                          </div>
-                          
-                          {/* 2. Cliente + #Ticket */}
-                          <div className="text-[10px] lg:text-sm font-black text-slate-800 uppercase truncate pr-2" style={{ flexBasis: '26%', flexShrink: 1, minWidth: 0 }}>
-                            {order.customer_name || 'Mostrador'} <span className="text-slate-400 font-bold">#{ticketShort}</span>
-                          </div>
-
-                          {/* 3. Tipo de Pago */}
-                          <div className="text-center px-1" style={{ flexBasis: '16%', flexShrink: 0 }}>
-                            <span 
-                              className="px-2 lg:px-3 py-1 rounded-full text-[8px] lg:text-[10px] font-black uppercase tracking-widest whitespace-nowrap inline-block"
-                              style={{ backgroundColor: pStyles.bg, color: pStyles.color }}
-                            >
-                              {pStyles.label}
-                            </span>
-                          </div>
-
-                          {/* 4. Descuento */}
-                          <div className="text-right pr-2" style={{ flexBasis: '12%', flexShrink: 0 }}>
-                            {discount > 0 ? (
-                              <span className="text-[9px] lg:text-[11px] font-bold text-red-500">-{discount.toFixed(2)}€</span>
-                            ) : (
-                              <span className="text-[9px] lg:text-[11px] font-bold text-slate-300">-</span>
-                            )}
-                          </div>
-
-                          {/* 5. Importe Total */}
-                          <div className="text-right whitespace-nowrap pr-2" style={{ flexBasis: '14%', flexShrink: 0 }}>
-                            <div className="text-[11px] lg:text-base font-black text-slate-900">
-                              {Number(order.total).toFixed(2)}€
-                            </div>
-                          </div>
-
-                          {/* 6. Acción Editar Ticket */}
-                          <div className="text-center px-1" style={{ flexBasis: '14%', flexShrink: 0 }}>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditOrder(order)}
-                              className="btn-edit-ticket-row"
-                              title="Editar cliente y datos del ticket"
-                            >
-                              <Pencil size={11} />
-                              <span className="text-[9px] lg:text-[11px] font-bold">Editar</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  
-                  {filteredOrders.filter(o => ['completed', 'paid', 'delivered', 'finalizado'].includes(o.status)).length === 0 && (
-                    <div className="text-center py-20 bg-slate-50/50 rounded-[2rem] border border-dashed border-slate-100 text-slate-300 font-bold text-xs uppercase tracking-[4px] italic">
-                       No hay ventas registradas
-                    </div>
-                  )}
-                </div>
+                <SalesHistoryPanel
+                  orders={orders}
+                  onEditOrder={handleOpenEditOrder}
+                  onRefreshOrders={fetchData}
+                />
               </div>
             )}
           </div>
-        </>
-      )}
         </>
       )}
 

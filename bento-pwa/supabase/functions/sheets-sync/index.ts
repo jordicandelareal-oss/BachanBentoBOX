@@ -1008,6 +1008,71 @@ async function syncFinancialControlSheet(
   });
 }
 
+async function syncCashSessionsSheet(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  batch: BatchCollector
+) {
+  const { data: sessions, error } = await supabase
+    .from("cash_register_sessions")
+    .select("*")
+    .eq("status", "closed")
+    .order("closed_at", { ascending: false })
+    .limit(400);
+
+  if (error) throw error;
+
+  const fmtDt = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleString("es-ES", { timeZone: "Europe/Madrid" }) : "";
+
+  batch.raw.push({
+    range: "Arqueos_Caja!A1:N1",
+    values: [[
+      "Fecha Apertura",
+      "Fecha Cierre",
+      "Fondo Inicial (€)",
+      "Ventas Efectivo (€)",
+      "Ventas Bizum (€)",
+      "Ventas Tarjeta (€)",
+      "Entradas/Salidas (€)",
+      "Efectivo Esperado (€)",
+      "Efectivo Contado (€)",
+      "Descuadre (€)",
+      "Total Facturado (€)",
+      "Nº Tickets",
+      "Notas",
+      "supabase_id",
+    ]],
+  });
+
+  const rows = (sessions || []).map((s: Record<string, unknown>) => {
+    const netMovements = toNum(s.cash_in, 0) - toNum(s.cash_out, 0);
+    return [
+      fmtDt(s.opened_at as string | null),
+      fmtDt(s.closed_at as string | null),
+      toNum(s.opening_float, 0),
+      toNum(s.cash_sales, 0),
+      toNum(s.bizum_sales, 0),
+      toNum(s.card_sales, 0),
+      netMovements,
+      toNum(s.expected_cash, 0),
+      toNum(s.counted_cash, 0),
+      toNum(s.discrepancy, 0),
+      toNum(s.total_sales, 0),
+      Math.round(toNum(s.tickets_count, 0)),
+      cleanStr(s.notes),
+      cleanStr(s.id),
+    ];
+  });
+
+  if (rows.length > 0) {
+    batch.userEntered.push({
+      range: `Arqueos_Caja!A2:N${rows.length + 1}`,
+      values: rows,
+    });
+  }
+}
+
 async function syncRecipeEvent(
   // deno-lint-ignore no-explicit-any
   supabase: any,
@@ -1582,6 +1647,21 @@ serve(async (req) => {
       );
     }
 
+    if (mode === "cash_sessions_sync") {
+      await syncCashSessionsSheet(supabase, batch);
+      await transport.batchWrite(batch.raw, batch.userEntered);
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          mode: "cash_sessions_sync",
+          transport: transport.kind,
+          timestamp_madrid: ts,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (mode === "full_sync") {
       // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), MRP (Insumos!AR1:AS2), Tipo de cocción (Recetas!AD4), Coste Ración Carta (Recetas!AE4) y KPIs Proveedores (Proveedores!N1:P1)
       batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
@@ -1620,6 +1700,7 @@ serve(async (req) => {
         await syncRecipeEvent(supabase, index, batch, formulas, r.id, "UPSERT", ts);
       }
       await syncFinancialControlSheet(supabase, batch, ts);
+      await syncCashSessionsSheet(supabase, batch);
 
       await transport.batchWrite(batch.raw, batch.userEntered);
 
@@ -1662,6 +1743,8 @@ serve(async (req) => {
           await syncRecipeEvent(supabase, index, batch, formulas, job.entity_id, job.operation, ts);
         } else if (job.entity_type === "financial") {
           await syncFinancialControlSheet(supabase, batch, ts);
+        } else if (job.entity_type === "cash_session") {
+          await syncCashSessionsSheet(supabase, batch);
         }
         succeededIds.push(job.id);
       } catch (err) {

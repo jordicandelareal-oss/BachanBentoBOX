@@ -1,0 +1,528 @@
+/* ═══════════════════════════════════════════════════════════════
+   SALESHISTORYPANEL.CSS — Historial Vertical por Jornada (Sin Zigzag)
+   ═══════════════════════════════════════════════════════════════ */
+
+.sales-history-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ─── Banner Estado de Caja ───────────────────────────────────── */
+.sales-cash-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.sales-cash-banner.is-open {
+  border-color: #a7f3d0;
+  background: #f0fdf9;
+}
+
+.sales-cash-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sales-cash-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.sales-cash-dot.is-open {
+  background: #10b981;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2);
+}
+
+.sales-cash-dot.is-closed {
+  background: #94a3b8;
+}
+
+.sales-cash-info strong {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.sales-cash-info span {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.sales-cash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sales-cash-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 11px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.sales-cash-btn.is-primary {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.sales-cash-btn.is-open-cta {
+  background: #059669;
+  color: #ffffff;
+}
+
+.sales-cash-btn.is-outline {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+/* ─── Filtros y Resumen Activo ────────────────────────────────── */
+.sales-filters-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sales-filters-top,
+.sales-filters-sub {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.sales-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 8px 12px;
+  color: #64748b;
+  flex: 1;
+  min-width: 220px;
+  max-width: 380px;
+}
+
+.sales-search-box input {
+  border: none;
+  background: transparent;
+  outline: none;
+  width: 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.sales-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.sales-filter-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #64748b;
+  margin-right: 2px;
+}
+
+.sales-pill-btn {
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sales-pill-btn.is-sm {
+  padding: 5px 10px;
+  font-size: 0.73rem;
+}
+
+.sales-pill-btn.active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+
+.sales-custom-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.sales-custom-range input {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  font-weight: 700;
+}
+
+.sales-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+
+@media (min-width: 780px) {
+  .sales-summary-strip {
+    grid-template-columns: 1.5fr repeat(5, minmax(0, 1fr));
+  }
+}
+
+.sales-summary-metric {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sales-summary-metric.is-main {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+
+.sales-summary-metric span {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.sales-summary-metric.is-main span { color: #7dd3fc; }
+
+.sales-summary-metric strong {
+  font-size: 1rem;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.sales-summary-metric.is-main strong { color: #ffffff; font-size: 1.12rem; }
+.sales-summary-metric strong.is-cash { color: #047857; }
+.sales-summary-metric strong.is-bizum { color: #1d4ed8; }
+.sales-summary-metric strong.is-card { color: #7e22ce; }
+
+/* ─── Listado Vertical Único por Jornada ──────────────────────── */
+.sales-days-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.sales-day-card {
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 18px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.sales-day-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  background: #f8fafc;
+  cursor: pointer;
+  user-select: none;
+  min-height: 52px;
+}
+
+.sales-day-header:hover {
+  background: #f1f5f9;
+}
+
+.sales-day-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.sales-day-title {
+  font-size: 0.94rem;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.sales-day-count {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.sales-day-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.sales-day-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sales-pay-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.sales-pay-pill.is-cash { background: #ecfdf5; color: #047857; }
+.sales-pay-pill.is-bizum { background: #eff6ff; color: #1d4ed8; }
+.sales-pay-pill.is-card { background: #faf5ff; color: #7e22ce; }
+.sales-pay-pill.is-other { background: #f1f5f9; color: #475569; }
+
+.sales-day-total {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.sales-day-chevron {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sales-day-chevron svg {
+  transition: transform 0.2s ease;
+}
+
+.sales-day-chevron.is-open svg {
+  transform: rotate(180deg);
+}
+
+/* ─── Filas de Ticket (1 columna limpia) ──────────────────────── */
+.sales-day-rows {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #e2e8f0;
+}
+
+.sales-ticket-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid #f1f5f9;
+  transition: background-color 0.15s ease;
+}
+
+.sales-ticket-row:last-child {
+  border-bottom: none;
+}
+
+.sales-ticket-row:hover {
+  background: #f8fafc;
+}
+
+@media (min-width: 900px) {
+  .sales-ticket-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+}
+
+.sales-ticket-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sales-ticket-top-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sales-ticket-time {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-ticket-num {
+  font-size: 0.78rem;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.sales-ticket-customer {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.sales-channel-badge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.sales-channel-badge.is-local { background: #f0f9ff; color: #0369a1; }
+.sales-channel-badge.is-takeaway { background: #fffbeb; color: #b45309; }
+.sales-channel-badge.is-delivery { background: #fdf2f8; color: #be185d; }
+
+.sales-ticket-dishes {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.sales-ticket-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sales-discount-pill {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #fff1f2;
+  color: #be123c;
+}
+
+.sales-ticket-total {
+  font-size: 1rem;
+  font-weight: 900;
+  color: #0f172a;
+  min-width: 72px;
+  text-align: right;
+}
+
+.sales-ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sales-row-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sales-row-btn:hover {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+
+.sales-row-btn.is-danger {
+  color: #be123c;
+  border-color: #fecdd3;
+  background: #fff1f2;
+}
+
+.sales-row-btn.is-danger:hover {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #ffffff;
+}
+
+.sales-empty-state {
+  padding: 48px 20px;
+  text-align: center;
+  color: #94a3b8;
+  background: #ffffff;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.sales-empty-state p {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
