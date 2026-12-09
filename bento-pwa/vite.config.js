@@ -16,7 +16,7 @@ export default defineConfig({
         // Cambiar este prefijo fuerza a TODOS los Service Workers instalados
         // a invalidar sus cachés y descargar la versión más reciente.
         // Imprescindible cuando el SW antiguo sigue sirviendo código roto.
-        cacheId: 'BACHAN_CACHE_FINAL_V47',
+        cacheId: 'BACHAN_CACHE_FINAL_V48',
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api/, /\/supabase\//],
@@ -47,12 +47,13 @@ export default defineConfig({
         ]
       },
       includeAssets: [
-        'favicon.ico',
-        'apple-touch-icon.png',
-        'mask-icon.svg',
+        'favicon.svg',
+        'logo-bachan.png',
         'logo-bachan-teishoku.png',
         'bachan-wordmark-white.png',
         'bachan-header-logo.png',
+        'pwa-192x192.png',
+        'pwa-512x512.png',
       ],
       manifest: {
         name: 'BaChan POS & ERP',

@@ -46,6 +46,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
 
   // Estado de selección
   const [selectedMember, setSelectedMember] = useState(null);
+  const [failedAvatars, setFailedAvatars] = useState({});
 
   // Estado de PIN
   const [pin, setPin] = useState('');
@@ -277,8 +278,14 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                     }}
                   >
                     <div className="sls-tile-square">
-                      {member.avatar_url ? (
-                        <img src={member.avatar_url} alt={member.name} />
+                      {member.avatar_url && !failedAvatars[member.id] ? (
+                        <img
+                          src={member.avatar_url}
+                          alt={member.name}
+                          onError={() =>
+                            setFailedAvatars((prev) => ({ ...prev, [member.id]: true }))
+                          }
+                        />
                       ) : (
                         <span>{member.avatar_emoji || member.name.slice(0, 2).toUpperCase()}</span>
                       )}
@@ -310,10 +317,16 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                         '--tile-color': selectedMember.avatar_color || '#1e293b',
                       }}
                     >
-                      {selectedMember.avatar_url ? (
-                        <img src={selectedMember.avatar_url} alt={selectedMember.name} />
+                      {selectedMember.avatar_url && !failedAvatars[selectedMember.id] ? (
+                        <img
+                          src={selectedMember.avatar_url}
+                          alt={selectedMember.name}
+                          onError={() =>
+                            setFailedAvatars((prev) => ({ ...prev, [selectedMember.id]: true }))
+                          }
+                        />
                       ) : (
-                        <span>{selectedMember.avatar_emoji || '👤'}</span>
+                        <span>{selectedMember.avatar_emoji || selectedMember.name?.slice(0, 2).toUpperCase() || '👤'}</span>
                       )}
                     </div>
                     <div className="sls-pin-identity">

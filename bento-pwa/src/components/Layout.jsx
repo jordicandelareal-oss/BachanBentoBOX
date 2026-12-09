@@ -66,6 +66,7 @@ export default function Layout() {
   const [authLoading, setAuthLoading] = useState(false)
   const [authError, setAuthError] = useState('')
   const [accessKey, setAccessKey] = useState('')
+  const [headerAvatarError, setHeaderAvatarError] = useState(false)
   const [clickCount, setClickCount] = useState(0)
 
   // Auto-validate via URL solo si la llave de transición está habilitada
@@ -77,6 +78,10 @@ export default function Layout() {
       window.location.href = '/'
     }
   }, [allowLegacyMasterKey])
+
+  useEffect(() => {
+    setHeaderAvatarError(false)
+  }, [activeStaff?.avatar_url])
 
   // Si el operario activo no tiene permiso en Home ('/'), llevarlo a su ruta inicial
   useEffect(() => {
@@ -419,10 +424,14 @@ export default function Layout() {
                   className="staff-header-avatar"
                   style={{ background: activeStaff.avatar_color || '#0c1c2e' }}
                 >
-                  {activeStaff.avatar_url ? (
-                    <img src={activeStaff.avatar_url} alt={activeStaff.name} />
+                  {activeStaff.avatar_url && !headerAvatarError ? (
+                    <img
+                      src={activeStaff.avatar_url}
+                      alt={activeStaff.name}
+                      onError={() => setHeaderAvatarError(true)}
+                    />
                   ) : (
-                    activeStaff.avatar_emoji || '👤'
+                    activeStaff.avatar_emoji || activeStaff.name?.slice(0, 2).toUpperCase() || '👤'
                   )}
                 </span>
                 <span className="staff-header-meta">
