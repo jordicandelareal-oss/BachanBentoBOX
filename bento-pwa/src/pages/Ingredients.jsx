@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useIngredients } from '../hooks/useIngredients';
 import { supabase } from '../lib/supabaseClient';
-import { Carrot, Search, Plus, AlertCircle, Trash2, LayoutGrid, CheckCircle2, ArrowUpDown, ShieldAlert, ShoppingBasket } from 'lucide-react';
+import { Carrot, Search, Plus, AlertCircle, Trash2, LayoutGrid, CheckCircle2, ArrowUpDown, ShieldAlert, ShoppingBasket, Store } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import CategoryOrderModal from '../components/Common/CategoryOrderModal';
 import { AllergenBadges } from '../components/Common/AllergenBadges';

@@ -180,13 +180,6 @@ function SortableProduct({ id, isEmpty, children, onCardClick }) {
       >
         {children}
       </div>
-      {/* TOAST NO BLOQUEANTE DE TPV (RED, RONDAS, CONFLICTOS, IMPRESIÓN) */}
-      {posToast && (
-        <div className={`pos-toast-banner is-${posToast.type || 'info'}`} role="status">
-          <span>{posToast.message}</span>
-        </div>
-      )}
-
     </div>
   );
 }
@@ -3180,13 +3173,6 @@ function DiscountModal({ value, type, onValueChange, onTypeChange, onClose, onAp
           </div>
         </div>
       </div>
-      {/* TOAST NO BLOQUEANTE DE TPV (RED, RONDAS, CONFLICTOS, IMPRESIÓN) */}
-      {posToast && (
-        <div className={`pos-toast-banner is-${posToast.type || 'info'}`} role="status">
-          <span>{posToast.message}</span>
-        </div>
-      )}
-
     </div>
   );
 }
