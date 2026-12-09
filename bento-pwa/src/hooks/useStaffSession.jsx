@@ -6,6 +6,13 @@ import {
   normalizePermissions,
   getFirstAllowedRoute,
 } from '../lib/staffPermissions';
+import {
+  OFFLINE_KEYS,
+  idbGet,
+  idbSet,
+  isNetworkError,
+  verifyStaffPinOffline,
+} from '../lib/offlineStore';
 
 const STAFF_SESSION_KEY = 'bachan_active_staff_v1';
 
@@ -55,17 +62,47 @@ export function StaffSessionProvider({ children }) {
 
   const fetchDirectoryAndRoles = useCallback(async ({ includeInactive = false } = {}) => {
     try {
-      const [dirRes, rolesRes] = await Promise.all([
+      // Hidratar inmediatamente desde IndexedDB para soporte offline instantáneo
+      const [cachedDir, cachedRoles] = await Promise.all([
+        idbGet(OFFLINE_KEYS.STAFF_DIRECTORY, null),
+        idbGet(OFFLINE_KEYS.STAFF_ROLES, null),
+      ]);
+      if (Array.isArray(cachedDir) && cachedDir.length > 0) {
+        setDirectory((prev) => (prev.length === 0 ? cachedDir : prev));
+      }
+      if (Array.isArray(cachedRoles) && cachedRoles.length > 0) {
+        setRoles((prev) => (prev.length === 0 ? cachedRoles : prev));
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+
+      const [dirRes, rolesRes, verifRes] = await Promise.all([
         supabase.rpc('list_staff_directory', { p_include_inactive: includeInactive }),
         supabase.from('staff_roles').select('*').order('sort_order', { ascending: true }),
+        supabase.rpc('get_offline_pin_verifiers'),
       ]);
 
       if (!dirRes.error && Array.isArray(dirRes.data)) {
         setDirectory(dirRes.data);
+        idbSet(OFFLINE_KEYS.STAFF_DIRECTORY, dirRes.data);
+      }
+
+      if (!verifRes.error && Array.isArray(verifRes.data)) {
+        const existingMap = (await idbGet(OFFLINE_KEYS.STAFF_PIN_VERIFIERS, {})) || {};
+        const nextMap = { ...existingMap };
+        for (const row of verifRes.data) {
+          if (row?.id && row?.salt && row?.verifier) {
+            nextMap[row.id] = { salt: row.salt, verifier: row.verifier };
+          }
+        }
+        idbSet(OFFLINE_KEYS.STAFF_PIN_VERIFIERS, nextMap);
       }
 
       if (!rolesRes.error && Array.isArray(rolesRes.data)) {
         setRoles(rolesRes.data);
+        idbSet(OFFLINE_KEYS.STAFF_ROLES, rolesRes.data);
         // Sincronizar permisos en vivo del operario activo si su rol cambió en Ajustes
         setActiveStaff((curr) => {
           if (!curr) return null;
@@ -95,7 +132,7 @@ export function StaffSessionProvider({ children }) {
         });
       }
     } catch (err) {
-      console.warn('⚠️ [StaffSession] Error cargando directorio/roles:', err?.message || err);
+      console.warn('⚠️ [StaffSession] Fallback offline directorio/roles:', err?.message || err);
     } finally {
       setLoadingDirectory(false);
     }
@@ -147,6 +184,34 @@ export function StaffSessionProvider({ children }) {
   }, [activeStaff, autoLockMinutes]);
 
   const verifyAndSelectStaff = useCallback(async (staffId, pin) => {
+    const tryOfflineFallback = async () => {
+      const offRes = await verifyStaffPinOffline(staffId, pin);
+      if (!offRes.ok || !offRes.staff) {
+        return { ok: false, error: offRes.error || 'PIN incorrecto (modo offline)' };
+      }
+      const normalizedStaff = {
+        ...offRes.staff,
+        permissions: normalizePermissions(offRes.staff.permissions, offRes.staff.role_id),
+      };
+      lastActivityRef.current = Date.now();
+      writeStoredStaff(normalizedStaff);
+      setActiveStaff(normalizedStaff);
+      setIsSwitcherOpen(false);
+      return {
+        ok: true,
+        offlineVerified: true,
+        staff: normalizedStaff,
+        landingRoute: getFirstAllowedRoute(
+          normalizedStaff.permissions,
+          normalizedStaff.default_landing_route
+        ),
+      };
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return tryOfflineFallback();
+    }
+
     try {
       const { data, error } = await supabase.rpc('verify_staff_pin', {
         p_staff_id: staffId,
@@ -154,6 +219,7 @@ export function StaffSessionProvider({ children }) {
       });
 
       if (error) {
+        if (isNetworkError(error)) return tryOfflineFallback();
         return { ok: false, error: error.message || 'Error al verificar PIN' };
       }
 
@@ -164,6 +230,16 @@ export function StaffSessionProvider({ children }) {
           locked: Boolean(data?.locked),
           retryAfterSeconds: data?.retry_after_seconds || 0,
         };
+      }
+
+      // Guardar verificador salteado local para futuros cambios de operario sin red
+      if (data.offline_verifier?.id && data.offline_verifier?.salt && data.offline_verifier?.verifier) {
+        const prevMap = (await idbGet(OFFLINE_KEYS.STAFF_PIN_VERIFIERS, {})) || {};
+        prevMap[data.offline_verifier.id] = {
+          salt: data.offline_verifier.salt,
+          verifier: data.offline_verifier.verifier,
+        };
+        idbSet(OFFLINE_KEYS.STAFF_PIN_VERIFIERS, prevMap);
       }
 
       const normalizedStaff = {
@@ -185,6 +261,7 @@ export function StaffSessionProvider({ children }) {
         ),
       };
     } catch (err) {
+      if (isNetworkError(err)) return tryOfflineFallback();
       return { ok: false, error: err?.message || 'Error de conexión al validar PIN' };
     }
   }, []);

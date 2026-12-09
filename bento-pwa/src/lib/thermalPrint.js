@@ -1,7 +1,9 @@
 /**
- * Plantillas de Impresión Térmica 80 mm para Cocina, Ticket Cliente y Cierre Z de Caja.
- * Optimizado para TPV en iPad conectado a impresora térmica 80 mm + cajón portamonedas.
+ * Plantillas de Impresión Térmica 80 mm para Cocina, Ticket Cliente, Cierre Z y Apertura de Cajón.
+ * Optimizado para Windows 10 Chrome (--kiosk-printing) e iPad Safari conectados a impresora 80 mm + cajón.
+ * Usa evento `afterprint` (con respaldo 30 s) para evitar cortes/tickets en blanco por limpieza prematura.
  */
+import { recordPrintJob } from './offlineStore';
 
 const escapeHtml = (str) =>
   String(str ?? '')
@@ -24,13 +26,17 @@ const fmtDateTime = (iso) => {
   });
 };
 
-export function resolveOrderChannelLabel(tableId) {
+export function resolveOrderChannelLabel(tableId, channel = null) {
+  const ch = String(channel || '').toLowerCase();
   const s = String(tableId || '').toLowerCase();
-  if (s.includes('delivery') || s.includes('glovo') || s.includes('uber') || s.includes('just eat')) {
+  if (ch === 'delivery' || s.includes('delivery') || s.includes('glovo') || s.includes('uber') || s.includes('just eat')) {
     return 'DELIVERY';
   }
-  if (s.includes('llevar') || s.includes('take') || s.includes('recogida')) {
+  if (ch === 'takeaway' || s.includes('llevar') || s.includes('take') || s.includes('recogida')) {
     return 'TAKE-AWAY';
+  }
+  if (ch === 'bar' || s.includes('barra')) {
+    return tableId ? String(tableId).toUpperCase() : 'BARRA';
   }
   return tableId ? `LOCAL · ${String(tableId).toUpperCase()}` : 'LOCAL';
 }
@@ -45,6 +51,8 @@ export function resolvePaymentLabel(method) {
     case 'card':
     case 'tarjeta':
       return 'TARJETA';
+    case 'mixed':
+      return 'MIXTO';
     default:
       return String(method || 'OTRO').toUpperCase();
   }
@@ -87,11 +95,21 @@ const BASE_THERMAL_CSS = `
     font-weight: 900;
     letter-spacing: 1px;
   }
+  .banner-invert {
+    background: #000000;
+    color: #ffffff;
+    padding: 4px 8px;
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 0.6px;
+    margin: 4px 0 6px;
+    text-align: center;
+  }
   .ticket-giant {
-    font-size: 32px;
+    font-size: 30px;
     font-weight: 900;
     letter-spacing: 1px;
-    margin: 4px 0;
+    margin: 3px 0;
   }
   .channel-box {
     display: inline-block;
@@ -165,80 +183,154 @@ function dispatchThermalPrint(title, bodyHtml) {
   iframe.style.visibility = 'hidden';
   document.body.appendChild(iframe);
 
-  const doc = iframe.contentDocument || iframe.contentWindow?.document;
-  if (!doc) {
-    document.body.removeChild(iframe);
+  const win = iframe.contentWindow;
+  const doc = iframe.contentDocument || win?.document;
+  if (!doc || !win) {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
     return;
   }
+
+  let cleaned = false;
+  let safetyTimer = null;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (safetyTimer) clearTimeout(safetyTimer);
+    try {
+      win.removeEventListener('afterprint', cleanup);
+    } catch {
+      // ignore
+    }
+    if (iframe.parentNode) {
+      iframe.parentNode.removeChild(iframe);
+    }
+  };
 
   doc.open();
   doc.write(html);
   doc.close();
 
+  win.addEventListener('afterprint', cleanup, { once: true });
+  safetyTimer = setTimeout(cleanup, 30_000);
+
+  // Esperar un frame de renderizado antes de disparar print()
   setTimeout(() => {
     try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
+      win.focus();
+      win.print();
     } catch (err) {
       console.error('Error al imprimir ticket térmico 80mm:', err);
-    } finally {
-      setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 1500);
+      cleanup();
     }
-  }, 120);
+  }, 150);
 }
 
-export function printKitchenTicket(order, { brandName = 'BaChan' } = {}) {
-  const ticketShort = order?.ticket_number ? `#${String(order.ticket_number).split('-').pop()}` : '#----';
-  const channel = resolveOrderChannelLabel(order?.table_id);
-  const items = Array.isArray(order?.items) ? order.items : [];
+/**
+ * Imprime Comanda de Cocina (80 mm).
+ * Soporta rondas incrementales:
+ *  - roundNumber === 1 -> "COMANDA DE COCINA · RONDA 1"
+ *  - roundNumber > 1   -> "*** AMPLIACIÓN MESA X · RONDA N ***"
+ *  - itemsOverride     -> imprime ÚNICAMENTE los platos nuevos añadidos en esta ronda
+ */
+export function printKitchenTicket(
+  order,
+  {
+    brandName = 'BaChan',
+    roundNumber = null,
+    itemsOverride = null,
+    notesOverride = null,
+    isCopy = false,
+    skipHistory = false,
+  } = {}
+) {
+  const refCode = order?.ticket_number
+    ? `#${String(order.ticket_number).split('-').pop()}`
+    : order?.order_ref
+      ? `#${order.order_ref}`
+      : '#MESA';
+  const channel = resolveOrderChannelLabel(order?.table_id, order?.channel);
+  const items = Array.isArray(itemsOverride)
+    ? itemsOverride
+    : Array.isArray(order?.items)
+      ? order.items
+      : [];
+  const diners = Number(order?.diners_count || 0);
+  const notes = notesOverride !== null && notesOverride !== undefined ? notesOverride : order?.notes;
+  const isAmendment = Number(roundNumber) > 1;
+
+  const roundBanner = isAmendment
+    ? `<div class="banner-invert">*** AMPLIACIÓN ${escapeHtml(String(order?.table_id || channel).toUpperCase())} · RONDA ${Number(roundNumber)} ***</div>`
+    : roundNumber === 1
+      ? `<div class="bold" style="font-size:13px;">COMANDA DE COCINA · RONDA 1 · ${escapeHtml(brandName).toUpperCase()}</div>`
+      : `<div class="bold" style="font-size:13px;">COMANDA DE COCINA · ${escapeHtml(brandName).toUpperCase()}</div>`;
+
+  const copyBanner = isCopy ? `<div class="banner-invert">*** COPIA REIMPRESA ***</div>` : '';
 
   const itemsHtml = items
-    .map(it => {
+    .map((it) => {
       const qty = Number(it.quantity || 1);
       const mod = it.modifier ? `<div class="kitchen-mod">→ ${escapeHtml(it.modifier)}</div>` : '';
       return `<div class="kitchen-item"><span class="kitchen-qty">${qty}x</span><span>${escapeHtml(it.name || 'Plato')}</span></div>${mod}`;
     })
     .join('');
 
-  const notesHtml = order?.notes
-    ? `<div class="note-box">NOTAS COCINA: ${escapeHtml(order.notes)}</div>`
+  const notesHtml = notes
+    ? `<div class="note-box">NOTAS COCINA: ${escapeHtml(notes)}</div>`
     : '';
 
   const bodyHtml = `
     <div class="center">
-      <div class="bold" style="font-size:13px;">COMANDA DE COCINA · ${escapeHtml(brandName).toUpperCase()}</div>
-      <div class="ticket-giant">${escapeHtml(ticketShort)}</div>
-      <div class="channel-box">${escapeHtml(channel)}</div>
-      <div style="font-size:12px;margin-top:4px;">${escapeHtml(fmtDateTime(order?.sold_at || order?.created_at))}</div>
-      <div class="bold" style="font-size:14px;margin-top:2px;">CLIENTE: ${escapeHtml(order?.customer_name || 'Mostrador')}</div>
+      ${copyBanner}
+      ${roundBanner}
+      <div class="ticket-giant">${escapeHtml(refCode)}</div>
+      <div class="channel-box">${escapeHtml(channel)}${diners > 0 ? ` · ${diners} PAX` : ''}</div>
+      <div style="font-size:12px;margin-top:4px;">${escapeHtml(fmtDateTime(new Date().toISOString()))}</div>
+      ${order?.customer_name ? `<div class="bold" style="font-size:13px;margin-top:2px;">CLIENTE: ${escapeHtml(order.customer_name)}</div>` : ''}
+      ${order?.staff_name ? `<div style="font-size:11px;margin-top:1px;">Atiende: ${escapeHtml(order.staff_name)}</div>` : ''}
     </div>
     <div class="sep-solid"></div>
-    ${itemsHtml || '<div class="center">Sin platos</div>'}
+    ${itemsHtml || '<div class="center">Sin platos nuevos</div>'}
     ${notesHtml}
     <div class="sep"></div>
-    <div class="foot">*** FIN COMANDA ${escapeHtml(ticketShort)} ***</div>
+    <div class="foot">*** FIN COMANDA ${escapeHtml(refCode)}${roundNumber ? ` (R${roundNumber})` : ''} ***</div>
   `;
 
-  dispatchThermalPrint(`Comanda ${ticketShort}`, bodyHtml);
+  if (!skipHistory) {
+    recordPrintJob({
+      kind: 'kitchen',
+      label: `${isAmendment ? `Ampliación R${roundNumber}` : roundNumber ? `Comanda R${roundNumber}` : 'Comanda'} · ${order?.table_id || channel} (${refCode})`,
+      order,
+      round: {
+        round_number: roundNumber,
+        items_delta: items,
+        notes,
+      },
+      meta: { brandName },
+    });
+  }
+
+  dispatchThermalPrint(`Comanda ${refCode}`, bodyHtml);
 }
 
-export function printCustomerReceipt(order, { brandName = 'BaChan', taxRatePct = 10 } = {}) {
-  const ticketNum = order?.ticket_number || '#----';
+export function printCustomerReceipt(
+  order,
+  { brandName = 'BaChan', taxRatePct = 10, isCopy = false, skipHistory = false } = {}
+) {
+  const ticketNum = order?.ticket_number || order?.order_ref || '#----';
   const ticketShort = `#${String(ticketNum).split('-').pop()}`;
-  const channel = resolveOrderChannelLabel(order?.table_id);
+  const channel = resolveOrderChannelLabel(order?.table_id, order?.channel);
   const payment = resolvePaymentLabel(order?.payment_method);
   const items = Array.isArray(order?.items) ? order.items : [];
   const total = Number(order?.total || 0);
   const discount = Number(order?.discount_amount || 0);
+  const deliveryCost = Number(order?.delivery_cost || 0);
   const taxRate = Number(taxRatePct ?? 10);
   const taxDivisor = 1 + taxRate / 100;
   const baseImp = taxRate > 0 ? total / taxDivisor : total;
   const taxVal = total - baseImp;
 
   const itemsHtml = items
-    .map(it => {
+    .map((it) => {
       const qty = Number(it.quantity || 1);
       const lineTotal = Number(it.price || 0) * qty;
       return `<div class="row"><span>${qty}x ${escapeHtml(it.name || 'Artículo')}</span><span class="bold">${escapeHtml(fmtEur(lineTotal))}</span></div>`;
@@ -247,17 +339,20 @@ export function printCustomerReceipt(order, { brandName = 'BaChan', taxRatePct =
 
   const bodyHtml = `
     <div class="center">
+      ${isCopy ? '<div class="banner-invert">*** COPIA TICKET ***</div>' : ''}
       <div class="brand">${escapeHtml(brandName).toUpperCase()}</div>
-      <div style="font-size:11px;">Bento Box · Local c/ De Perú</div>
+      <div style="font-size:11px;">BaChan Teishoku &amp; Izakaya · c/ del Perú</div>
       <div class="sep"></div>
       <div class="row"><span>Ticket: <strong>${escapeHtml(ticketShort)}</strong></span><span>${escapeHtml(fmtDateTime(order?.sold_at || order?.created_at))}</span></div>
       <div class="row"><span>Canal: ${escapeHtml(channel)}</span><span>Pago: <strong>${escapeHtml(payment)}</strong></span></div>
       ${order?.customer_name ? `<div class="row"><span>Cliente: ${escapeHtml(order.customer_name)}</span><span></span></div>` : ''}
+      ${order?.staff_name ? `<div class="row"><span>Atendido por:</span><span>${escapeHtml(order.staff_name)}</span></div>` : ''}
     </div>
     <div class="sep-solid"></div>
     ${itemsHtml}
     <div class="sep"></div>
     ${discount > 0 ? `<div class="row"><span>Descuento</span><span>-${escapeHtml(fmtEur(discount))}</span></div>` : ''}
+    ${deliveryCost > 0 ? `<div class="row"><span>Envío Delivery</span><span>+${escapeHtml(fmtEur(deliveryCost))}</span></div>` : ''}
     <div class="row"><span>Base Imponible</span><span>${escapeHtml(fmtEur(baseImp))}</span></div>
     <div class="row"><span>IVA (${taxRate}%)</span><span>${escapeHtml(fmtEur(taxVal))}</span></div>
     <div class="row total"><span>TOTAL</span><span>${escapeHtml(fmtEur(total))}</span></div>
@@ -265,22 +360,49 @@ export function printCustomerReceipt(order, { brandName = 'BaChan', taxRatePct =
     <div class="foot">¡Gracias por su visita! · Arigatou gozaimasu</div>
   `;
 
+  if (!skipHistory) {
+    recordPrintJob({
+      kind: 'receipt',
+      label: `Ticket ${ticketShort} · ${order?.table_id || channel} (${fmtEur(total)})`,
+      order,
+      meta: { brandName, taxRatePct: taxRate },
+    });
+  }
+
   dispatchThermalPrint(`Ticket ${ticketShort}`, bodyHtml);
+}
+
+export function printOpenDrawerPulse({ brandName = 'BaChan', staffName = '' } = {}) {
+  const bodyHtml = `
+    <div class="center">
+      <div class="bold">${escapeHtml(brandName).toUpperCase()}</div>
+      <div style="font-size:11px;margin-top:4px;">APERTURA DE CAJÓN</div>
+      <div style="font-size:10px;margin-top:2px;">${escapeHtml(fmtDateTime(new Date().toISOString()))}</div>
+      ${staffName ? `<div style="font-size:10px;">Operario: ${escapeHtml(staffName)}</div>` : ''}
+    </div>
+  `;
+  dispatchThermalPrint('Apertura Cajón', bodyHtml);
 }
 
 export function printZClosureReport(session, { brandName = 'BaChan' } = {}) {
   const disc = Number(session?.discrepancy || 0);
-  const discLabel = Math.abs(disc) < 0.01 ? 'CUADRADA (0,00 €)' : disc > 0 ? `SOBRANTE (+${fmtEur(disc)})` : `FALTANTE (${fmtEur(disc)})`;
+  const discLabel =
+    Math.abs(disc) < 0.01
+      ? 'CUADRADA (0,00 €)'
+      : disc > 0
+        ? `SOBRANTE (+${fmtEur(disc)})`
+        : `FALTANTE (${fmtEur(disc)})`;
   const movements = Array.isArray(session?.movements) ? session.movements : [];
 
-  const movHtml = movements.length > 0
-    ? movements
-        .map(m => {
-          const sign = m.type === 'out' ? '-' : '+';
-          return `<div class="row"><span>${escapeHtml(m.concept || (m.type === 'out' ? 'Retirada' : 'Entrada'))}</span><span>${sign}${escapeHtml(fmtEur(m.amount))}</span></div>`;
-        })
-        .join('')
-    : '<div style="font-size:11px;">Sin movimientos manuales</div>';
+  const movHtml =
+    movements.length > 0
+      ? movements
+          .map((m) => {
+            const sign = m.type === 'out' ? '-' : '+';
+            return `<div class="row"><span>${escapeHtml(m.concept || (m.type === 'out' ? 'Retirada' : 'Entrada'))}</span><span>${sign}${escapeHtml(fmtEur(m.amount))}</span></div>`;
+          })
+          .join('')
+      : '<div style="font-size:11px;">Sin movimientos manuales</div>';
 
   const bodyHtml = `
     <div class="center">
@@ -315,4 +437,25 @@ export function printZClosureReport(session, { brandName = 'BaChan' } = {}) {
   `;
 
   dispatchThermalPrint('Cierre Z de Caja', bodyHtml);
+}
+
+export function reprintFromHistory(job) {
+  if (!job) return;
+  if (job.kind === 'kitchen') {
+    printKitchenTicket(job.order, {
+      brandName: job.meta?.brandName || 'BaChan',
+      roundNumber: job.round?.round_number || null,
+      itemsOverride: job.round?.items_delta || null,
+      notesOverride: job.round?.notes ?? null,
+      isCopy: true,
+      skipHistory: true,
+    });
+  } else if (job.kind === 'receipt') {
+    printCustomerReceipt(job.order, {
+      brandName: job.meta?.brandName || 'BaChan',
+      taxRatePct: job.meta?.taxRatePct ?? 10,
+      isCopy: true,
+      skipHistory: true,
+    });
+  }
 }

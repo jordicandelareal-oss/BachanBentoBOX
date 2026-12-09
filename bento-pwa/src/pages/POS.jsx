@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabaseClient';
-import { deductStockForOrder } from '../lib/inventoryService';
 import { 
   Plus, 
   Minus, 
@@ -31,15 +30,40 @@ import {
   LockOpen,
   Lock,
   Printer,
-  ChefHat
+  ChefHat,
+  Wifi,
+  WifiOff,
+  Zap,
+  RotateCcw,
+  FileText,
+  Clock,
 } from 'lucide-react';
 import { getCustomers, checkBirthdayStatus } from '../lib/customerService';
 import { ALLERGENS, ALLERGEN_MAP, matchCustomerAllergens, normalizeAllergenList } from '../lib/allergens';
 import { AllergenBadges, AllergenIcon, AllergenLegend } from '../components/Common/AllergenBadges';
 import { useCashRegister } from '../hooks/useCashRegister';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useRestaurantTables } from '../hooks/useRestaurantTables';
 import CashRegisterModal from '../components/POS/CashRegisterModal';
-import { printKitchenTicket, printCustomerReceipt } from '../lib/thermalPrint';
+import TableMapModal from '../components/POS/TableMapModal';
+import {
+  printKitchenTicket,
+  printCustomerReceipt,
+  printOpenDrawerPulse,
+  reprintFromHistory,
+} from '../lib/thermalPrint';
+import {
+  OFFLINE_KEYS,
+  idbGet,
+  idbSet,
+  generateUUID,
+  isNetworkError,
+  getOfflineOutbox,
+  enqueueOfflineOp,
+  drainOfflineOutbox,
+  getPrintHistory,
+  getLastPrintByKind,
+} from '../lib/offlineStore';
 
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, TouchSensor, MouseSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -145,6 +169,13 @@ function SortableProduct({ id, isEmpty, children, onCardClick }) {
       >
         {children}
       </div>
+      {/* TOAST NO BLOQUEANTE DE TPV (RED, RONDAS, CONFLICTOS, IMPRESIÓN) */}
+      {posToast && (
+        <div className={`pos-toast-banner is-${posToast.type || 'info'}`} role="status">
+          <span>{posToast.message}</span>
+        </div>
+      )}
+
     </div>
   );
 }
@@ -205,6 +236,8 @@ export default function POS() {
   const tpvTaxRatePct = Number(businessConfig?.tpvTaxRatePct ?? 10);
   const brandName = businessConfig?.brandName || 'BaChan';
 
+  const { tables: restaurantTables } = useRestaurantTables();
+
   const {
     openSession: cashOpenSession,
     closedSessions: cashClosedSessions,
@@ -216,12 +249,37 @@ export default function POS() {
   const [cashModal, setCashModal] = useState({ open: false, tab: 'close' });
   const [lastSavedOrder, setLastSavedOrder] = useState(null);
 
-  // New Workflow States
+  // Fase 1 — Modelo Mixto (Mesas + Barra Rápida), Rondas, Reimpresión y Offline
   const [customerName, setCustomerName] = useState('');
-  const [tableId, setTableId] = useState(() => businessConfig?.tpvDefaultChannel || 'Local');
+  const [channel, setChannel] = useState('bar'); // 'local' | 'bar' | 'takeaway' | 'delivery'
+  const [tableId, setTableId] = useState('Barra Rápida');
+  const [activeTableRefId, setActiveTableRefId] = useState(null);
+  const [dinersCount, setDinersCount] = useState(1);
+  const [orderNotes, setOrderNotes] = useState('');
   const [activeOrderId, setActiveOrderId] = useState(null);
-  const [showOpenOrders, setShowOpenOrders] = useState(false);
+  const [activeOrderVersion, setActiveOrderVersion] = useState(null);
+  const [activeOrderRef, setActiveOrderRef] = useState(null);
+  const [activeOrderClientTxId, setActiveOrderClientTxId] = useState(null);
+  const [activeOrderRounds, setActiveOrderRounds] = useState([]);
+  const [showRoundsPanel, setShowRoundsPanel] = useState(false);
+
+  const [showTableMap, setShowTableMap] = useState(false);
   const [openOrdersList, setOpenOrdersList] = useState([]);
+
+  // Cola Offline + Historial Impresión + Toast no bloqueante
+  const [outboxQueue, setOutboxQueue] = useState([]);
+  const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
+  const [printHistory, setPrintHistory] = useState(() => getPrintHistory());
+  const [showReprintMenu, setShowReprintMenu] = useState(false);
+  const [posToast, setPosToast] = useState(null);
+  const toastTimerRef = useRef(null);
+  const draftHydratedRef = useRef(false);
+
+  const showPosToast = useCallback((message, type = 'info', durationMs = 3800) => {
+    setPosToast({ message, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setPosToast(null), durationMs);
+  }, []);
   
   // CRM Customer Link States
   const [savedCustomers, setSavedCustomers] = useState([]);
@@ -270,68 +328,138 @@ export default function POS() {
     [selectedCustomerObj]
   );
 
-  // Delivery / Envío
-  const [deliveryCost, setDeliveryCost] = useState(3.00);
+  // Delivery / Envío (SIEMPRE 0,00 € en Local, Barra y Take-Away; solo aplica en channel === 'delivery')
+  const [deliveryCost, setDeliveryCost] = useState(0.00);
   const [editingDelivery, setEditingDelivery] = useState(false);
-  const [deliveryInput, setDeliveryInput] = useState('3.00');
+  const [deliveryInput, setDeliveryInput] = useState('0.00');
 
-  // 1. DATA FETCHING & SYNC
-  const fetchTicketSeq = async () => {
+  // 1. DATA FETCHING, CACHÉ OFFLINE (INDEXEDDB) & SYNC OUTBOX
+  const fetchTicketSeq = useCallback(async () => {
+    if (!navigator.onLine) return;
     try {
       const { data, error } = await supabase
         .from('pos_config')
         .select('value')
         .eq('key', 'ticket_sequence')
-        .single();
-      
+        .maybeSingle();
+
       if (error) throw error;
-      setTicketSeq(Number(data.value?.last_number || 0));
+      if (data?.value) {
+        setTicketSeq(Number(data.value?.last_number || 0));
+      }
     } catch (err) {
       console.warn('⚠️ TPV: Error fetching ticket sequence for preview:', err);
     }
-  };
-
-  useEffect(() => {
-    fetchTicketSeq();
-    // Load customers for POS autocomplete & CRM sync
-    getCustomers().then(res => {
-      if (res?.data) setSavedCustomers(res.data);
-    });
   }, []);
 
-  const resetTicketCounter = async () => {
-    if (window.confirm("¿Seguro que quieres reiniciar la numeración de tickets al #0001? (Esto afectará a todos los dispositivos)")) {
-      const { error } = await supabase
-        .from('pos_config')
-        .update({ value: { last_number: 0 } })
-        .eq('key', 'ticket_sequence');
-      
-      if (error) {
-        alert("Error al reiniciar: " + error.message);
-      } else {
-        fetchTicketSeq();
-        alert("Numeración reiniciada. El próximo ticket será el #0001.");
-      }
-    }
-  };
-
-  const fetchProducts = async () => {
-    setLoading(true);
-    console.log('🔄 TPV: Fetching fresh menu_items from Supabase...');
+  const fetchOpenOrders = useCallback(async (silent = false) => {
+    if (!silent) setIsProcessing(true);
     try {
+      const cached = await idbGet(OFFLINE_KEYS.OPEN_ORDERS, []);
+      if (Array.isArray(cached) && cached.length > 0) {
+        setOpenOrdersList((prev) => (prev.length === 0 ? cached : prev));
+      }
+
+      if (!navigator.onLine) {
+        return cached || [];
+      }
+
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*')
+        .in('status', ['open', 'pending'])
+        .order('opened_at', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+
+      // Conservar cuentas creadas localmente offline que aún estén en cola
+      const offlinePending = (Array.isArray(cached) ? cached : []).filter(
+        (o) => o._offlinePending && !(data || []).some((s) => s.client_tx_id && s.client_tx_id === o.client_tx_id)
+      );
+      const merged = [...offlinePending, ...(data || [])];
+      setOpenOrdersList(merged);
+      await idbSet(OFFLINE_KEYS.OPEN_ORDERS, merged);
+      return merged;
+    } catch (err) {
+      console.warn('⚠️ TPV: Fallback cuentas abiertas offline:', err?.message || err);
+      const cached = await idbGet(OFFLINE_KEYS.OPEN_ORDERS, []);
+      setOpenOrdersList(Array.isArray(cached) ? cached : []);
+      return cached || [];
+    } finally {
+      if (!silent) setIsProcessing(false);
+    }
+  }, []);
+
+  const fetchOrderRounds = useCallback(async (orderId) => {
+    if (!orderId || String(orderId).startsWith('offline-')) {
+      setActiveOrderRounds([]);
+      return;
+    }
+    if (!navigator.onLine) return;
+    try {
+      const { data, error } = await supabase
+        .from('order_rounds')
+        .select('*')
+        .eq('order_id', orderId)
+        .order('round_number', { ascending: true });
+      if (!error && Array.isArray(data)) {
+        setActiveOrderRounds(data);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
+  const handleDrainOutbox = useCallback(async (manual = false) => {
+    if (!navigator.onLine) {
+      if (manual) showPosToast('Sigue sin conexión a Internet. Las operaciones quedan a salvo en cola.', 'warning');
+      return;
+    }
+    setIsSyncingOutbox(true);
+    try {
+      const res = await drainOfflineOutbox(supabase);
+      setOutboxQueue(res.queue || []);
+      if (res.synced > 0) {
+        await Promise.all([fetchOpenOrders(true), fetchTicketSeq()]);
+        showPosToast(
+          `✅ Sincronizadas ${res.synced} operación(es) offline con Supabase${res.remaining > 0 ? ` (${res.remaining} pendientes)` : ''}.`,
+          'success'
+        );
+      } else if (manual && res.remaining === 0) {
+        showPosToast('Todo sincronizado al día con Supabase.', 'success');
+      } else if (manual && res.remaining > 0) {
+        showPosToast(`Quedan ${res.remaining} operación(es) pendientes de sincronizar.`, 'warning');
+      }
+    } finally {
+      setIsSyncingOutbox(false);
+    }
+  }, [fetchOpenOrders, fetchTicketSeq, showPosToast]);
+
+  const fetchProducts = useCallback(async () => {
+    setLoading(true);
+    try {
+      // Nivel 1 Offline: Hidratar catálogo inmediatamente desde IndexedDB
+      const cachedItems = await idbGet(OFFLINE_KEYS.MENU_ITEMS, null);
+      if (Array.isArray(cachedItems) && cachedItems.length > 0) {
+        setProducts(cachedItems);
+        setLoading(false);
+      }
+
+      if (!navigator.onLine) {
+        return;
+      }
+
       const { data, error } = await supabase
         .from('menu_items')
         .select('*')
         .eq('active', true);
 
-      if (error) {
-        console.error('❌ TPV Fetch error:', error);
-        throw error;
-      }
-      
+      if (error) throw error;
+
       const localOrderMap = JSON.parse(localStorage.getItem('bachan_tpv_products_order') || '{}');
 
-      const mapped = (data || []).map(r => {
+      const mapped = (data || []).map((r) => {
         let itemSort = 0;
         if (localOrderMap[r.id] !== undefined) {
           itemSort = Number(localOrderMap[r.id]);
@@ -344,7 +472,7 @@ export default function POS() {
           sort_order: itemSort,
           price: r.price || 0,
           image_url: r.image_url,
-          quantity_multiplier: r.quantity_multiplier || 1
+          quantity_multiplier: r.quantity_multiplier || 1,
         };
       });
 
@@ -355,43 +483,151 @@ export default function POS() {
         return (a.name || '').localeCompare(b.name || '');
       });
 
-      console.log(`✅ TPV: Fetched ${sorted.length} active menu_items with sort_order.`);
       setProducts(sorted);
+      await idbSet(OFFLINE_KEYS.MENU_ITEMS, sorted);
     } catch (err) {
-      console.error('❌ TPV Fetch error (Check RLS Policies):', err);
+      console.warn('⚠️ TPV: Catálogo servido desde caché local IndexedDB:', err?.message || err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
+  // Hidratación inicial: catálogo, clientes, cuentas abiertas, borrador vivo y cola offline
   useEffect(() => {
+    fetchTicketSeq();
     fetchProducts();
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    fetchOpenOrders(true);
+
+    // Clientes con respaldo IndexedDB
+    idbGet(OFFLINE_KEYS.CUSTOMERS, []).then((cached) => {
+      if (Array.isArray(cached) && cached.length > 0) setSavedCustomers(cached);
+    });
+    getCustomers().then((res) => {
+      if (Array.isArray(res?.data) && res.data.length > 0) {
+        setSavedCustomers(res.data);
+        idbSet(OFFLINE_KEYS.CUSTOMERS, res.data);
+      }
+    });
+
+    // Restaurar borrador vivo (Nivel 2 Offline)
+    idbGet(OFFLINE_KEYS.ACTIVE_POS_DRAFT, null).then((draft) => {
+      if (draft && typeof draft === 'object') {
+        if (Array.isArray(draft.cart) && draft.cart.length > 0) setCart(draft.cart);
+        if (draft.channel) setChannel(draft.channel);
+        if (draft.tableId) setTableId(draft.tableId);
+        if (draft.activeTableRefId !== undefined) setActiveTableRefId(draft.activeTableRefId);
+        if (draft.dinersCount) setDinersCount(Number(draft.dinersCount) || 1);
+        if (draft.customerName) setCustomerName(draft.customerName);
+        if (draft.orderNotes) setOrderNotes(draft.orderNotes);
+        if (draft.activeOrderId) {
+          setActiveOrderId(draft.activeOrderId);
+          setActiveOrderVersion(draft.activeOrderVersion ?? null);
+          setActiveOrderRef(draft.activeOrderRef ?? null);
+          setActiveOrderClientTxId(draft.activeOrderClientTxId ?? null);
+          fetchOrderRounds(draft.activeOrderId);
+        }
+        if (draft.channel === 'delivery' && Number(draft.deliveryCost) > 0) {
+          setDeliveryCost(Number(draft.deliveryCost));
+          setDeliveryInput(Number(draft.deliveryCost).toFixed(2));
+        }
+      }
+      draftHydratedRef.current = true;
+    });
+
+    // Cargar cola offline y drenar si estamos en línea
+    getOfflineOutbox().then((q) => {
+      setOutboxQueue(q);
+      if (q.length > 0 && navigator.onLine) {
+        handleDrainOutbox(false);
+      }
+    });
+  }, []);
+
+  // Listeners de red + drenaje periódico de cola offline cada 15 s + Realtime (menu_items y orders)
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      showPosToast('🟢 Conexión recuperada. Sincronizando operaciones pendientes...', 'success');
+      handleDrainOutbox(false);
+      fetchOpenOrders(true);
+      fetchProducts();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      showPosToast('🟠 Sin Internet: Modo Contingencia activo. Puedes seguir marchando, imprimiendo y cobrando.', 'warning', 5500);
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Watch menu_items for any changes (e.g. changing category or price)
-    const channel = supabase.channel('pos-menu-changes')
+    const outboxInterval = setInterval(() => {
+      if (navigator.onLine) {
+        getOfflineOutbox().then((q) => {
+          setOutboxQueue(q);
+          if (q.length > 0) handleDrainOutbox(false);
+        });
+      }
+    }, 15_000);
+
+    const menuChannel = supabase
+      .channel('pos-menu-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_items' }, () => {
-        fetchProducts(); // Re-fetch from network
+        fetchProducts();
+      })
+      .subscribe();
+
+    const ordersChannel = supabase
+      .channel('pos-open-orders-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+        fetchOpenOrders(true);
       })
       .subscribe();
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      supabase.removeChannel(channel);
+      clearInterval(outboxInterval);
+      supabase.removeChannel(menuChannel);
+      supabase.removeChannel(ordersChannel);
     };
-  }, []);
+  }, [fetchProducts, fetchOpenOrders, handleDrainOutbox, showPosToast]);
 
   useEffect(() => {
     localStorage.setItem('bachan_tpv_settings', JSON.stringify(viewSettings));
   }, [viewSettings]);
 
+  // Persistir borrador activo en IndexedDB + localStorage (Nivel 2 Offline)
   useEffect(() => {
     localStorage.setItem('bachan_tpv_cart', JSON.stringify(cart));
-  }, [cart]);
+    if (!draftHydratedRef.current) return;
+    idbSet(OFFLINE_KEYS.ACTIVE_POS_DRAFT, {
+      cart,
+      channel,
+      tableId,
+      activeTableRefId,
+      dinersCount,
+      customerName,
+      orderNotes,
+      deliveryCost: channel === 'delivery' ? deliveryCost : 0,
+      activeOrderId,
+      activeOrderVersion,
+      activeOrderRef,
+      activeOrderClientTxId,
+      updatedAt: new Date().toISOString(),
+    });
+  }, [
+    cart,
+    channel,
+    tableId,
+    activeTableRefId,
+    dinersCount,
+    customerName,
+    orderNotes,
+    deliveryCost,
+    activeOrderId,
+    activeOrderVersion,
+    activeOrderRef,
+    activeOrderClientTxId,
+  ]);
 
   // 2. PRODUCT REORDERING (Drag & Drop & Local + Supabase Persistence)
   const handleDragEnd = async (event) => {
@@ -475,9 +711,8 @@ export default function POS() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  // 3. CART LOGIC
+  // 3. CART LOGIC (con line_id estable y control de sent_qty para rondas incrementales)
   const addToCart = (product, modifier = null) => {
-    // Si el producto tiene modificadores y no se ha seleccionado uno todavía, abrimos el modal
     if (product.modifiers && product.modifiers.length > 0 && !modifier) {
       setPendingModifierProduct(product);
       return;
@@ -487,217 +722,609 @@ export default function POS() {
     const itemId = modifier ? `${product.id}-${modifier}` : product.id;
     const itemName = modifier ? `${product.name} (${modifier})` : product.name;
 
-    setCart(prev => {
-      const existing = prev.find(i => i.cartId === itemId);
-      let nextCart;
+    setCart((prev) => {
+      const existing = prev.find((i) => (i.line_id || i.cartId) === itemId);
       if (existing) {
-        nextCart = prev.map(i => i.cartId === itemId ? { ...i, quantity: i.quantity + qtyToAdd } : i);
-      } else {
-        nextCart = [...prev, { 
-          ...product, 
+        return prev.map((i) =>
+          (i.line_id || i.cartId) === itemId ? { ...i, quantity: i.quantity + qtyToAdd } : i
+        );
+      }
+      return [
+        ...prev,
+        {
+          ...product,
           cartId: itemId,
+          line_id: itemId,
           name: itemName,
           modifier,
-          quantity: qtyToAdd, 
+          quantity: qtyToAdd,
+          sent_qty: 0,
           quantity_multiplier: product.quantity_multiplier || 1,
           price: product.price || product.sale_price || 0,
-          cost: Number(product.cost || 0)
-        }];
-      }
-      return nextCart;
+          cost: Number(product.cost || 0),
+        },
+      ];
     });
     setEntryQuantity('');
     setPendingModifierProduct(null);
   };
 
-  const updateQuantity = (cartId, delta) => {
-    setCart(prev => prev.map(item => {
-      if (item.cartId === cartId) {
-        const newQty = Math.max(0, item.quantity + delta);
-        return { ...item, quantity: newQty };
-      }
-      return item;
-    }).filter(i => i.quantity > 0));
+  const updateQuantity = (lineKey, delta) => {
+    setCart((prev) =>
+      prev
+        .map((item) => {
+          if ((item.line_id || item.cartId) === lineKey) {
+            const sentQty = Number(item.sent_qty || 0);
+            const targetQty = Math.max(0, item.quantity + delta);
+            if (delta < 0 && sentQty > 0 && targetQty < sentQty) {
+              const ok = window.confirm(
+                `Ya se marcharon ${sentQty} ud(s) de "${item.name}" a cocina. ¿Seguro que deseas reducir la cantidad en la cuenta?`
+              );
+              if (!ok) return item;
+            }
+            return { ...item, quantity: targetQty };
+          }
+          return item;
+        })
+        .filter((i) => i.quantity > 0)
+    );
   };
 
-  const fetchOpenOrders = async (silent = false) => {
-    if (!silent) setIsProcessing(true);
-    try {
-      const { data, error } = await supabase
-        .from('orders')
-        .select('*')
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      setOpenOrdersList(data || []);
-      return data;
-    } catch (err) {
-      console.error("Error cargando cuentas abiertas:", err);
-      if (!silent) alert("Error cargando cuentas abiertas: " + err.message);
-    } finally {
-      if (!silent) setIsProcessing(false);
-    }
-  };
+  const resetActiveTicketToBar = useCallback(() => {
+    setCart([]);
+    setCustomerName('');
+    setSelectedCustomerObj(null);
+    setChannel('bar');
+    setTableId('Barra Rápida');
+    setActiveTableRefId(null);
+    setDinersCount(1);
+    setOrderNotes('');
+    setDiscountValue(0);
+    setDiscountType('percent');
+    setDeliveryCost(0.0);
+    setDeliveryInput('0.00');
+    setActiveOrderId(null);
+    setActiveOrderVersion(null);
+    setActiveOrderRef(null);
+    setActiveOrderClientTxId(null);
+    setActiveOrderRounds([]);
+    setShowRoundsPanel(false);
+  }, []);
 
-  const handleOpenOrdersClick = async () => {
-    await fetchOpenOrders();
-    setShowOpenOrders(true);
-  };
+  const handleSelectQuickBar = useCallback(() => {
+    resetActiveTicketToBar();
+    showPosToast('⚡ Modo Barra Rápida activo (cobro directo sin abrir mesa).', 'info', 2200);
+  }, [resetActiveTicketToBar, showPosToast]);
 
-  const loadOpenOrder = (order) => {
-    setCart(order.items || []);
+  const handleSelectFreeTable = useCallback((table, diners = 2) => {
+    const nextChannel = table.zone === 'bar' ? 'bar' : 'local';
+    setCart([]);
+    setCustomerName('');
+    setSelectedCustomerObj(null);
+    setChannel(nextChannel);
+    setTableId(table.label);
+    setActiveTableRefId(table.id);
+    setDinersCount(Math.max(1, Number(diners) || 2));
+    setOrderNotes('');
+    setDiscountValue(0);
+    setDiscountType('percent');
+    setDeliveryCost(0.0);
+    setDeliveryInput('0.00');
+    setActiveOrderId(null);
+    setActiveOrderVersion(null);
+    setActiveOrderRef(null);
+    setActiveOrderClientTxId(generateUUID());
+    setActiveOrderRounds([]);
+    setShowRoundsPanel(false);
+    showPosToast(`🍽️ ${table.label} seleccionada (${diners} pax). Añade platos y pulsa Marchar.`, 'info', 2600);
+  }, [showPosToast]);
+
+  const loadOpenOrder = useCallback((order, matchedTable = null) => {
+    const normalizedItems = (Array.isArray(order.items) ? order.items : []).map((it) => {
+      const lid = it.line_id || it.cartId || (it.modifier ? `${it.id}-${it.modifier}` : it.id) || generateUUID();
+      return {
+        ...it,
+        cartId: lid,
+        line_id: lid,
+        quantity: Number(it.quantity || 1),
+        sent_qty: Number(it.sent_qty ?? (order.status === 'pending' ? 0 : it.quantity || 0)),
+        price: Number(it.price || 0),
+        cost: Number(it.cost || 0),
+      };
+    });
+    const orderChannel = order.channel || (String(order.table_id || '').toLowerCase().includes('delivery')
+      ? 'delivery'
+      : String(order.table_id || '').toLowerCase().includes('take')
+        ? 'takeaway'
+        : String(order.table_id || '').toLowerCase().includes('barra')
+          ? 'bar'
+          : 'local');
+
+    setCart(normalizedItems);
     setCustomerName(order.customer_name || '');
-    setTableId(order.table_id || 'Delivery');
+    setSelectedCustomerObj(null);
+    setChannel(orderChannel);
+    setTableId(matchedTable?.label || order.table_id || 'Local');
+    setActiveTableRefId(order.table_ref_id || matchedTable?.id || null);
+    setDinersCount(Math.max(1, Number(order.diners_count || 1)));
+    setOrderNotes(order.notes || '');
     setDiscountValue(Number(order.discount_amount_input || 0));
     setDiscountType(order.discount_type || 'percent');
-    const savedDelivery = Number(order.delivery_cost ?? 3.00);
+    const savedDelivery = orderChannel === 'delivery' ? Number(order.delivery_cost || 0) : 0;
     setDeliveryCost(savedDelivery);
     setDeliveryInput(savedDelivery.toFixed(2));
     setActiveOrderId(order.id);
-    setShowOpenOrders(false);
+    setActiveOrderVersion(order.version ?? null);
+    setActiveOrderRef(order.order_ref || null);
+    setActiveOrderClientTxId(order.client_tx_id || null);
+    setShowRoundsPanel(false);
+    setShowTableMap(false);
+    fetchOrderRounds(order.id);
+  }, [fetchOrderRounds]);
+
+  const handleOpenTableMapClick = async () => {
+    fetchOpenOrders(true);
+    setShowTableMap(true);
   };
 
-  const handleDeleteOrder = async (e, orderId) => {
-    e.stopPropagation();
-    if (!window.confirm("¿Seguro que quieres borrar este pedido pendiente?")) return;
-    
-    setIsProcessing(true);
-    try {
-      const { error } = await supabase.from('orders').delete().eq('id', orderId);
-      if (error) throw error;
-      await fetchOpenOrders(true);
-    } catch (err) {
-      alert("Error borrando pedido: " + err.message);
-    } finally {
-      setIsProcessing(false);
+  const handleChannelChange = (nextChannel, customLabel = null) => {
+    setChannel(nextChannel);
+    if (nextChannel === 'delivery') {
+      setActiveTableRefId(null);
+      setTableId(customLabel || 'Delivery');
+      if (deliveryCost <= 0) {
+        setDeliveryCost(3.0);
+        setDeliveryInput('3.00');
+      }
+    } else {
+      setDeliveryCost(0.0);
+      setDeliveryInput('0.00');
+      if (nextChannel === 'takeaway') {
+        setActiveTableRefId(null);
+        setTableId(customLabel || 'Take-Away');
+      } else if (nextChannel === 'bar' && !activeTableRefId) {
+        setTableId(customLabel || 'Barra Rápida');
+      } else if (customLabel) {
+        setTableId(customLabel);
+      }
     }
+  };
+
+  const handleTableSelectChange = (val) => {
+    if (val === '__QUICK_BAR__') {
+      handleChannelChange('bar', 'Barra Rápida');
+      return;
+    }
+    if (val === '__TAKEAWAY__') {
+      handleChannelChange('takeaway', 'Take-Away');
+      return;
+    }
+    if (val === '__DELIVERY__') {
+      handleChannelChange('delivery', 'Delivery');
+      return;
+    }
+    const foundTable = restaurantTables.find((t) => t.id === val);
+    if (!foundTable) return;
+    const existingOpen = openOrdersList.find((o) => o.table_ref_id === foundTable.id);
+    if (existingOpen && existingOpen.id !== activeOrderId) {
+      loadOpenOrder(existingOpen, foundTable);
+      showPosToast(`Cuenta abierta de ${foundTable.label} cargada.`, 'info', 2500);
+      return;
+    }
+    setActiveTableRefId(foundTable.id);
+    setTableId(foundTable.label);
+    setChannel(foundTable.zone === 'bar' ? 'bar' : 'local');
+    setDeliveryCost(0.0);
+    setDeliveryInput('0.00');
   };
 
   const subtotal = Number(cart.reduce((sum, item) => sum + ((Number(item.price) || 0) * item.quantity), 0));
-  const calculatedDiscount = discountType === 'percent' 
-    ? Number(subtotal * (Number(discountValue) / 100)) 
+  const calculatedDiscount = discountType === 'percent'
+    ? Number(subtotal * (Number(discountValue) / 100))
     : Number(discountValue);
-  // El total incluye: subtotal - descuento + envío/delivery
-  const cartTotal = Math.max(0, subtotal - calculatedDiscount + Number(deliveryCost || 0));
+  const effectiveDeliveryCost = channel === 'delivery' ? Number(deliveryCost || 0) : 0;
+  const cartTotal = Math.max(0, subtotal - calculatedDiscount + effectiveDeliveryCost);
+  const dynamicTaxAmount = tpvTaxRatePct > 0
+    ? cartTotal - (cartTotal / (1 + tpvTaxRatePct / 100))
+    : 0;
+
+  const unsentItemsDelta = useMemo(() => {
+    const out = [];
+    for (const item of cart) {
+      const delta = Math.max(0, Number(item.quantity || 0) - Number(item.sent_qty || 0));
+      if (delta > 0) {
+        out.push({
+          line_id: item.line_id || item.cartId,
+          id: item.id,
+          name: item.name,
+          quantity: delta,
+          price: Number(item.price || 0),
+          cost: Number(item.cost || 0),
+          modifier: item.modifier || null,
+          recipe_id: item.recipe_id || null,
+          ingredient_id: item.ingredient_id || null,
+          quantity_multiplier: item.quantity_multiplier || 1,
+        });
+      }
+    }
+    return out;
+  }, [cart]);
+
+  const unsentUnitsCount = useMemo(
+    () => unsentItemsDelta.reduce((sum, i) => sum + Number(i.quantity || 0), 0),
+    [unsentItemsDelta]
+  );
+
+  const serializeCartItems = useCallback(
+    () =>
+      cart.map((i) => ({
+        line_id: i.line_id || i.cartId || generateUUID(),
+        cartId: i.line_id || i.cartId,
+        id: i.id,
+        name: i.name,
+        quantity: Number(i.quantity || 1),
+        sent_qty: Number(i.sent_qty || 0),
+        price: Number(i.price || 0),
+        cost: Number(i.cost || 0),
+        modifier: i.modifier || null,
+        recipe_id: i.recipe_id || null,
+        ingredient_id: i.ingredient_id || null,
+        quantity_multiplier: i.quantity_multiplier || 1,
+      })),
+    [cart]
+  );
 
   const handleSaveOrder = async (action, method = null) => {
-    try {
-      // 1. Definición clara de la intención (Marchar vs Cobrar)
-      const isCharge = action === 'charge';
-      console.log(`--- Iniciando ${isCharge ? 'COBRO' : 'MARCHA'} ---`, { cartTotal, isCharge, method });
-      
-      const finalCustomerName = customerName.trim() || 'Cliente Delivery';
-      
-      if (cartTotal <= 0) {
-        console.warn('⚠️ Carrito vacío');
-        if (action === 'march') return; // En marcha bloqueamos si está vacío
-      }
+    const isCharge = action === 'charge';
 
-      setIsProcessing(true);
-    
-      let ticketNumber = '';
-      let originalCreatedAt = new Date().toISOString();
-      const year = new Date().getFullYear();
-      
-      if (activeOrderId) {
-        // Reuse existing ticket number for open orders
-        const existing = openOrdersList.find(o => o.id === activeOrderId);
-        ticketNumber = existing?.ticket_number || `T-${year}-OPEN`;
-        if (existing?.created_at) originalCreatedAt = existing.created_at;
-      } else {
-        // ATOMIC SYNC: Fetch next sequence from Supabase RPC
-        console.log('🔄 TPV: Requesting next ticket sequence from Supabase...');
-        const { data: nextSeq, error: seqError } = await supabase.rpc('increment_ticket_sequence');
-        
-        if (seqError) {
-          console.error('❌ TPV: Error fetching sequence:', seqError);
-          // Fallback minimal safe numbering if RPC fails (should not happen in production)
-          ticketNumber = `T-${year}-ERR-${Date.now().toString().slice(-4)}`;
-        } else {
-          ticketNumber = `T-${year}-${String(nextSeq).padStart(4, '0')}`;
-          console.log(`✅ TPV: Atomic Ticket Sequence assigned: ${ticketNumber}`);
-        }
-      }
-      
-      // 3. Preparación de datos para Supabase
-      const orderData = {
-        customer_name: finalCustomerName,
-        customer_id: selectedCustomerObj?.id || null,
-        customer_phone: selectedCustomerObj?.phone || null,
-        table_id: tableId,
-        ticket_number: ticketNumber,
-        total: cartTotal,
-        tax_amount: tpvTaxRatePct > 0 ? cartTotal - (cartTotal / (1 + tpvTaxRatePct / 100)) : 0,
-        discount_amount: calculatedDiscount,
-        discount_amount_input: discountValue,
-        discount_type: discountType,
-        delivery_cost: Number(deliveryCost || 0),
-        sold_at: isCharge ? new Date().toISOString() : null,
-        created_at: originalCreatedAt,
-        items: cart.map(i => ({ 
-          id: i.id, 
-          name: i.name, 
-          quantity: i.quantity, 
-          price: i.price,
-          cost: Number(i.cost || 0),
-          modifier: i.modifier,
-          recipe_id: i.recipe_id,
-          ingredient_id: i.ingredient_id,
-          quantity_multiplier: i.quantity_multiplier || 1
-        })),
-        status: action === 'charge' ? 'completed' : 'pending', 
-        payment_method: action === 'charge' ? method : null,
-        staff_id: activeStaff?.id || null,
-        staff_name: activeStaff?.name || null,
+    if (cart.length === 0) {
+      showPosToast('Añade al menos un producto antes de continuar.', 'warning');
+      return;
+    }
+
+    if (!isCharge && unsentItemsDelta.length === 0) {
+      showPosToast('Todos los platos de esta mesa ya están marchados a cocina.', 'info');
+      return;
+    }
+
+    setIsProcessing(true);
+
+    const finalCustomerName =
+      customerName.trim() ||
+      (activeTableRefId ? tableId : channel === 'delivery' ? 'Cliente Delivery' : channel === 'takeaway' ? 'Take-Away' : 'Mostrador');
+    const serializedItems = serializeCartItems();
+    const orderClientTxId = activeOrderClientTxId || generateUUID();
+    const isOfflineCreatedOrder = String(activeOrderId || '').startsWith('offline-');
+    const cleanTableRefId = activeTableRefId && !String(activeTableRefId).startsWith('local-')
+      ? activeTableRefId
+      : null;
+
+    if (!isCharge) {
+      // ── MARCHAR RONDA INCREMENTAL A COCINA (atómico + idempotente + offline-ready) ──
+      const roundClientTxId = generateUUID();
+      const rpcParams = {
+        p_order_id: !isOfflineCreatedOrder ? activeOrderId : null,
+        p_expected_version: !isOfflineCreatedOrder ? activeOrderVersion : null,
+        p_table_ref_id: cleanTableRefId,
+        p_table_label: tableId || 'Local',
+        p_channel: channel,
+        p_diners_count: Math.max(1, Number(dinersCount) || 1),
+        p_customer_name: finalCustomerName,
+        p_customer_id: selectedCustomerObj?.id || null,
+        p_customer_phone: selectedCustomerObj?.phone || null,
+        p_items: serializedItems,
+        p_notes: orderNotes.trim() || null,
+        p_discount_amount: calculatedDiscount,
+        p_discount_amount_input: discountValue,
+        p_discount_type: discountType,
+        p_delivery_cost: effectiveDeliveryCost,
+        p_tax_rate_pct: tpvTaxRatePct,
+        p_staff_id: activeStaff?.id || null,
+        p_staff_name: activeStaff?.name || null,
+        p_order_client_tx_id: orderClientTxId,
+        p_round_client_tx_id: roundClientTxId,
       };
 
-      let error;
-      if (activeOrderId) {
-        const res = await supabase.from('orders').update(orderData).eq('id', activeOrderId);
-        error = res.error;
-      } else {
-        const res = await supabase.from('orders').insert([orderData]);
-        error = res.error;
+      const commitMarchOffline = async () => {
+        const nextRoundNum = activeOrderRounds.length + 1;
+        const offlineOrderId = activeOrderId || `offline-${orderClientTxId.slice(0, 8)}`;
+        const offlineRef = activeOrderRef || `OFF-${orderClientTxId.slice(0, 4).toUpperCase()}`;
+        const updatedItems = serializedItems.map((it) => ({ ...it, sent_qty: it.quantity }));
+
+        const localOrder = {
+          id: offlineOrderId,
+          client_tx_id: orderClientTxId,
+          order_ref: offlineRef,
+          table_ref_id: activeTableRefId,
+          table_id: tableId || 'Local',
+          channel,
+          diners_count: Math.max(1, Number(dinersCount) || 1),
+          customer_name: finalCustomerName,
+          total: cartTotal,
+          tax_amount: dynamicTaxAmount,
+          discount_amount: calculatedDiscount,
+          discount_amount_input: discountValue,
+          discount_type: discountType,
+          delivery_cost: effectiveDeliveryCost,
+          items: updatedItems,
+          notes: orderNotes.trim() || null,
+          status: 'open',
+          opened_at: new Date().toISOString(),
+          last_round_at: new Date().toISOString(),
+          staff_id: activeStaff?.id || null,
+          staff_name: activeStaff?.name || null,
+          _offlinePending: true,
+        };
+
+        const { queue } = await enqueueOfflineOp({
+          type: 'MARCH_ROUND',
+          clientTxId: roundClientTxId,
+          summary: `Marchar ${tableId} · R${nextRoundNum} (${unsentUnitsCount} uds)`,
+          payload: { ...rpcParams, _offlineLocalOnly: true },
+        });
+        setOutboxQueue(queue);
+
+        const nextOpen = [
+          localOrder,
+          ...openOrdersList.filter((o) => o.id !== offlineOrderId && (!activeTableRefId || o.table_ref_id !== activeTableRefId)),
+        ];
+        setOpenOrdersList(nextOpen);
+        await idbSet(OFFLINE_KEYS.OPEN_ORDERS, nextOpen);
+
+        const localRound = {
+          id: `offline-round-${roundClientTxId.slice(0, 8)}`,
+          round_number: nextRoundNum,
+          items_delta: unsentItemsDelta,
+          notes: orderNotes.trim() || null,
+          staff_name: activeStaff?.name || null,
+          printed_at: new Date().toISOString(),
+        };
+
+        setActiveOrderId(offlineOrderId);
+        setActiveOrderRef(offlineRef);
+        setActiveOrderClientTxId(orderClientTxId);
+        setCart(updatedItems);
+        setActiveOrderRounds((prev) => [...prev, localRound]);
+        setOrderNotes('');
+
+        printKitchenTicket(localOrder, {
+          brandName,
+          roundNumber: nextRoundNum,
+          itemsOverride: unsentItemsDelta,
+          notesOverride: localRound.notes,
+        });
+        setPrintHistory(getPrintHistory());
+        showPosToast(
+          `🟠 Ronda ${nextRoundNum} marchada en Modo Contingencia (${queue.length} pend.). Comanda enviada a impresora.`,
+          'warning',
+          5000
+        );
+      };
+
+      try {
+        if (!navigator.onLine) {
+          await commitMarchOffline();
+          return;
+        }
+
+        const { data, error } = await supabase.rpc('march_order_round', rpcParams);
+        if (error) {
+          if (isNetworkError(error)) {
+            await commitMarchOffline();
+            return;
+          }
+          throw error;
+        }
+
+        if (data?.conflict && data?.current_order) {
+          showPosToast('⚠️ La mesa fue editada en otro dispositivo. Se ha recargado la última versión.', 'warning', 5500);
+          loadOpenOrder(data.current_order);
+          fetchOpenOrders(true);
+          return;
+        }
+
+        if (!data?.ok || !data?.order) {
+          throw new Error(data?.error || 'No se pudo marchar la ronda');
+        }
+
+        const savedOrder = data.order;
+        const savedRound = data.round;
+        const deltaToPrint = Array.isArray(data.items_delta) && data.items_delta.length > 0
+          ? data.items_delta
+          : unsentItemsDelta;
+
+        const nextItems = (Array.isArray(savedOrder.items) ? savedOrder.items : []).map((it) => {
+          const lid = it.line_id || it.cartId || it.id;
+          return { ...it, cartId: lid, line_id: lid };
+        });
+
+        setActiveOrderId(savedOrder.id);
+        setActiveOrderVersion(savedOrder.version ?? 1);
+        setActiveOrderRef(savedOrder.order_ref || null);
+        setActiveOrderClientTxId(savedOrder.client_tx_id || orderClientTxId);
+        setCart(nextItems);
+        setOrderNotes('');
+        if (savedRound) {
+          setActiveOrderRounds((prev) => [...prev.filter((r) => r.id !== savedRound.id), savedRound]);
+        }
+
+        printKitchenTicket(savedOrder, {
+          brandName,
+          roundNumber: savedRound?.round_number || 1,
+          itemsOverride: deltaToPrint,
+          notesOverride: savedRound?.notes || orderNotes.trim() || null,
+        });
+        setPrintHistory(getPrintHistory());
+
+        fetchOpenOrders(true);
+        showPosToast(
+          `👨‍🍳 ${savedRound?.round_number > 1 ? `Ampliación Ronda ${savedRound.round_number}` : 'Ronda 1'} marchada en ${savedOrder.table_id} (${deltaToPrint.reduce((s, i) => s + Number(i.quantity || 0), 0)} uds nuevas).`,
+          'success'
+        );
+      } catch (err) {
+        if (isNetworkError(err)) {
+          await commitMarchOffline();
+        } else {
+          console.error('❌ Error en march_order_round:', err);
+          showPosToast(`Error al marchar ronda: ${err.message}`, 'error', 5500);
+        }
+      } finally {
+        setIsProcessing(false);
       }
-      
-      if (error) throw error;
-      
-      // Refresh list in background
+      return;
+    }
+
+    // ── COBRAR Y CERRAR TICKET (numeración fiscal SOLO aquí + stock pendiente + offline-ready) ──
+    const closeClientTxId = activeOrderClientTxId || generateUUID();
+    const soldAtIso = new Date().toISOString();
+    const closeParams = {
+      p_order_id: !isOfflineCreatedOrder ? activeOrderId : null,
+      p_expected_version: !isOfflineCreatedOrder ? activeOrderVersion : null,
+      p_table_ref_id: cleanTableRefId,
+      p_table_label: tableId || 'Barra Rápida',
+      p_channel: channel,
+      p_diners_count: Math.max(1, Number(dinersCount) || 1),
+      p_customer_name: finalCustomerName,
+      p_customer_id: selectedCustomerObj?.id || null,
+      p_customer_phone: selectedCustomerObj?.phone || null,
+      p_items: serializedItems,
+      p_notes: orderNotes.trim() || null,
+      p_discount_amount: calculatedDiscount,
+      p_discount_amount_input: discountValue,
+      p_discount_type: discountType,
+      p_delivery_cost: effectiveDeliveryCost,
+      p_tax_rate_pct: tpvTaxRatePct,
+      p_payment_method: method || 'cash',
+      p_staff_id: activeStaff?.id || null,
+      p_staff_name: activeStaff?.name || null,
+      p_client_tx_id: closeClientTxId,
+      p_sold_at: soldAtIso,
+    };
+
+    const commitCloseOffline = async () => {
+      const tempTicket = `OFF-${closeClientTxId.slice(0, 4).toUpperCase()}`;
+      const localClosedOrder = {
+        id: activeOrderId || `offline-${closeClientTxId.slice(0, 8)}`,
+        client_tx_id: closeClientTxId,
+        ticket_number: tempTicket,
+        table_ref_id: activeTableRefId,
+        table_id: tableId || 'Barra Rápida',
+        channel,
+        diners_count: Math.max(1, Number(dinersCount) || 1),
+        customer_name: finalCustomerName,
+        total: cartTotal,
+        tax_amount: dynamicTaxAmount,
+        discount_amount: calculatedDiscount,
+        delivery_cost: effectiveDeliveryCost,
+        items: serializedItems,
+        notes: orderNotes.trim() || null,
+        status: 'completed',
+        payment_method: method || 'cash',
+        sold_at: soldAtIso,
+        created_at: soldAtIso,
+        staff_id: activeStaff?.id || null,
+        staff_name: activeStaff?.name || null,
+        _offlinePending: true,
+      };
+
+      const { queue } = await enqueueOfflineOp({
+        type: 'CLOSE_ORDER',
+        clientTxId: closeClientTxId,
+        summary: `Cobro ${tableId} · ${cartTotal.toFixed(2)}€ (${method})`,
+        payload: { ...closeParams, _offlineLocalOnly: true },
+      });
+      setOutboxQueue(queue);
+
+      // Retirar de cuentas abiertas locales
+      const nextOpen = openOrdersList.filter(
+        (o) => o.id !== activeOrderId && (!activeTableRefId || o.table_ref_id !== activeTableRefId)
+      );
+      setOpenOrdersList(nextOpen);
+      await idbSet(OFFLINE_KEYS.OPEN_ORDERS, nextOpen);
+
+      setLastSavedOrder(localClosedOrder);
+      setSaleSuccess(true);
+      if (viewSettings.autoPrintKitchen && unsentItemsDelta.length > 0) {
+        printKitchenTicket(localClosedOrder, {
+          brandName,
+          roundNumber: activeOrderRounds.length + 1,
+          itemsOverride: unsentItemsDelta,
+        });
+        setPrintHistory(getPrintHistory());
+      }
+      resetActiveTicketToBar();
+      showPosToast(
+        `🟠 Venta cobrada en Modo Contingencia (${queue.length} pend.). Se asignará ticket definitivo al volver Internet.`,
+        'warning',
+        5500
+      );
+    };
+
+    try {
+      if (!navigator.onLine) {
+        await commitCloseOffline();
+        return;
+      }
+
+      const { data, error } = await supabase.rpc('close_pos_order', closeParams);
+      if (error) {
+        if (isNetworkError(error)) {
+          await commitCloseOffline();
+          return;
+        }
+        throw error;
+      }
+
+      if (data?.conflict && data?.current_order) {
+        setShowCheckout(false);
+        showPosToast('⚠️ La mesa fue modificada desde otro dispositivo. Revisa la cuenta actualizada antes de cobrar.', 'warning', 5500);
+        loadOpenOrder(data.current_order);
+        fetchOpenOrders(true);
+        return;
+      }
+
+      if (!data?.ok || !data?.order) {
+        throw new Error(data?.error || 'No se pudo cerrar el ticket');
+      }
+
+      const closedOrder = data.order;
+      const unsentDelta = Array.isArray(data.unsent_delta) ? data.unsent_delta : [];
+
+      setLastSavedOrder(closedOrder);
+      setSaleSuccess(true);
+      fetchTicketSeq();
       fetchOpenOrders(true);
 
-      if (action === 'charge') {
-        await deductStockForOrder(orderData);
-        setLastSavedOrder(orderData);
-        setSaleSuccess(true);
-        fetchTicketSeq();
-        if (viewSettings.autoPrintKitchen) {
-          printKitchenTicket(orderData, { brandName });
-        }
-        setCart([]);
-        setCustomerName('');
-        setSelectedCustomerObj(null);
-        setActiveOrderId(null);
-        setDeliveryCost(3.00);
-        setDeliveryInput('3.00');
-      } else {
-        setCart([]);
-        setCustomerName('');
-        setSelectedCustomerObj(null);
-        setTableId('Delivery');
-        setDiscountValue(0);
-        setDiscountType('percent');
-        setDeliveryCost(3.00);
-        setDeliveryInput('3.00');
-        setActiveOrderId(null);
-        fetchTicketSeq();
+      if (viewSettings.autoPrintKitchen && unsentDelta.length > 0) {
+        printKitchenTicket(closedOrder, {
+          brandName,
+          roundNumber: data.round?.round_number || activeOrderRounds.length + 1,
+          itemsOverride: unsentDelta,
+        });
+        setPrintHistory(getPrintHistory());
       }
+
+      resetActiveTicketToBar();
     } catch (err) {
-      console.error('❌ ERROR CRÍTICO EN handleSaveOrder:', err);
-      alert(`ERROR CRÍTICO: ${err.message}\nRevisa la consola para más detalles.`);
+      if (isNetworkError(err)) {
+        await commitCloseOffline();
+      } else {
+        console.error('❌ ERROR CRÍTICO EN close_pos_order:', err);
+        showPosToast(`Error al cobrar ticket: ${err.message}`, 'error', 6000);
+      }
     } finally {
       setIsProcessing(false);
-      console.log('--- Fin del proceso de guardado ---');
     }
+  };
+
+  const handleQuickReprintLastKitchen = () => {
+    const lastKitchen = getLastPrintByKind('kitchen') || printHistory[0];
+    if (!lastKitchen) {
+      showPosToast('Aún no hay impresiones recientes en este dispositivo.', 'info');
+      return;
+    }
+    reprintFromHistory(lastKitchen);
+    showPosToast(`🖨️ Reimprimiendo copia: ${lastKitchen.label}`, 'success', 2600);
   };
 
   // 4. FILTERS & GRID
@@ -744,6 +1371,164 @@ export default function POS() {
                 <h1 className="pos-logo-text">BaChan <span className="pos-logo-accent">POS</span></h1>
              </div>
              <div className="pos-header-actions">
+                {/* Indicador Permanente de Red / Modo Contingencia Offline */}
+                <button
+                  type="button"
+                  onClick={() => handleDrainOutbox(true)}
+                  disabled={isSyncingOutbox}
+                  className={`pos-net-pill ${!isOnline ? 'is-offline' : outboxQueue.length > 0 ? 'is-pending' : ''}`}
+                  title={
+                    !isOnline
+                      ? 'Sin conexión a Internet. Las comandas y cobros se guardan localmente y se sincronizarán automáticamente.'
+                      : outboxQueue.length > 0
+                        ? `Hay ${outboxQueue.length} operación(es) pendientes de sincronizar. Pulsa para sincronizar ahora.`
+                        : 'En línea y sincronizado con Supabase'
+                  }
+                >
+                  {isSyncingOutbox ? (
+                    <RefreshCw size={14} className="animate-spin" />
+                  ) : isOnline ? (
+                    <Wifi size={14} />
+                  ) : (
+                    <WifiOff size={14} />
+                  )}
+                  <span>
+                    {!isOnline
+                      ? `Sin Internet · Contingencia (${outboxQueue.length} pend.)`
+                      : outboxQueue.length > 0
+                        ? `Sincronizar (${outboxQueue.length} pend.)`
+                        : 'En línea'}
+                  </span>
+                </button>
+
+                {/* Botón Barra Rápida (1 toque para cobro directo sin abrir mesa) */}
+                <button
+                  type="button"
+                  onClick={handleSelectQuickBar}
+                  className={`pos-quickbar-btn ${channel === 'bar' && !activeTableRefId ? 'active' : ''}`}
+                  title="Cobro directo en barra sin abrir mesa"
+                >
+                  <Zap size={15} />
+                  <span>Barra Rápida</span>
+                </button>
+
+                {/* Botón Plano de Mesas y Cuentas Abiertas */}
+                <button
+                  type="button"
+                  onClick={handleOpenTableMapClick}
+                  className={`pos-open-orders-btn pos-open-orders-desktop ${openOrdersList.length > 0 ? 'has-orders' : ''}`}
+                  title="Abrir Plano de Mesas y Cuentas Abiertas"
+                >
+                  <Utensils size={16} />
+                  <span>Mesas</span>
+                  {openOrdersList.length > 0 && <div className="pos-order-count-badge">{openOrdersList.length}</div>}
+                </button>
+
+                {/* Botón Reimprimir en 1 Toque + Menú Rápido (Comanda / Ticket / Cajón) */}
+                <div className="pos-reprint-wrap">
+                  <button
+                    type="button"
+                    className="pos-reprint-main"
+                    onClick={handleQuickReprintLastKitchen}
+                    title="Reimprimir en 1 toque la última comanda de cocina"
+                  >
+                    <RotateCcw size={14} />
+                    <span>Reimprimir</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pos-reprint-caret"
+                    onClick={() => {
+                      setPrintHistory(getPrintHistory());
+                      setShowReprintMenu((prev) => !prev);
+                    }}
+                    aria-label="Más opciones de reimpresión"
+                  >
+                    <ChevronDown size={14} />
+                  </button>
+
+                  {showReprintMenu && (
+                    <>
+                      <div
+                        style={{ position: 'fixed', inset: 0, zIndex: 250 }}
+                        onClick={() => setShowReprintMenu(false)}
+                      />
+                      <div className="pos-reprint-dropdown">
+                        <button
+                          type="button"
+                          className="pos-reprint-item"
+                          onClick={() => {
+                            setShowReprintMenu(false);
+                            const lastK = getLastPrintByKind('kitchen');
+                            if (lastK) {
+                              reprintFromHistory(lastK);
+                              showPosToast(`🖨️ Copia cocina: ${lastK.label}`, 'success', 2400);
+                            } else {
+                              showPosToast('No hay comandas recientes en caché.', 'info');
+                            }
+                          }}
+                        >
+                          <ChefHat size={15} /> Última Comanda Cocina
+                        </button>
+                        <button
+                          type="button"
+                          className="pos-reprint-item"
+                          onClick={() => {
+                            setShowReprintMenu(false);
+                            const lastR = getLastPrintByKind('receipt');
+                            if (lastR) {
+                              reprintFromHistory(lastR);
+                              showPosToast(`🖨️ Copia ticket: ${lastR.label}`, 'success', 2400);
+                            } else {
+                              showPosToast('No hay tickets recientes en caché.', 'info');
+                            }
+                          }}
+                        >
+                          <Printer size={15} /> Último Ticket Cliente
+                        </button>
+                        <button
+                          type="button"
+                          className="pos-reprint-item"
+                          onClick={() => {
+                            setShowReprintMenu(false);
+                            printOpenDrawerPulse({ brandName, staffName: activeStaff?.name || '' });
+                            showPosToast('🔓 Pulso de apertura de cajón enviado.', 'info', 2200);
+                          }}
+                        >
+                          <Banknote size={15} /> Abrir Cajón Portamonedas
+                        </button>
+
+                        {printHistory.length > 0 && (
+                          <>
+                            <div className="pos-reprint-divider" />
+                            <div style={{ fontSize: '0.68rem', fontWeight: 900, color: '#64748b', padding: '2px 10px', textTransform: 'uppercase' }}>
+                              Últimas impresiones ({printHistory.length})
+                            </div>
+                            {printHistory.map((job) => (
+                              <button
+                                key={job.id}
+                                type="button"
+                                className="pos-reprint-item"
+                                style={{ fontSize: '0.74rem' }}
+                                onClick={() => {
+                                  setShowReprintMenu(false);
+                                  reprintFromHistory(job);
+                                  showPosToast(`🖨️ Copia: ${job.label}`, 'success', 2400);
+                                }}
+                              >
+                                {job.kind === 'kitchen' ? <ChefHat size={13} /> : <Printer size={13} />}
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {job.label}
+                                </span>
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
                 {canManageCash ? (
                   <button
                     type="button"
@@ -757,7 +1542,7 @@ export default function POS() {
                     title={cashOpenSession ? 'Caja abierta: abrir arqueo, movimientos o Cierre Z' : 'Caja cerrada: pulsar para abrir turno'}
                   >
                     {cashOpenSession ? <LockOpen size={15} /> : <Lock size={15} />}
-                    <span>{cashOpenSession ? 'Caja Abierta · Arqueo' : 'Abrir Caja'}</span>
+                    <span>{cashOpenSession ? 'Arqueo Z' : 'Abrir Caja'}</span>
                   </button>
                 ) : (
                   <span
@@ -786,17 +1571,8 @@ export default function POS() {
                      <span className="pos-allergen-count">{excludedAllergens.length}</span>
                    )}
                 </button>
-                <button 
-                  onClick={handleOpenOrdersClick} 
-                  className={`pos-open-orders-btn pos-open-orders-desktop ${openOrdersList.length > 0 ? 'has-orders' : ''}`}
-                  title="Ver Cuentas Abiertas"
-                >
-                   <LayoutGrid size={16}/>
-                   <span>Cuentas Abiertas</span>
-                   {openOrdersList.length > 0 && <div className="pos-order-count-badge">{openOrdersList.length}</div>}
-                </button>
                 <button onClick={() => fetchProducts()} className="pos-icon-btn" title="Refrescar"><RefreshCw size={20} className={loading ? 'animate-spin' : ''}/></button>
-                <button onClick={() => setShowSettings(true)} className="pos-icon-btn" title="Ajustes"><Settings size={20}/></button>
+                <button onClick={() => setShowSettings(true)} className="pos-icon-btn" title="Ajustes TPV"><Settings size={20}/></button>
                 {canSeeHome && (
                   <button onClick={() => window.location.href='/'} className="btn-dashboard">
                      <LayoutGrid size={18}/>
@@ -818,13 +1594,13 @@ export default function POS() {
                ))}
              </div>
              
-             {/* Solo Móvil: Botón compacto para cuentas abiertas */}
+             {/* Solo Móvil: Botón compacto para plano de mesas */}
              <button 
-               onClick={handleOpenOrdersClick} 
+               onClick={handleOpenTableMapClick} 
                className={`pos-open-orders-btn pos-open-orders-mobile ${openOrdersList.length > 0 ? 'has-orders' : ''}`}
-               title="Cuentas Abiertas"
+               title="Plano de Mesas"
              >
-                <LayoutGrid size={16}/>
+                <Utensils size={16}/>
                 {openOrdersList.length > 0 && <div className="pos-order-count-badge">{openOrdersList.length}</div>}
              </button>
           </nav>
@@ -981,34 +1757,159 @@ export default function POS() {
       <aside className={`pos-sidebar ${showMobileCart ? 'mobile-visible' : ''}`}>
          <header className="pos-sidebar-header">
              <div>
-                <h2 className="pos-ticket-title">Venta Actual</h2>
-                <div className="pos-ticket-number">Ticket #{String(ticketSeq + 1).padStart(4, '0')}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <h2 className="pos-ticket-title">{activeTableRefId ? tableId : 'Venta Actual'}</h2>
+                  {activeTableRefId && (
+                    <span className="pos-diners-chip">
+                      <Users size={11} />
+                      <button type="button" onClick={() => setDinersCount((n) => Math.max(1, n - 1))}>-</button>
+                      <span>{dinersCount} pax</span>
+                      <button type="button" onClick={() => setDinersCount((n) => Math.min(30, n + 1))}>+</button>
+                    </span>
+                  )}
+                </div>
+                <div className="pos-ticket-number">
+                  {activeOrderId
+                    ? `Cuenta Abierta · Ref #${activeOrderRef || String(activeOrderId).slice(0, 6).toUpperCase()}`
+                    : `Próximo Ticket al cobrar #${String(ticketSeq + 1).padStart(4, '0')}`}
+                </div>
              </div>
              <div className="flex items-center gap-3">
-               {/* Botón Volver (Móvil) - Clon exacto de MARCHAR (Usando CSS nativo) */}
+               {/* Botón Volver (Móvil) */}
                <button 
                  onClick={() => setShowMobileCart(false)} 
                  className="pos-btn pos-btn-marchar pos-btn-volver md:hidden"
                >
                  <ArrowLeft size={16} strokeWidth={2.5} /> PRODUCTOS
                </button>
-               <button onClick={() => setCart([])} className="pos-icon-btn flex items-center justify-center h-[40px] w-[40px] p-0" style={{ color: '#ef4444' }}><Trash2 size={22}/></button>
+               <button
+                 onClick={() => {
+                   if (activeOrderId && cart.some((i) => Number(i.sent_qty || 0) > 0)) {
+                     resetActiveTicketToBar();
+                     showPosToast('Has salido de la mesa (sigue abierta en el Plano de Mesas).', 'info', 2600);
+                   } else {
+                     resetActiveTicketToBar();
+                   }
+                 }}
+                 className="pos-icon-btn flex items-center justify-center h-[40px] w-[40px] p-0"
+                 style={{ color: '#ef4444' }}
+                 title={activeOrderId ? 'Salir de mesa y volver a Barra Rápida' : 'Vaciar carrito'}
+               >
+                 <Trash2 size={22}/>
+               </button>
              </div>
          </header>
+
+         {/* RONDAS MARCHADAS A COCINA (CON REIMPRESIÓN COPIA EN 1 TOQUE) */}
+         {activeOrderRounds.length > 0 && (
+           <div className="pos-rounds-strip">
+             <button
+               type="button"
+               className="pos-rounds-toggle"
+               onClick={() => setShowRoundsPanel((prev) => !prev)}
+             >
+               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                 <ChefHat size={14} /> Rondas marchadas a cocina ({activeOrderRounds.length})
+               </span>
+               {showRoundsPanel ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+             </button>
+             {showRoundsPanel && (
+               <div className="pos-rounds-list">
+                 {activeOrderRounds.map((rd) => {
+                   const deltaList = Array.isArray(rd.items_delta) ? rd.items_delta : [];
+                   const summaryText = deltaList.map((d) => `${d.quantity}× ${d.name}`).join(', ');
+                   return (
+                     <div key={rd.id || rd.round_number} className="pos-round-row">
+                       <div style={{ minWidth: 0, flex: 1 }}>
+                         <div style={{ fontWeight: 900, color: '#0f172a' }}>
+                           Ronda {rd.round_number}{' '}
+                           <span style={{ fontWeight: 600, color: '#64748b' }}>
+                             · {rd.printed_at ? new Date(rd.printed_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}
+                           </span>
+                         </div>
+                         <div style={{ color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                           {summaryText || 'Sin detalle'}
+                         </div>
+                       </div>
+                       <button
+                         type="button"
+                         className="pos-round-reprint-btn"
+                         onClick={() => {
+                           printKitchenTicket(
+                             {
+                               id: activeOrderId,
+                               order_ref: activeOrderRef,
+                               table_id: tableId,
+                               channel,
+                               diners_count: dinersCount,
+                               customer_name: customerName || tableId,
+                               staff_name: rd.staff_name || activeStaff?.name,
+                             },
+                             {
+                               brandName,
+                               roundNumber: rd.round_number,
+                               itemsOverride: deltaList,
+                               notesOverride: rd.notes,
+                               isCopy: true,
+                               skipHistory: true,
+                             }
+                           );
+                           showPosToast(`🖨️ Reimprimiendo copia Ronda ${rd.round_number} de ${tableId}`, 'success', 2400);
+                         }}
+                       >
+                         <Printer size={12} /> Copia
+                       </button>
+                     </div>
+                   );
+                 })}
+               </div>
+             )}
+           </div>
+         )}
 
          {/* INPUTS CLIENTE/MESA */}
          <div className="pos-sidebar-inputs">
             <div className="pos-input-group">
                <label className="pos-label">Mesa / Zona</label>
-               <select value={tableId} onChange={(e) => setTableId(e.target.value)} className="pos-select">
-                  <option value="Local">Local</option>
-                  <option value="Barra">Barra</option>
-                  <option value="Mesa 1">Mesa 1</option>
-                  <option value="Mesa 2">Mesa 2</option>
-                  <option value="Mesa 3">Mesa 3</option>
-                  <option value="Terraza 1">Terraza 1</option>
-                  <option value="Take-Away">Take-Away (Para Llevar)</option>
-                  <option value="Delivery">Delivery (Plataforma)</option>
+               <select
+                 value={
+                   activeTableRefId
+                     ? activeTableRefId
+                     : channel === 'delivery'
+                       ? '__DELIVERY__'
+                       : channel === 'takeaway'
+                         ? '__TAKEAWAY__'
+                         : '__QUICK_BAR__'
+                 }
+                 onChange={(e) => handleTableSelectChange(e.target.value)}
+                 className="pos-select"
+               >
+                  <option value="__QUICK_BAR__">⚡ Barra Rápida</option>
+                  <optgroup label="Interior">
+                    {restaurantTables.filter((t) => t.zone === 'interior').map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}{openOrdersList.some((o) => o.table_ref_id === t.id) ? ' ●' : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Terraza">
+                    {restaurantTables.filter((t) => t.zone === 'terrace').map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}{openOrdersList.some((o) => o.table_ref_id === t.id) ? ' ●' : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Barra">
+                    {restaurantTables.filter((t) => t.zone === 'bar').map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}{openOrdersList.some((o) => o.table_ref_id === t.id) ? ' ●' : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Para Llevar / Envío">
+                    <option value="__TAKEAWAY__">Take-Away (Para Llevar)</option>
+                    <option value="__DELIVERY__">Delivery (Plataforma)</option>
+                  </optgroup>
                </select>
             </div>
             <div className="pos-input-group pos-customer-search-group" style={{ flex: 2, position: 'relative' }}>
@@ -1223,21 +2124,45 @@ export default function POS() {
                  <ShoppingBag size={48} className="mb-4" />
                  <p className="pos-label">Ticket Vacío</p>
               </div>
-            ) : cart.map(item => (
-              <div key={item.cartId} className="pos-cart-item">
-                 <div className="pos-item-info">
-                    <div className="pos-item-name">{item.name}</div>
-                    <div className="pos-item-price">Unit: {(item.price).toFixed(2)}€</div>
-                 </div>
-                 <div className="pos-qty-control">
-                    <button onClick={() => updateQuantity(item.cartId, -1)} className="pos-qty-btn"><Minus size={14}/></button>
-                    <span className="pos-qty-num">{item.quantity}</span>
-                    <button onClick={() => updateQuantity(item.cartId, 1)} className="pos-qty-btn pos-qty-btn-dark"><Plus size={14}/></button>
-                 </div>
-                 <div className="pos-item-total">{(item.price * item.quantity).toFixed(2)}€</div>
-              </div>
-            ))}
+            ) : cart.map((item) => {
+              const lineKey = item.line_id || item.cartId;
+              const sentQty = Number(item.sent_qty || 0);
+              const newQty = Math.max(0, Number(item.quantity || 0) - sentQty);
+              return (
+                <div key={lineKey} className="pos-cart-item">
+                   <div className="pos-item-info">
+                      <div className="pos-item-name">{item.name}</div>
+                      <div className="pos-item-price">Unit: {(Number(item.price) || 0).toFixed(2)}€</div>
+                      {(sentQty > 0 || (activeOrderId && newQty > 0)) && (
+                        <div className="pos-line-badges">
+                          {sentQty > 0 && <span className="pos-line-sent-pill">✓ Marchado ({sentQty})</span>}
+                          {newQty > 0 && <span className="pos-line-new-pill">+{newQty} NUEVO</span>}
+                        </div>
+                      )}
+                   </div>
+                   <div className="pos-qty-control">
+                      <button onClick={() => updateQuantity(lineKey, -1)} className="pos-qty-btn"><Minus size={14}/></button>
+                      <span className="pos-qty-num">{item.quantity}</span>
+                      <button onClick={() => updateQuantity(lineKey, 1)} className="pos-qty-btn pos-qty-btn-dark"><Plus size={14}/></button>
+                   </div>
+                   <div className="pos-item-total">{((Number(item.price) || 0) * item.quantity).toFixed(2)}€</div>
+                </div>
+              );
+            })}
          </div>
+
+         {/* NOTA RÁPIDA PARA COCINA (SE IMPRIME EN LA RONDA 80MM) */}
+         {cart.length > 0 && (
+           <div className="pos-notes-row">
+             <input
+               type="text"
+               value={orderNotes}
+               onChange={(e) => setOrderNotes(e.target.value)}
+               placeholder="Nota para cocina (ej. sin cebolla, primero bebidas)..."
+               className="pos-notes-input"
+             />
+           </div>
+         )}
 
          {/* RESUMEN Y ACCIONES */}
          <footer className="pos-sidebar-footer">
@@ -1271,56 +2196,69 @@ export default function POS() {
                </div>
             )}
 
+            {/* ── ENVÍO / DELIVERY (SOLO VISIBLE Y APLICABLE EN CANAL DELIVERY) ── */}
+            {channel === 'delivery' && (
+              <div className="pos-summary-row" style={{ alignItems: 'center' }}>
+                <span>🚴 Envío Delivery</span>
+                {editingDelivery ? (
+                  <input
+                    type="number" min="0" step="0.5"
+                    value={deliveryInput}
+                    autoFocus
+                    onChange={(e) => setDeliveryInput(e.target.value)}
+                    onBlur={() => {
+                      const val = Math.max(0, parseFloat(deliveryInput) || 0);
+                      setDeliveryCost(val);
+                      setDeliveryInput(val.toFixed(2));
+                      setEditingDelivery(false);
+                    }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); }}
+                    style={{
+                      width: '72px', textAlign: 'right',
+                      border: '1.5px solid #6366f1', borderRadius: '8px',
+                      padding: '2px 6px', fontSize: '14px',
+                      fontWeight: 700, background: '#f0f0ff', outline: 'none'
+                    }}
+                  />
+                ) : (
+                  <span
+                    onClick={() => { setEditingDelivery(true); setDeliveryInput(deliveryCost.toFixed(2)); }}
+                    style={{
+                      cursor: 'pointer', fontWeight: 700,
+                      color: deliveryCost > 0 ? '#4f46e5' : '#94a3b8',
+                      borderBottom: '1px dashed #a5b4fc', paddingBottom: '1px'
+                    }}
+                    title="Toca para editar el coste de envío"
+                  >
+                    {deliveryCost > 0 ? `+${deliveryCost.toFixed(2)}€` : 'Gratis'}
+                  </span>
+                )}
+              </div>
+            )}
 
-             {/* ── ENVÍO / DELIVERY ─────────────────────────────────────── */}
-             <div className="pos-summary-row" style={{ alignItems: 'center' }}>
-               <span>🚴 Envío</span>
-               {editingDelivery ? (
-                 <input
-                   type="number" min="0" step="0.5"
-                   value={deliveryInput}
-                   autoFocus
-                   onChange={(e) => setDeliveryInput(e.target.value)}
-                   onBlur={() => {
-                     const val = Math.max(0, parseFloat(deliveryInput) || 0);
-                     setDeliveryCost(val);
-                     setDeliveryInput(val.toFixed(2));
-                     setEditingDelivery(false);
-                   }}
-                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); }}
-                   style={{
-                     width: '72px', textAlign: 'right',
-                     border: '1.5px solid #6366f1', borderRadius: '8px',
-                     padding: '2px 6px', fontSize: '14px',
-                     fontWeight: 700, background: '#f0f0ff', outline: 'none'
-                   }}
-                 />
-               ) : (
-                 <span
-                   onClick={() => { setEditingDelivery(true); setDeliveryInput(deliveryCost.toFixed(2)); }}
-                   style={{
-                     cursor: 'pointer', fontWeight: 700,
-                     color: deliveryCost > 0 ? '#4f46e5' : '#94a3b8',
-                     borderBottom: '1px dashed #a5b4fc', paddingBottom: '1px'
-                   }}
-                   title="Toca para editar el coste de envío"
-                 >
-                   {deliveryCost > 0 ? `+${deliveryCost.toFixed(2)}€` : 'Gratis'}
-                 </span>
-               )}
-             </div>
-
-            <div className="pos-summary-row"><span>IVA (10%)</span><span>{(cartTotal - (cartTotal / 1.10)).toFixed(2)}€</span></div>
+            <div className="pos-summary-row"><span>IVA ({tpvTaxRatePct}%)</span><span>{dynamicTaxAmount.toFixed(2)}€</span></div>
             <div className="pos-summary-total">
                <span className="pos-total-label">TOTAL</span>
                <span className="pos-total-amount">{cartTotal.toFixed(2)}€</span>
             </div>
             
             <div className="pos-actions">
-               <button disabled={cartTotal <= 0 || isProcessing} onClick={() => handleSaveOrder('march')} className="pos-btn pos-btn-marchar">
-                 {isProcessing ? <RefreshCw className="animate-spin" size={16}/> : <><Utensils size={16}/><span>Marchar</span></>}
+               <button
+                 disabled={cart.length === 0 || unsentUnitsCount === 0 || isProcessing}
+                 onClick={() => handleSaveOrder('march')}
+                 className="pos-btn pos-btn-marchar"
+                 title={unsentUnitsCount > 0 ? `Marchar ${unsentUnitsCount} unidad(es) nuevas a cocina` : 'Todo ya marchado a cocina'}
+               >
+                 {isProcessing ? (
+                   <RefreshCw className="animate-spin" size={16}/>
+                 ) : (
+                   <>
+                     <ChefHat size={16}/>
+                     <span>{unsentUnitsCount > 0 ? `Marchar (+${unsentUnitsCount})` : 'Marchado ✓'}</span>
+                   </>
+                 )}
                </button>
-               <button disabled={cartTotal <= 0 || isProcessing} onClick={() => { console.log('--- Iniciando Checkout ---'); setShowCheckout(true); setShowMobileCart(false); }} className="pos-btn pos-btn-cobrar">
+               <button disabled={cart.length === 0 || isProcessing} onClick={() => { setShowCheckout(true); setShowMobileCart(false); }} className="pos-btn pos-btn-cobrar">
                  {isProcessing ? <RefreshCw className="animate-spin" size={16}/> : <><CreditCard size={16}/><span>Cobrar</span></>}
                </button>
             </div>
@@ -1358,7 +2296,11 @@ export default function POS() {
                         type="button"
                         className="pos-btn pos-btn-marchar"
                         style={{ padding: '14px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                        onClick={() => lastSavedOrder && printKitchenTicket(lastSavedOrder, { brandName })}
+                        onClick={() => {
+                          if (!lastSavedOrder) return;
+                          printKitchenTicket(lastSavedOrder, { brandName });
+                          setPrintHistory(getPrintHistory());
+                        }}
                       >
                         <ChefHat size={18} /> Comanda Cocina
                       </button>
@@ -1366,7 +2308,11 @@ export default function POS() {
                         type="button"
                         className="pos-btn pos-btn-cobrar"
                         style={{ padding: '14px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                        onClick={() => lastSavedOrder && printCustomerReceipt(lastSavedOrder, { brandName, taxRatePct: tpvTaxRatePct })}
+                        onClick={() => {
+                          if (!lastSavedOrder) return;
+                          printCustomerReceipt(lastSavedOrder, { brandName, taxRatePct: tpvTaxRatePct });
+                          setPrintHistory(getPrintHistory());
+                        }}
                       >
                         <Printer size={18} /> Ticket / Cajón
                       </button>
@@ -1399,22 +2345,21 @@ export default function POS() {
                     {/* Selector rápido de canal para control de comisiones (Local / Take-Away / Delivery) */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '20px' }}>
                       {[
-                        { id: 'Local', label: 'Local' },
-                        { id: 'Take-Away', label: 'Take-Away' },
-                        { id: 'Delivery', label: 'Delivery' },
+                        { id: 'local', label: activeTableRefId ? tableId : 'Local / Barra' },
+                        { id: 'takeaway', label: 'Take-Away' },
+                        { id: 'delivery', label: 'Delivery' },
                       ].map(ch => {
                         const isActive =
-                          ch.id === 'Delivery'
-                            ? String(tableId || '').toLowerCase().includes('delivery')
-                            : ch.id === 'Take-Away'
-                              ? ['take-away', 'para llevar', 'recogida'].includes(String(tableId || '').toLowerCase())
-                              : !String(tableId || '').toLowerCase().includes('delivery') &&
-                                !['take-away', 'para llevar', 'recogida'].includes(String(tableId || '').toLowerCase());
+                          ch.id === 'delivery'
+                            ? channel === 'delivery'
+                            : ch.id === 'takeaway'
+                              ? channel === 'takeaway'
+                              : channel === 'local' || channel === 'bar';
                         return (
                           <button
                             key={ch.id}
                             type="button"
-                            onClick={() => setTableId(ch.id)}
+                            onClick={() => handleChannelChange(ch.id, ch.id === 'local' ? (activeTableRefId ? tableId : 'Barra Rápida') : ch.label)}
                             style={{
                               padding: '10px 8px',
                               borderRadius: '12px',
@@ -1452,47 +2397,18 @@ export default function POS() {
          </div>
       )}
 
-      {/* CUENTAS ABIERTAS MODAL */}
-      {showOpenOrders && (
-         <div className="pos-modal-overlay">
-            <div className="pos-modal-content" style={{ maxWidth: '900px', maxHeight: '85vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-               <div className="pos-modal-body" style={{ flex: 1, overflowY: 'auto' }}>
-                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
-                    <div>
-                       <h2 className="pos-modal-title">Cuentas Abiertas</h2>
-                       <p className="pos-modal-subtitle">Comandas pendientes</p>
-                    </div>
-                    <button onClick={() => setShowOpenOrders(false)} className="pos-modal-close"><X size={32}/></button>
-                 </div>
-                 
-                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
-                    {openOrdersList.map(order => (
-                       <div key={order.id} onClick={() => loadOpenOrder(order)} className="pos-open-order-card" style={{ cursor: 'pointer' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}>
-                             <div style={{ flex: 1 }}>
-                                <div style={{ fontWeight: 900, fontSize: '1.2rem', textTransform: 'uppercase', lineHeight: 1 }}>{order.customer_name}</div>
-                                <div className="pos-badge" style={{ marginTop: '8px', display: 'inline-block' }}>EN COCINA</div>
-                             </div>
-                             <button onClick={(e) => handleDeleteOrder(e, order.id)} className="pos-btn-delete-order">
-                                <Trash2 size={20} />
-                             </button>
-                          </div>
-                          <div style={{ fontSize: '10px', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '12px' }}>
-                             {order.table_id} • Pedido #{order.ticket_number?.split('-').pop()}
-                          </div>
-                          <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '12px', marginTop: 'auto' }}>
-                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span style={{ fontWeight: 800, fontSize: '1.1rem' }}>Total</span>
-                                <span style={{ fontWeight: 900, fontSize: '1.2rem', color: '#2563eb' }}>{(Number(order.total) || 0).toFixed(2)}€</span>
-                             </div>
-                          </div>
-                       </div>
-                    ))}
-                 </div>
-               </div>
-            </div>
-         </div>
-      )}
+      {/* PLANO DE MESAS Y CUENTAS ABIERTAS (TIEMPO REAL) */}
+      <TableMapModal
+        isOpen={showTableMap}
+        onClose={() => setShowTableMap(false)}
+        tables={restaurantTables}
+        openOrders={openOrdersList}
+        activeOrderId={activeOrderId}
+        activeTableRefId={activeTableRefId}
+        onSelectFreeTable={handleSelectFreeTable}
+        onSelectOpenOrder={loadOpenOrder}
+        onSelectQuickBar={handleSelectQuickBar}
+      />
 
       {/* SETTINGS MODAL */}
       {showSettings && (
@@ -1556,17 +2472,9 @@ export default function POS() {
                   <button 
                     onClick={() => setViewSettings({...viewSettings, isEditMode: !viewSettings.isEditMode})}
                     className="pos-btn" 
-                    style={{ width: '100%', padding: '20px', background: viewSettings.isEditMode ? '#10b981' : '#f59e0b', color: 'white', marginBottom: '12px' }}
+                    style={{ width: '100%', padding: '20px', background: viewSettings.isEditMode ? '#10b981' : '#f59e0b', color: 'white' }}
                   >
                      {viewSettings.isEditMode ? 'Guardar Cambios' : 'Modo Reordenar'}
-                  </button>
-
-                  <button 
-                    onClick={resetTicketCounter}
-                    className="pos-btn" 
-                    style={{ width: '100%', padding: '16px', background: '#f8fafc', color: '#ef4444', border: '1px solid #fee2e2' }}
-                  >
-                     Reiniciar Contador de Tickets
                   </button>
                </div>
             </div>
@@ -1631,6 +2539,13 @@ export default function POS() {
         onCloseSession={closeCashSession}
       />
 
+      {/* TOAST NO BLOQUEANTE DE TPV (RED, RONDAS, CONFLICTOS, IMPRESIÓN) */}
+      {posToast && (
+        <div className={`pos-toast-banner is-${posToast.type || 'info'}`} role="status">
+          <span>{posToast.message}</span>
+        </div>
+      )}
+
     </div>
   );
 }
@@ -1672,6 +2587,13 @@ function DiscountModal({ value, type, onValueChange, onTypeChange, onClose, onAp
           </div>
         </div>
       </div>
+      {/* TOAST NO BLOQUEANTE DE TPV (RED, RONDAS, CONFLICTOS, IMPRESIÓN) */}
+      {posToast && (
+        <div className={`pos-toast-banner is-${posToast.type || 'info'}`} role="status">
+          <span>{posToast.message}</span>
+        </div>
+      )}
+
     </div>
   );
 }

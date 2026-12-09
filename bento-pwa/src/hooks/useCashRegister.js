@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { OFFLINE_KEYS, idbGet, idbSet } from '../lib/offlineStore';
 
 export function computeLiveSessionMetrics(session, orders = []) {
   if (!session) {
@@ -62,6 +63,20 @@ export function useCashRegister() {
 
   const fetchSessions = useCallback(async () => {
     try {
+      // Hidratar inmediatamente desde IndexedDB para supervivencia offline
+      const [cachedOpen, cachedClosed] = await Promise.all([
+        idbGet(OFFLINE_KEYS.CASH_OPEN_SESSION, null),
+        idbGet(OFFLINE_KEYS.CASH_CLOSED_SESSIONS, []),
+      ]);
+      if (cachedOpen) setOpenSession((prev) => prev || cachedOpen);
+      if (Array.isArray(cachedClosed) && cachedClosed.length > 0) {
+        setClosedSessions((prev) => (prev.length === 0 ? cachedClosed : prev));
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+
       const { data, error } = await supabase
         .from('cash_register_sessions')
         .select('*')
@@ -70,10 +85,14 @@ export function useCashRegister() {
 
       if (error) throw error;
       const list = data || [];
-      setOpenSession(list.find(s => s.status === 'open') || null);
-      setClosedSessions(list.filter(s => s.status === 'closed'));
+      const open = list.find(s => s.status === 'open') || null;
+      const closed = list.filter(s => s.status === 'closed');
+      setOpenSession(open);
+      setClosedSessions(closed);
+      idbSet(OFFLINE_KEYS.CASH_OPEN_SESSION, open);
+      idbSet(OFFLINE_KEYS.CASH_CLOSED_SESSIONS, closed);
     } catch (err) {
-      console.error('❌ [CashRegister] Error cargando sesiones de caja:', err);
+      console.warn('⚠️ [CashRegister] Fallback caché offline:', err?.message || err);
     } finally {
       setLoading(false);
     }

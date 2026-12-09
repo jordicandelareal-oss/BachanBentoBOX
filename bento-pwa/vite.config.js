@@ -16,7 +16,7 @@ export default defineConfig({
         // Cambiar este prefijo fuerza a TODOS los Service Workers instalados
         // a invalidar sus cachés y descargar la versión más reciente.
         // Imprescindible cuando el SW antiguo sigue sirviendo código roto.
-        cacheId: 'BACHAN_CACHE_FINAL_V48',
+        cacheId: 'BACHAN_CACHE_FINAL_V49',
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api/, /\/supabase\//],
@@ -31,7 +31,17 @@ export default defineConfig({
             }
           },
           {
-            // No cachear NUNCA las peticiones a Supabase (datos en tiempo real)
+            // Caché offline de fotos de platos y avatares en Supabase Storage (StaleWhileRevalidate)
+            urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/v1\/object\/public\/.*\.(?:png|jpg|jpeg|webp|gif|svg)(?:\?.*)?$/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'bachan-storage-images-v1',
+              expiration: { maxEntries: 250, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] }
+            }
+          },
+          {
+            // No cachear NUNCA las peticiones REST/Auth/RPC a Supabase (datos en tiempo real)
             urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
             handler: 'NetworkOnly'
           },

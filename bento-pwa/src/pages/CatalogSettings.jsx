@@ -18,6 +18,7 @@ import { useCatalogSettings } from '../hooks/useCatalogSettings';
 import { useMenuCategories } from '../hooks/useMenuCategories';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
+import { useRestaurantTables, TABLE_ZONES } from '../hooks/useRestaurantTables';
 import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import UsersRolesSettingsTab from '../components/Settings/UsersRolesSettingsTab';
@@ -105,6 +106,37 @@ export default function CatalogSettings() {
       setActiveSection(resolveTabFromUrl(tab));
     }
   }, [searchParams]);
+
+  const {
+    allTables: restaurantTables,
+    addTable: addRestaurantTable,
+    updateTable: updateRestaurantTable,
+    deleteTable: deleteRestaurantTable,
+  } = useRestaurantTables({ includeInactive: true });
+  const [newTableForm, setNewTableForm] = useState({ code: '', label: '', zone: 'interior', seats: 4 });
+  const [savingTable, setSavingTable] = useState(false);
+
+  const handleAddRestaurantTable = async (e) => {
+    e.preventDefault();
+    if (!newTableForm.code.trim() || !newTableForm.label.trim()) {
+      showToast('Indica código y nombre de mesa (ej. M8 · Mesa 8)', 'error');
+      return;
+    }
+    setSavingTable(true);
+    const res = await addRestaurantTable({
+      code: newTableForm.code.trim().toUpperCase(),
+      label: newTableForm.label.trim(),
+      zone: newTableForm.zone,
+      seats: Number(newTableForm.seats) || 2,
+    });
+    setSavingTable(false);
+    if (res.success) {
+      setNewTableForm({ code: '', label: '', zone: newTableForm.zone, seats: 2 });
+      showToast(`Mesa ${res.data?.label || ''} añadida al plano del TPV`);
+    } else {
+      showToast(res.error || 'Error añadiendo mesa', 'error');
+    }
+  };
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
@@ -1151,20 +1183,134 @@ export default function CatalogSettings() {
               </div>
 
               <div className="settings-field">
-                <label>Contador Global de Tickets TPV</label>
+                <label>Contador Global de Tickets TPV (Serie Correlativa Protegida)</label>
                 <div className="settings-ticket-box">
                   <span>
-                    Último ticket emitido: <strong>#{String(ticketNumber ?? 0).padStart(4, '0')}</strong>
+                    Último ticket fiscal emitido: <strong>#{String(ticketNumber ?? 0).padStart(4, '0')}</strong>
                   </span>
-                  <button
-                    type="button"
-                    className="settings-btn-danger-outline"
-                    onClick={() => setConfirmResetTicket(true)}
-                  >
-                    Reiniciar a #0001
-                  </button>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#047857', background: '#ecfdf5', padding: '4px 10px', borderRadius: '999px', border: '1px solid #a7f3d0' }}>
+                    Asignación exclusiva al cobrar
+                  </span>
                 </div>
+                <span className="settings-field-help">
+                  Por integridad fiscal, las cuentas abiertas usan referencia operativa y el contador correlativo nunca se reinicia.
+                </span>
               </div>
+            </div>
+
+            <div className="settings-divider" />
+
+            <h3 className="settings-subhead">Mesas y Zonas del Local (Plano TPV)</h3>
+            <p className="settings-section-desc" style={{ marginTop: '-6px', marginBottom: '12px' }}>
+              Configura las mesas de Interior, Terraza y Barra disponibles para cuentas abiertas en el TPV.
+            </p>
+
+            <form
+              onSubmit={handleAddRestaurantTable}
+              style={{ display: 'grid', gridTemplateColumns: 'minmax(70px, 0.7fr) minmax(130px, 1.3fr) minmax(110px, 1fr) minmax(70px, 0.6fr) auto', gap: '8px', alignItems: 'end', marginBottom: '14px' }}
+            >
+              <div className="settings-field" style={{ margin: 0 }}>
+                <label>Código</label>
+                <input
+                  type="text"
+                  className="settings-input"
+                  placeholder="M8"
+                  maxLength={8}
+                  value={newTableForm.code}
+                  onChange={(e) => setNewTableForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                />
+              </div>
+              <div className="settings-field" style={{ margin: 0 }}>
+                <label>Nombre</label>
+                <input
+                  type="text"
+                  className="settings-input"
+                  placeholder="Mesa 8"
+                  value={newTableForm.label}
+                  onChange={(e) => setNewTableForm((p) => ({ ...p, label: e.target.value }))}
+                />
+              </div>
+              <div className="settings-field" style={{ margin: 0 }}>
+                <label>Zona</label>
+                <select
+                  className="settings-input"
+                  value={newTableForm.zone}
+                  onChange={(e) => setNewTableForm((p) => ({ ...p, zone: e.target.value }))}
+                >
+                  {TABLE_ZONES.map((z) => (
+                    <option key={z.id} value={z.id}>{z.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="settings-field" style={{ margin: 0 }}>
+                <label>Plazas</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="30"
+                  className="settings-input"
+                  value={newTableForm.seats}
+                  onChange={(e) => setNewTableForm((p) => ({ ...p, seats: e.target.value }))}
+                />
+              </div>
+              <button type="submit" className="settings-btn-primary" disabled={savingTable} style={{ height: '40px' }}>
+                <Plus size={15} /> Añadir
+              </button>
+            </form>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '8px', marginBottom: '12px' }}>
+              {restaurantTables.map((t) => (
+                <div
+                  key={t.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    padding: '9px 11px',
+                    borderRadius: '12px',
+                    border: '1px solid #e2e8f0',
+                    background: t.is_active ? '#ffffff' : '#f8fafc',
+                    opacity: t.is_active ? 1 : 0.6,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: '0.85rem', color: '#0f172a' }}>
+                      {t.code} · {t.label}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+                      {TABLE_ZONES.find((z) => z.id === t.zone)?.label || t.zone} · {t.seats} pl.
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button
+                      type="button"
+                      className="settings-btn-ghost"
+                      style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                      onClick={async () => {
+                        const res = await updateRestaurantTable(t.id, { is_active: !t.is_active });
+                        if (res.success) showToast(`${t.label} ${t.is_active ? 'desactivada' : 'activada'}`);
+                      }}
+                    >
+                      {t.is_active ? 'Activa' : 'Inactiva'}
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-btn-ghost"
+                      style={{ padding: '4px 6px', color: '#ef4444' }}
+                      title="Eliminar mesa"
+                      onClick={async () => {
+                        if (!window.confirm(`¿Eliminar ${t.label} (${t.code}) del plano?`)) return;
+                        const res = await deleteRestaurantTable(t.id);
+                        if (res.success) showToast(`${t.label} eliminada`);
+                        else showToast(res.error || 'Error eliminando mesa', 'error');
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
 
             <div className="settings-divider" />
