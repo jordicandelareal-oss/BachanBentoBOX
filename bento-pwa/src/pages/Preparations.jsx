@@ -7,10 +7,11 @@ import { usePrepCategories } from '../hooks/usePrepCategories';
 import { useMenuCategories } from '../hooks/useMenuCategories';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
-import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, ChevronDown, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen } from 'lucide-react';
+import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, ChevronDown, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen, Copy } from 'lucide-react';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
+import DuplicateRecipeModal from '../components/Common/DuplicateRecipeModal';
 import CategoryOrderModal from '../components/Common/CategoryOrderModal';
 import Lightbox from '../components/Common/Lightbox';
 import NumPad from '../components/Common/NumPad';
@@ -162,7 +163,7 @@ function RecipeMedia({ recipe, mode, isPublished, pvp, categoryBadge, onOpenLigh
 
 export function Preparations({ mode = 'elaboraciones' }) {
   const isBentoMode = mode === 'bento_teishoku';
-  const { recipes, loading, deleteRecipe, fetchRecipes, togglePublish } = useRecipes(
+  const { recipes, loading, deleteRecipe, duplicateRecipe, fetchRecipes, togglePublish } = useRecipes(
     isBentoMode ? 'bento' : 'elaboracion'
   );
   const { categories: prepCats, reorderCategories: reorderPrepCategories } = usePrepCategories();
@@ -207,6 +208,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
     }
   }, []);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [duplicateTarget, setDuplicateTarget] = useState(null);
   const [lightbox, setLightbox] = useState({ isOpen: false, imageUrl: '', title: '' });
   // publishAction: { id, price, cost, name, menuCategoryId }
   const [publishAction, setPublishAction] = useState(null);
@@ -363,21 +365,58 @@ export function Preparations({ mode = 'elaboraciones' }) {
     if (!res.success) alert(res.error);
   };
 
+  const existingRecipeNames = useMemo(
+    () => (recipes || []).map((r) => r?.name).filter(Boolean),
+    [recipes]
+  );
+
+  const handleConfirmDuplicate = useCallback(async (newName) => {
+    if (!duplicateTarget?.id) return;
+    const res = await duplicateRecipe(duplicateTarget.id, newName);
+    if (!res.success) {
+      throw new Error(res.error || 'No se pudo duplicar la ficha.');
+    }
+    setDuplicateTarget(null);
+    setEditingRecipe(res.recipe);
+  }, [duplicateTarget, duplicateRecipe]);
+
+  const duplicateModalNode = (
+    <DuplicateRecipeModal
+      isOpen={Boolean(duplicateTarget)}
+      sourceRecipe={duplicateTarget}
+      existingNames={existingRecipeNames}
+      onClose={() => setDuplicateTarget(null)}
+      onConfirm={handleConfirmDuplicate}
+    />
+  );
+
   if (editingRecipe) {
     if (isBentoMode || editingRecipe.recipe_type === 'bento') {
-      return <BentoMaker 
-        key={editingRecipe.id || 'new-bento'}
-        recipe={editingRecipe} 
-        onClose={handleEditClose} 
-      />;
+      return (
+        <>
+          <BentoMaker 
+            key={editingRecipe.id || 'new-bento'}
+            recipe={editingRecipe} 
+            onClose={handleEditClose}
+            onDuplicate={canEditRecipes && editingRecipe.id ? () => setDuplicateTarget(editingRecipe) : null}
+          />
+          {duplicateModalNode}
+        </>
+      );
     }
 
-    return <PreparationEditor 
-      key={editingRecipe.id || 'new-prep'}
-      recipe={editingRecipe} 
-      onClose={handleEditClose} 
-      prepCats={visibleCats}
-    />;
+    return (
+      <>
+        <PreparationEditor 
+          key={editingRecipe.id || 'new-prep'}
+          recipe={editingRecipe} 
+          onClose={handleEditClose} 
+          prepCats={visibleCats}
+          onDuplicate={canEditRecipes && editingRecipe.id ? () => setDuplicateTarget(editingRecipe) : null}
+        />
+        {duplicateModalNode}
+      </>
+    );
   }
 
   // SECURITY CHECK (Prioridad 911): Prevent white screen if recipes or prepCats are null/undefined
@@ -660,6 +699,21 @@ export function Preparations({ mode = 'elaboraciones' }) {
 
                         <button
                           type="button"
+                          className="prep-duplicate-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDuplicateTarget(recipe);
+                          }}
+                          title="Duplicar ficha"
+                          aria-label={`Duplicar ${recipe?.name || 'ficha'}`}
+                        >
+                          <Copy size={16} />
+                        </button>
+
+                        <span className="prep-action-divider" aria-hidden="true" />
+
+                        <button
+                          type="button"
                           className="prep-delete-btn"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -796,6 +850,21 @@ export function Preparations({ mode = 'elaboraciones' }) {
 
                       <button
                         type="button"
+                        className="prep-duplicate-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDuplicateTarget(recipe);
+                        }}
+                        title="Duplicar ficha"
+                        aria-label={`Duplicar ${recipe?.name || 'ficha'}`}
+                      >
+                        <Copy size={16} />
+                      </button>
+
+                      <span className="prep-action-divider" aria-hidden="true" />
+
+                      <button
+                        type="button"
                         className="prep-delete-btn"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -878,11 +947,14 @@ export function Preparations({ mode = 'elaboraciones' }) {
           onConfirm={handleConfirmPublish}
         />
       )}
+
+      {/* ── Modal Duplicar Ficha ──────────────────────────────────── */}
+      {duplicateModalNode}
     </div>
   );
 }
 
-function PreparationEditor({ recipe, onClose, prepCats }) {
+function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
   const { 
     bentoName, setBentoName, 
     salePrice, setSalePrice,
@@ -1280,22 +1352,36 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
         </h2>
 
         {canEditRecipes && (
-          <button
-            disabled={isSaving || isSaved || isUploadingPhoto}
-            onClick={handleSave}
-            className={`btn-primary bento-save-btn-top hidden md:inline-flex shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`}
-            style={{ opacity: (isSaving || isSaved || isUploadingPhoto) ? 0.8 : 1 }}
-          >
-            {isUploadingPhoto ? (
-              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Subiendo foto...</span>
-            ) : isSaving ? (
-              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Guardando...</span>
-            ) : isSaved ? (
-              <span className="flex items-center gap-2"><CheckCircle2 size={18} /> ¡Guardado!</span>
-            ) : (
-              <span className="flex items-center gap-2"><Save size={18} /> Guardar Elaboración</span>
+          <div className="editor-topbar-actions">
+            {recipe?.id && onDuplicate && (
+              <button
+                type="button"
+                disabled={isSaving || isUploadingPhoto}
+                onClick={onDuplicate}
+                className="editor-duplicate-btn"
+                title="Duplicar esta elaboración como borrador"
+              >
+                <Copy size={16} />
+                <span>Duplicar</span>
+              </button>
             )}
-          </button>
+            <button
+              disabled={isSaving || isSaved || isUploadingPhoto}
+              onClick={handleSave}
+              className={`btn-primary bento-save-btn-top hidden md:inline-flex shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`}
+              style={{ opacity: (isSaving || isSaved || isUploadingPhoto) ? 0.8 : 1 }}
+            >
+              {isUploadingPhoto ? (
+                <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Subiendo foto...</span>
+              ) : isSaving ? (
+                <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Guardando...</span>
+              ) : isSaved ? (
+                <span className="flex items-center gap-2"><CheckCircle2 size={18} /> ¡Guardado!</span>
+              ) : (
+                <span className="flex items-center gap-2"><Save size={18} /> Guardar Elaboración</span>
+              )}
+            </button>
+          </div>
         )}
       </div>
 

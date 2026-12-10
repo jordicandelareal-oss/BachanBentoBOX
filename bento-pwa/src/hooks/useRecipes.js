@@ -200,5 +200,36 @@ export function useRecipes(type = null) {
     }
   }
 
-  return { recipes, loading, error, deleteRecipe, fetchRecipes, togglePublish }
+  // Duplicate a recipe + all recipe_ingredients atomically via RPC (always hidden in TPV)
+  async function duplicateRecipe(sourceRecipeId, newName) {
+    try {
+      const { data, error: rpcError } = await supabase.rpc('duplicate_recipe', {
+        p_source_recipe_id: sourceRecipeId,
+        p_new_name: newName,
+      });
+
+      if (rpcError) throw rpcError;
+      if (!data?.ok || !data?.recipe) {
+        throw new Error('La base de datos no devolvió la ficha duplicada.');
+      }
+
+      const cloned = {
+        ...data.recipe,
+        unit_name: data.recipe.unit_name || 'ud',
+        cost_per_portion: parseFloat(data.recipe.cost_per_portion || 0),
+      };
+
+      await fetchRecipes();
+      return {
+        success: true,
+        recipe: cloned,
+        ingredientsCount: Number(data.ingredients_count || 0),
+      };
+    } catch (err) {
+      console.error('❌ [Supabase Duplicate Error]', err);
+      return { success: false, error: err?.message || 'Error al duplicar la ficha.' };
+    }
+  }
+
+  return { recipes, loading, error, deleteRecipe, duplicateRecipe, fetchRecipes, togglePublish }
 }

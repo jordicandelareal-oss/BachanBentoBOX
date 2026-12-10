@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
-import { Package, Plus, Save, ChevronRight, ChevronDown, LayoutGrid, Trash2, TrendingUp, TrendingDown, DollarSign, Target, Info, Carrot, CookingPot, CheckCircle2, Loader2, Clock, Calculator, BookOpen } from 'lucide-react';
+import { Package, Plus, Save, ChevronRight, ChevronDown, LayoutGrid, Trash2, TrendingUp, TrendingDown, DollarSign, Target, Info, Carrot, CookingPot, CheckCircle2, Loader2, Clock, Calculator, BookOpen, Copy } from 'lucide-react';
 import PhotoSelector from '../Common/PhotoSelector';
 import SequentialSelector from '../Common/SequentialSelector';
 import NumPad from '../Common/NumPad';
@@ -17,7 +17,7 @@ import { useUnits } from '../../hooks/useUnits';
 import { prepareImageForUpload, uploadImage, deleteImageByUrl } from '../../lib/imageUtils';
 import './BentoMaker.css';
 
-export default function BentoMaker({ recipe = null, onClose }) {
+export default function BentoMaker({ recipe = null, onClose, onDuplicate = null }) {
   const { 
     bentoName, setBentoName, 
     salePrice, setSalePrice, 
@@ -243,22 +243,36 @@ export default function BentoMaker({ recipe = null, onClose }) {
         </h2>
         
         {canEditRecipes && (
-          <button 
-            className={`btn-primary bento-save-btn-top shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`} 
-            onClick={handleSave}
-            disabled={isSaving || isSaved || isUploadingPhoto}
-            style={{ opacity: (isSaving || isSaved || isUploadingPhoto) ? 0.8 : 1 }}
-          >
-            {isUploadingPhoto ? (
-              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Subiendo foto...</span>
-            ) : isSaving ? (
-              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Guardando...</span>
-            ) : isSaved ? (
-              <span className="flex items-center gap-2"><CheckCircle2 size={20} /> ¡Guardado!</span>
-            ) : (
-              <span className="flex items-center gap-2"><Save size={20} /> Guardar Producto</span>
+          <div className="editor-topbar-actions">
+            {recipe?.id && onDuplicate && (
+              <button
+                type="button"
+                disabled={isSaving || isUploadingPhoto}
+                onClick={onDuplicate}
+                className="editor-duplicate-btn"
+                title="Duplicar este producto como borrador"
+              >
+                <Copy size={16} />
+                <span>Duplicar</span>
+              </button>
             )}
-          </button>
+            <button 
+              className={`btn-primary bento-save-btn-top shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`} 
+              onClick={handleSave}
+              disabled={isSaving || isSaved || isUploadingPhoto}
+              style={{ opacity: (isSaving || isSaved || isUploadingPhoto) ? 0.8 : 1 }}
+            >
+              {isUploadingPhoto ? (
+                <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Subiendo foto...</span>
+              ) : isSaving ? (
+                <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Guardando...</span>
+              ) : isSaved ? (
+                <span className="flex items-center gap-2"><CheckCircle2 size={20} /> ¡Guardado!</span>
+              ) : (
+                <span className="flex items-center gap-2"><Save size={20} /> Guardar Producto</span>
+              )}
+            </button>
+          </div>
         )}
       </div>
 
