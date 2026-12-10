@@ -17,12 +17,22 @@ import {
   Image as ImageIcon,
   Film,
   Sparkles,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  RefreshCw,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { compressImage, uploadImage, uploadMediaFile } from '../../lib/imageUtils';
 import { useAuth } from '../../hooks/useAuth';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useStaffSession } from '../../hooks/useStaffSession';
+import {
+  buildTimeClockReport,
+  formatMinutesHM,
+  exportTimeReportCsv,
+  exportTimeReportPdf,
+} from '../../utils/timeClockExport';
 import {
   SECTION_LABELS,
   ACTION_PERMISSION_META,
@@ -35,8 +45,50 @@ const COLOR_PRESETS = ['#0c1c2e', '#b91c1c', '#d97706', '#059669', '#2563eb', '#
 
 export default function UsersRolesSettingsTab({ showToast }) {
   const { user, signIn, signOut } = useAuth();
-  const { securityConfig, updateSetting, savingKey } = useAppSettings();
+  const { securityConfig, businessConfig, updateSetting, savingKey } = useAppSettings();
   const { activeStaff, allStaffMembers, roles, refreshStaff } = useStaffSession();
+
+  // ── 0. Estado Registro Horario (RD-ley 8/2019) ────────────────────────────
+  const nowMonthStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+  const [tcMonth, setTcMonth] = useState(nowMonthStr);
+  const [tcStaffFilter, setTcStaffFilter] = useState('all');
+  const [tcLogs, setTcLogs] = useState([]);
+  const [tcLoading, setTcLoading] = useState(false);
+
+  const fetchTimeLogs = async (monthStr = tcMonth, staffId = tcStaffFilter) => {
+    setTcLoading(true);
+    try {
+      const [y, m] = String(monthStr || nowMonthStr).split('-').map(Number);
+      const startIso = new Date(y, (m || 1) - 1, 1, 0, 0, 0).toISOString();
+      const endIso = new Date(y, m || 1, 1, 0, 0, 0).toISOString();
+      let q = supabase
+        .from('staff_time_logs')
+        .select('*')
+        .gte('recorded_at', startIso)
+        .lt('recorded_at', endIso)
+        .order('recorded_at', { ascending: true });
+      if (staffId && staffId !== 'all') {
+        q = q.eq('staff_id', staffId);
+      }
+      const { data, error } = await q;
+      if (error) throw error;
+      setTcLogs(data || []);
+    } catch (err) {
+      showToast('Error cargando registro horario: ' + (err?.message || err), 'error');
+    } finally {
+      setTcLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTimeLogs(tcMonth, tcStaffFilter);
+  }, [tcMonth, tcStaffFilter]);
+
+  const tcReport = React.useMemo(() => buildTimeClockReport(tcLogs), [tcLogs]);
+  const tcStaffFilterLabel =
+    tcStaffFilter === 'all'
+      ? 'Toda la plantilla'
+      : allStaffMembers.find((s) => s.id === tcStaffFilter)?.name || 'Operario';
 
   // ── 1. Estado del formulario de operario ───────────────────────────────────
   const [editingMember, setEditingMember] = useState(null); // null | { id?, name, role_id, avatar_emoji, avatar_color, avatar_url, pin, is_active }
@@ -1003,6 +1055,161 @@ export default function UsersRolesSettingsTab({ showToast }) {
             </button>
           </div>
         </form>
+      </div>
+
+      {/* ════════════════════════════════════════════════════════════════════
+          BLOQUE 4: REGISTRO HORARIO OBLIGATORIO (RD-LEY 8/2019)
+          ════════════════════════════════════════════════════════════════════ */}
+      <div className="settings-card" style={{ marginTop: '20px' }}>
+        <div className="settings-card-head">
+          <div>
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Clock size={19} /> Registro Horario de Jornada (RD-ley 8/2019)
+            </h2>
+            <p>
+              Consulta mensual de entradas, pausas, salidas y horas efectivas trabajadas. Exportable en <strong>PDF A4</strong> (listo para firma) y <strong>CSV</strong> para Inspección de Trabajo.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="settings-btn-secondary"
+              disabled={tcLoading}
+              onClick={() => fetchTimeLogs(tcMonth, tcStaffFilter)}
+            >
+              <RefreshCw size={14} className={tcLoading ? 'settings-spin' : ''} />
+              <span>Actualizar</span>
+            </button>
+            <button
+              type="button"
+              className="settings-btn-secondary"
+              disabled={tcReport.dailyRows.length === 0}
+              onClick={() =>
+                exportTimeReportCsv(tcReport, {
+                  monthLabel: tcMonth,
+                  staffFilterLabel: tcStaffFilterLabel,
+                })
+              }
+            >
+              <FileSpreadsheet size={14} />
+              <span>Exportar CSV</span>
+            </button>
+            <button
+              type="button"
+              className="settings-btn-primary"
+              disabled={tcReport.dailyRows.length === 0}
+              onClick={() =>
+                exportTimeReportPdf(tcReport, {
+                  monthLabel: tcMonth,
+                  staffFilterLabel: tcStaffFilterLabel,
+                  businessConfig,
+                })
+              }
+            >
+              <Download size={14} />
+              <span>Informe PDF A4</span>
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
+          <div className="settings-field" style={{ margin: 0, minWidth: '160px' }}>
+            <label>Mes</label>
+            <input
+              type="month"
+              className="settings-input"
+              value={tcMonth}
+              onChange={(e) => setTcMonth(e.target.value)}
+            />
+          </div>
+          <div className="settings-field" style={{ margin: 0, minWidth: '210px' }}>
+            <label>Trabajador</label>
+            <select
+              className="settings-input"
+              value={tcStaffFilter}
+              onChange={(e) => setTcStaffFilter(e.target.value)}
+            >
+              <option value="all">Toda la plantilla</option>
+              {allStaffMembers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {tcReport.staffTotals.length > 0 && (
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+            {tcReport.staffTotals.map((t) => (
+              <div
+                key={t.staff_id}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <strong style={{ color: '#0f172a' }}>{t.staff_name}:</strong>{' '}
+                <span style={{ color: '#0369a1', fontWeight: 800 }}>{formatMinutesHM(t.workedMinutes)}</span>{' '}
+                <span style={{ color: '#64748b' }}>({t.daysCount} d · pausas {t.breakMinutes}m)</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                <th style={{ padding: '9px 12px' }}>Fecha</th>
+                <th style={{ padding: '9px 12px' }}>Trabajador</th>
+                <th style={{ padding: '9px 12px' }}>Entrada</th>
+                <th style={{ padding: '9px 12px' }}>Salida</th>
+                <th style={{ padding: '9px 12px' }}>Pausas</th>
+                <th style={{ padding: '9px 12px', textAlign: 'right' }}>Horas Efectivas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tcLoading ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: '20px', textAlign: 'center', color: '#64748b' }}>
+                    Cargando fichajes...
+                  </td>
+                </tr>
+              ) : tcReport.dailyRows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: '20px', textAlign: 'center', color: '#64748b' }}>
+                    Sin fichajes registrados en {tcMonth}. Usa el botón «Fichar» en la cabecera o en la pantalla de perfiles.
+                  </td>
+                </tr>
+              ) : (
+                tcReport.dailyRows.map((row) => (
+                  <tr key={`${row.staff_id}-${row.dayKey}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '8px 12px', fontWeight: 700 }}>{row.dayKey}</td>
+                    <td style={{ padding: '8px 12px', fontWeight: 700, color: '#0f172a' }}>{row.staff_name}</td>
+                    <td style={{ padding: '8px 12px' }}>
+                      {row.firstIn ? new Date(row.firstIn).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '—'}
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      {row.lastOut
+                        ? new Date(row.lastOut).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+                        : row.isOpenShift
+                          ? '🟢 En turno'
+                          : '—'}
+                    </td>
+                    <td style={{ padding: '8px 12px', color: '#64748b' }}>{row.breakMinutes} min</td>
+                    <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 800, color: '#0f172a' }}>
+                      {formatMinutesHM(row.workedMinutes)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

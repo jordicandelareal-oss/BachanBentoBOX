@@ -200,15 +200,15 @@ export async function downloadInvoicePdf(
       y = 20;
     }
     const qty = Number(it.quantity || 1);
-    const unitPrice = Number(it.price || 0);
-    const lineTotal = qty * unitPrice;
+    const unitPrice = it.is_comp ? 0 : Number(it.price || 0);
+    const lineTotal = it.is_comp ? 0 : qty * unitPrice;
     const rate =
       it.applied_tax_rate !== undefined && it.applied_tax_rate !== null
         ? Number(it.applied_tax_rate)
         : resolveItemTaxRate(it.tax_category, channel, Number(businessConfig?.tpvTaxRatePct ?? 10));
 
     doc.setTextColor(15, 23, 42);
-    doc.text(String(it.name || 'Artículo').slice(0, 56), margin + 3, y + 4);
+    doc.text(`${String(it.name || 'Artículo')}${it.is_comp ? ' (Cortesía)' : ''}`.slice(0, 56), margin + 3, y + 4);
     doc.setTextColor(71, 85, 105);
     doc.text(String(qty), 128, y + 4, { align: 'right' });
     doc.text(`${rate}%`, 145, y + 4, { align: 'right' });

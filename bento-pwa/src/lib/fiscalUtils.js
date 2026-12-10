@@ -180,7 +180,7 @@ export function computeOrderTaxBreakdown(
 ) {
   const safeItems = Array.isArray(items) ? items : [];
   const rawGrossSum = safeItems.reduce(
-    (sum, it) => sum + Number(it.price || 0) * Math.max(0, Number(it.quantity || 0)),
+    (sum, it) => (it.is_comp ? sum : sum + Number(it.price || 0) * Math.max(0, Number(it.quantity || 0))),
     0
   );
   const disc = Math.max(0, Number(discountAmount || 0));
@@ -190,6 +190,7 @@ export function computeOrderTaxBreakdown(
   const buckets = new Map();
 
   for (const it of safeItems) {
+    if (it.is_comp) continue;
     const qty = Math.max(0, Number(it.quantity || 0));
     const price = Number(it.price || 0);
     const lineGross = qty * price * ratio;

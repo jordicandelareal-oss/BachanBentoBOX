@@ -7,11 +7,12 @@ import { useIngredients } from '../hooks/useIngredients'
 import { useRecipes } from '../hooks/useRecipes'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { processCommand } from '../lib/geminiClient'
-import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight, Bell, X } from 'lucide-react'
+import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight, Bell, X, Clock } from 'lucide-react'
 import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
 import StaffLockScreen from './Staff/StaffLockScreen'
+import TimeClockModal from './Staff/TimeClockModal'
 import '../styles/theme.css'
 
 const NAV_ICON_COMPONENTS = {
@@ -43,6 +44,7 @@ export default function Layout() {
   } = useStaffSession()
   
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false)
+  const [isTimeClockOpen, setIsTimeClockOpen] = useState(false)
   
   // Nana State
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false)
@@ -414,32 +416,56 @@ export default function Layout() {
               </div>
             )}
             {activeStaff && (
-              <button
-                type="button"
-                className="staff-header-pill"
-                onClick={openSwitcher}
-                title="Cambiar operario o bloquear pantalla"
-              >
-                <span
-                  className="staff-header-avatar"
-                  style={{ background: activeStaff.avatar_color || '#0c1c2e' }}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsTimeClockOpen(true)}
+                  title="Fichar Jornada (Entrada / Pausa / Salida · RD-ley 8/2019)"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '6px 10px',
+                    borderRadius: '999px',
+                    border: '1px solid rgba(245, 230, 200, 0.35)',
+                    background: 'rgba(245, 230, 200, 0.12)',
+                    color: '#f5e6c8',
+                    fontSize: '0.74rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
                 >
-                  {activeStaff.avatar_url && !headerAvatarError ? (
-                    <img
-                      src={activeStaff.avatar_url}
-                      alt={activeStaff.name}
-                      onError={() => setHeaderAvatarError(true)}
-                    />
-                  ) : (
-                    activeStaff.avatar_emoji || activeStaff.name?.slice(0, 2).toUpperCase() || '👤'
-                  )}
-                </span>
-                <span className="staff-header-meta">
-                  <span className="staff-header-name">{activeStaff.name}</span>
-                  <span className="staff-header-role">{activeStaff.role_label}</span>
-                </span>
-                <ArrowLeftRight size={13} style={{ color: '#94a3b8', marginLeft: '2px' }} />
-              </button>
+                  <Clock size={14} />
+                  <span>Fichar</span>
+                </button>
+                <button
+                  type="button"
+                  className="staff-header-pill"
+                  onClick={openSwitcher}
+                  title="Cambiar operario o bloquear pantalla"
+                >
+                  <span
+                    className="staff-header-avatar"
+                    style={{ background: activeStaff.avatar_color || '#0c1c2e' }}
+                  >
+                    {activeStaff.avatar_url && !headerAvatarError ? (
+                      <img
+                        src={activeStaff.avatar_url}
+                        alt={activeStaff.name}
+                        onError={() => setHeaderAvatarError(true)}
+                      />
+                    ) : (
+                      activeStaff.avatar_emoji || activeStaff.name?.slice(0, 2).toUpperCase() || '👤'
+                    )}
+                  </span>
+                  <span className="staff-header-meta">
+                    <span className="staff-header-name">{activeStaff.name}</span>
+                    <span className="staff-header-role">{activeStaff.role_label}</span>
+                  </span>
+                  <ArrowLeftRight size={13} style={{ color: '#94a3b8', marginLeft: '2px' }} />
+                </button>
+              </div>
             )}
           </div>
           
@@ -488,6 +514,11 @@ export default function Layout() {
       {isSwitcherOpen && (
         <StaffLockScreen isModal onClose={closeSwitcher} />
       )}
+
+      <TimeClockModal
+        isOpen={isTimeClockOpen}
+        onClose={() => setIsTimeClockOpen(false)}
+      />
 
       {/* BANNER NO BLOQUEANTE DE PEDIDOS QR / WEB */}
       {incomingOrders.length > 0 && (

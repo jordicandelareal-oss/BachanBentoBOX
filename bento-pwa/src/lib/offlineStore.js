@@ -23,6 +23,8 @@ export const OFFLINE_KEYS = {
   CASH_OPEN_SESSION: 'cash_open_session',
   CASH_CLOSED_SESSIONS: 'cash_closed_sessions',
   OFFLINE_OUTBOX: 'offline_outbox',
+  RESERVATIONS_CACHE: 'reservations_cache',
+  STAFF_SHIFT_STATUSES: 'staff_shift_statuses',
 };
 
 const PRINT_HISTORY_LS_KEY = 'bachan_print_history_v1';
@@ -355,6 +357,14 @@ export async function drainOfflineOutbox(supabase) {
         if (error) throw error;
         if (data && data.ok === false && !data.conflict) {
           throw new Error(data.error || 'Error sincronizando cobro');
+        }
+        synced += 1;
+      } else if (op.type === 'TIME_LOG') {
+        const p = { ...op.payload };
+        const { data, error } = await supabase.rpc('record_staff_time_event', p);
+        if (error) throw error;
+        if (data && data.ok === false && !data.idempotent_replay) {
+          throw new Error(data.error || 'Error sincronizando fichaje horario');
         }
         synced += 1;
       } else {

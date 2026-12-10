@@ -7,10 +7,12 @@ import {
   Loader2,
   X,
   LogOut,
+  Clock,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import TimeClockModal from './TimeClockModal';
 import './StaffLockScreen.css';
 
 const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 'BACK'];
@@ -53,6 +55,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [shake, setShake] = useState(false);
+  const [showTimeClock, setShowTimeClock] = useState(false);
 
   useEffect(() => {
     setMediaReady(false);
@@ -203,27 +206,39 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
       {/* Velo blur suave al abrir el teclado PIN */}
       <div className={`sls-pin-veil ${inPinStage ? 'is-active' : ''}`} aria-hidden="true" />
 
-      {/* Barra superior discreta (cuando se abre como cambio rápido de operario) */}
-      {isModal && activeStaff && (
-        <div className="sls-topbar">
-          <button
-            type="button"
-            className="sls-top-action"
-            onClick={() => {
-              lockScreen();
-              resetToPicker();
-            }}
-            title="Bloquear pantalla hasta introducir PIN"
-          >
-            <LogOut size={14} />
-            <span>Bloquear pantalla</span>
-          </button>
-          <button type="button" className="sls-top-action" onClick={onClose} aria-label="Cerrar">
-            <X size={15} />
-            <span>Volver</span>
-          </button>
-        </div>
-      )}
+      {/* Barra superior discreta (Fichaje siempre accesible + bloqueo/volver si es modal) */}
+      <div className="sls-topbar">
+        <button
+          type="button"
+          className="sls-top-action"
+          onClick={() => setShowTimeClock(true)}
+          title="Fichar entrada, pausa o salida de jornada (RD-ley 8/2019)"
+          style={{ borderColor: 'rgba(245, 230, 200, 0.38)', color: '#f5e6c8' }}
+        >
+          <Clock size={14} />
+          <span>Fichar Jornada</span>
+        </button>
+        {isModal && activeStaff && (
+          <>
+            <button
+              type="button"
+              className="sls-top-action"
+              onClick={() => {
+                lockScreen();
+                resetToPicker();
+              }}
+              title="Bloquear pantalla hasta introducir PIN"
+            >
+              <LogOut size={14} />
+              <span>Bloquear pantalla</span>
+            </button>
+            <button type="button" className="sls-top-action" onClick={onClose} aria-label="Cerrar">
+              <X size={15} />
+              <span>Volver</span>
+            </button>
+          </>
+        )}
+      </div>
 
       {/* Escenario Principal (100dvh flexible: Hero arriba/centro, Perfiles en tercio inferior) */}
       <main className={`sls-stage ${inPinStage ? 'is-pin-mode' : ''}`}>
@@ -403,6 +418,11 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
           </section>
         )}
       </main>
+
+      <TimeClockModal
+        isOpen={showTimeClock}
+        onClose={() => setShowTimeClock(false)}
+      />
     </div>
   );
 

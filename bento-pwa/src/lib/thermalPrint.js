@@ -4,6 +4,7 @@
  * Usa evento `afterprint` (con respaldo 30 s) para evitar cortes/tickets en blanco por limpieza prematura.
  */
 import { recordPrintJob } from './offlineStore';
+import { ALLERGEN_MAP } from './allergens';
 import {
   computeOrderTaxBreakdown,
   resolveIssuerInfo,
@@ -232,12 +233,33 @@ function dispatchThermalPrint(title, bodyHtml) {
   }, 150);
 }
 
+const COURSE_ORDER = [
+  { id: 'drinks', label: '--- BEBIDAS ---' },
+  { id: 'starters', label: '--- ENTRANTES / OTSUMAMI ---' },
+  { id: 'mains', label: '--- PRINCIPALES / TEISHOKU ---' },
+  { id: 'desserts', label: '--- POSTRES ---' },
+  { id: 'hold', label: '*** EN ESPERA (NO SACAR AÚN) ***', isHold: true },
+];
+
+function formatAllergenTags(list) {
+  if (!Array.isArray(list) || list.length === 0) return [];
+  return Array.from(
+    new Set(
+      list
+        .map((code) => {
+          const clean = String(code || '').trim();
+          if (!clean) return '';
+          return (ALLERGEN_MAP[clean.toLowerCase()]?.label || clean).toUpperCase();
+        })
+        .filter(Boolean)
+    )
+  );
+}
+
 /**
  * Imprime Comanda de Cocina (80 mm).
- * Soporta rondas incrementales:
- *  - roundNumber === 1 -> "COMANDA DE COCINA · RONDA 1"
- *  - roundNumber > 1   -> "*** AMPLIACIÓN MESA X · RONDA N ***"
- *  - itemsOverride     -> imprime ÚNICAMENTE los platos nuevos añadidos en esta ronda
+ * Soporta rondas incrementales, agrupación por tiempos de pase (Bebidas/Entrantes/Principales/Postres/En espera),
+ * notas por plato, cortesías y alerta de alérgenos (UE 1169/2011).
  */
 export function printKitchenTicket(
   order,
@@ -245,6 +267,8 @@ export function printKitchenTicket(
     brandName = 'BaChan',
     roundNumber = null,
     itemsOverride = null,
+    holdItemsOverride = null,
+    customerAllergens = null,
     notesOverride = null,
     isCopy = false,
     skipHistory = false,
@@ -256,14 +280,30 @@ export function printKitchenTicket(
       ? `#${order.order_ref}`
       : '#MESA';
   const channel = resolveOrderChannelLabel(order?.table_id, order?.channel);
-  const items = Array.isArray(itemsOverride)
+  const rawItems = Array.isArray(itemsOverride)
     ? itemsOverride
     : Array.isArray(order?.items)
       ? order.items
       : [];
+  const extraHoldItems = Array.isArray(holdItemsOverride) ? holdItemsOverride : [];
+  const allItems = [
+    ...rawItems,
+    ...extraHoldItems.map((it) => ({ ...it, course: 'hold' })),
+  ];
   const diners = Number(order?.diners_count || 0);
   const notes = notesOverride !== null && notesOverride !== undefined ? notesOverride : order?.notes;
   const isAmendment = Number(roundNumber) > 1;
+
+  const clientAllergens = formatAllergenTags(
+    Array.isArray(customerAllergens) && customerAllergens.length > 0
+      ? customerAllergens
+      : order?.customer_allergens
+  );
+
+  const allergenBanner =
+    clientAllergens.length > 0
+      ? `<div class="banner-invert" style="margin:6px 0;padding:6px 8px;font-size:13px;border:2px solid #000;">⚠️ ALERGIA CLIENTE: ${escapeHtml(clientAllergens.join(', '))}</div>`
+      : '';
 
   const roundBanner = isAmendment
     ? `<div class="banner-invert">*** AMPLIACIÓN ${escapeHtml(String(order?.table_id || channel).toUpperCase())} · RONDA ${Number(roundNumber)} ***</div>`
@@ -273,11 +313,40 @@ export function printKitchenTicket(
 
   const copyBanner = isCopy ? `<div class="banner-invert">*** COPIA REIMPRESA ***</div>` : '';
 
-  const itemsHtml = items
-    .map((it) => {
-      const qty = Number(it.quantity || 1);
-      const mod = it.modifier ? `<div class="kitchen-mod">→ ${escapeHtml(it.modifier)}</div>` : '';
-      return `<div class="kitchen-item"><span class="kitchen-qty">${qty}x</span><span>${escapeHtml(it.name || 'Plato')}</span></div>${mod}`;
+  const renderItemBlock = (it) => {
+    const qty = Number(it.quantity || 1);
+    const compTag = it.is_comp ? ' [CORTESÍA]' : '';
+    const mod = it.modifier ? `<div class="kitchen-mod">→ ${escapeHtml(it.modifier)}</div>` : '';
+    const itemNote = it.item_note
+      ? `<div class="kitchen-mod" style="text-decoration:underline;">📝 ${escapeHtml(it.item_note)}</div>`
+      : '';
+    const dishAllergens = formatAllergenTags(it.allergens);
+    const dishAllergenHtml =
+      dishAllergens.length > 0
+        ? `<div class="kitchen-mod" style="font-size:11px;">[ALÉRG: ${escapeHtml(dishAllergens.join(', '))}]</div>`
+        : '';
+    return `<div class="kitchen-item"><span class="kitchen-qty">${qty}x</span><span>${escapeHtml(it.name || 'Plato')}${escapeHtml(compTag)}</span></div>${mod}${itemNote}${dishAllergenHtml}`;
+  };
+
+  // Agrupar por tiempos de pase solo si hay más de un tiempo o hay platos en espera
+  const normalizedGroups = new Map();
+  for (const it of allItems) {
+    const rawCourse = String(it.course || 'mains').toLowerCase();
+    const validCourse = COURSE_ORDER.some((c) => c.id === rawCourse) ? rawCourse : 'mains';
+    if (!normalizedGroups.has(validCourse)) normalizedGroups.set(validCourse, []);
+    normalizedGroups.get(validCourse).push(it);
+  }
+
+  const showGroupHeaders = normalizedGroups.size > 1 || normalizedGroups.has('hold');
+  const itemsHtml = COURSE_ORDER.filter((c) => normalizedGroups.has(c.id))
+    .map((c) => {
+      const list = normalizedGroups.get(c.id) || [];
+      const headerHtml = showGroupHeaders
+        ? c.isHold
+          ? `<div class="banner-invert" style="margin-top:8px;font-size:11px;">${escapeHtml(c.label)}</div>`
+          : `<div class="bold center" style="margin-top:7px;font-size:12px;border-bottom:1px dashed #000;padding-bottom:2px;">${escapeHtml(c.label)}</div>`
+        : '';
+      return `${headerHtml}${list.map(renderItemBlock).join('')}`;
     })
     .join('');
 
@@ -291,6 +360,7 @@ export function printKitchenTicket(
       ${roundBanner}
       <div class="ticket-giant">${escapeHtml(refCode)}</div>
       <div class="channel-box">${escapeHtml(channel)}${diners > 0 ? ` · ${diners} PAX` : ''}</div>
+      ${allergenBanner}
       <div style="font-size:12px;margin-top:4px;">${escapeHtml(fmtDateTime(new Date().toISOString()))}</div>
       ${order?.customer_name ? `<div class="bold" style="font-size:13px;margin-top:2px;">CLIENTE: ${escapeHtml(order.customer_name)}</div>` : ''}
       ${order?.staff_name ? `<div style="font-size:11px;margin-top:1px;">Atiende: ${escapeHtml(order.staff_name)}</div>` : ''}
@@ -309,10 +379,10 @@ export function printKitchenTicket(
       order,
       round: {
         round_number: roundNumber,
-        items_delta: items,
+        items_delta: rawItems,
         notes,
       },
-      meta: { brandName },
+      meta: { brandName, customerAllergens: clientAllergens },
     });
   }
 
@@ -363,8 +433,9 @@ export async function printCustomerReceipt(
   const itemsHtml = items
     .map((it) => {
       const qty = Number(it.quantity || 1);
-      const lineTotal = Number(it.price || 0) * qty;
-      return `<div class="row"><span>${qty}x ${escapeHtml(it.name || 'Artículo')}</span><span class="bold">${escapeHtml(fmtEur(lineTotal))}</span></div>`;
+      const lineTotal = it.is_comp ? 0 : Number(it.price || 0) * qty;
+      const compSuffix = it.is_comp ? ' (CORTESÍA)' : '';
+      return `<div class="row"><span>${qty}x ${escapeHtml(it.name || 'Artículo')}${compSuffix}</span><span class="bold">${escapeHtml(fmtEur(lineTotal))}</span></div>`;
     })
     .join('');
 

@@ -10,6 +10,7 @@ import {
   ShoppingBag,
   WifiOff,
   CheckCircle2,
+  Calendar,
 } from 'lucide-react';
 import { TABLE_ZONES } from '../../hooks/useRestaurantTables';
 import './TableMapModal.css';
@@ -37,6 +38,9 @@ export default function TableMapModal({
   openOrders = [],
   activeOrderId = null,
   activeTableRefId = null,
+  upcomingSoonByTableId = null,
+  todayConfirmedCount = 0,
+  onOpenReservations = null,
   onSelectFreeTable,
   onSelectOpenOrder,
   onSelectQuickBar,
@@ -118,6 +122,20 @@ export default function TableMapModal({
             </p>
           </div>
           <div className="tmap-header-actions">
+            {typeof onOpenReservations === 'function' && (
+              <button
+                type="button"
+                className="tmap-quick-bar-btn"
+                style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d' }}
+                onClick={() => {
+                  onClose();
+                  onOpenReservations();
+                }}
+              >
+                <Calendar size={15} />
+                <span>Reservas{todayConfirmedCount > 0 ? ` (${todayConfirmedCount})` : ''}</span>
+              </button>
+            )}
             <button
               type="button"
               className="tmap-quick-bar-btn"
@@ -161,34 +179,45 @@ export default function TableMapModal({
         </div>
 
         {/* Selector rápido de comensales al abrir mesa libre */}
-        {openingTable && (
-          <div className="tmap-diners-bar">
-            <div className="tmap-diners-info">
-              <strong>Abrir {openingTable.label}</strong>
-              <span>Selecciona el nº de comensales:</span>
-            </div>
-            <div className="tmap-diners-pills">
-              {[1, 2, 3, 4, 5, 6, 8].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className={`tmap-diner-btn ${dinersDraft === n ? 'active' : ''}`}
-                  onClick={() => setDinersDraft(n)}
-                >
-                  {n}
+        {openingTable && (() => {
+          const soonResv = upcomingSoonByTableId?.get?.(openingTable.id) || null;
+          const resvTimeStr = soonResv
+            ? new Date(soonResv.reserved_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+            : '';
+          return (
+            <div className="tmap-diners-bar">
+              <div className="tmap-diners-info">
+                <strong>Abrir {openingTable.label}</strong>
+                <span>Selecciona el nº de comensales:</span>
+                {soonResv && (
+                  <span style={{ display: 'block', marginTop: '4px', color: '#b45309', fontWeight: 800, fontSize: '0.78rem' }}>
+                    ⚠️ Atención: reserva confirmada a las {resvTimeStr} ({soonResv.customer_name} · {soonResv.diners_count} pax).
+                  </span>
+                )}
+              </div>
+              <div className="tmap-diners-pills">
+                {[1, 2, 3, 4, 5, 6, 8].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={`tmap-diner-btn ${dinersDraft === n ? 'active' : ''}`}
+                    onClick={() => setDinersDraft(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <div className="tmap-diners-confirm">
+                <button type="button" className="tmap-btn-secondary" onClick={() => setOpeningTable(null)}>
+                  Cancelar
                 </button>
-              ))}
+                <button type="button" className="tmap-btn-primary" onClick={handleConfirmOpenTable}>
+                  <CheckCircle2 size={16} /> Abrir {openingTable.label} ({dinersDraft} pax)
+                </button>
+              </div>
             </div>
-            <div className="tmap-diners-confirm">
-              <button type="button" className="tmap-btn-secondary" onClick={() => setOpeningTable(null)}>
-                Cancelar
-              </button>
-              <button type="button" className="tmap-btn-primary" onClick={handleConfirmOpenTable}>
-                <CheckCircle2 size={16} /> Abrir {openingTable.label} ({dinersDraft} pax)
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         <div className="tmap-body">
           {zonesToRender.map((z) => {
@@ -247,8 +276,36 @@ export default function TableMapModal({
                             )}
                           </div>
                         ) : (
-                          <div className="tmap-free-meta">
-                            <Users size={12} /> {table.seats} plazas · Toca para abrir
+                          <div className="tmap-free-meta" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <span>
+                              <Users size={12} /> {table.seats} plazas · Toca para abrir
+                            </span>
+                            {(() => {
+                              const soonResv = upcomingSoonByTableId?.get?.(table.id);
+                              if (!soonResv) return null;
+                              const timeStr = new Date(soonResv.reserved_at).toLocaleTimeString('es-ES', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              });
+                              return (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    background: '#fef3c7',
+                                    color: '#92400e',
+                                    border: '1px solid #fcd34d',
+                                    borderRadius: '8px',
+                                    padding: '3px 7px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  🕒 Reserva {timeStr} · {soonResv.diners_count} pax
+                                </span>
+                              );
+                            })()}
                           </div>
                         )}
                       </button>

@@ -15,9 +15,15 @@ import {
   Loader2,
   Plus,
   Minus,
+  RefreshCw,
+  ShieldAlert,
+  Utensils,
+  WifiOff,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { computeLiveSessionMetrics } from '../../hooks/useCashRegister';
+import { getOfflineOutbox, drainOfflineOutbox } from '../../lib/offlineStore';
 import { printZClosureReport } from '../../lib/thermalPrint';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useStaffSession } from '../../hooks/useStaffSession';
@@ -56,7 +62,9 @@ export default function CashRegisterModal({
   onRegisterMovement,
   onCloseSession,
   orders: externalOrders = null,
+  onOpenTablesMap = null,
 }) {
+  const navigate = useNavigate();
   const { businessConfig } = useAppSettings();
   const { activeStaff } = useStaffSession();
   const brandName = businessConfig?.brandName || 'BaChan';
@@ -80,6 +88,66 @@ export default function CashRegisterModal({
   const [showDenomCalc, setShowDenomCalc] = useState(false);
   const [denomCounts, setDenomCounts] = useState({});
   const [feedback, setFeedback] = useState(null);
+
+  // Salvaguardas Pre-Cierre Z (Fase 4)
+  const [blockersLoading, setBlockersLoading] = useState(false);
+  const [openTablesList, setOpenTablesList] = useState([]);
+  const [pendingQrList, setPendingQrList] = useState([]);
+  const [offlinePendingList, setOfflinePendingList] = useState([]);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+  const [showForceOverride, setShowForceOverride] = useState(false);
+  const [overrideAdminPin, setOverrideAdminPin] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [overrideError, setOverrideError] = useState('');
+  const [overrideBusy, setOverrideBusy] = useState(false);
+
+  const checkPreCloseBlockers = async () => {
+    setBlockersLoading(true);
+    try {
+      const [openRes, pendRes, outbox] = await Promise.all([
+        supabase.from('orders').select('id, table_id, customer_name, total').eq('status', 'open'),
+        supabase.from('orders').select('id, table_id, customer_name, total').eq('status', 'pending'),
+        getOfflineOutbox(),
+      ]);
+      setOpenTablesList(openRes.data || []);
+      setPendingQrList(pendRes.data || []);
+      setOfflinePendingList(Array.isArray(outbox) ? outbox : []);
+    } catch {
+      const outbox = await getOfflineOutbox();
+      setOfflinePendingList(Array.isArray(outbox) ? outbox : []);
+    } finally {
+      setBlockersLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || !openSession || activeTab !== 'close') return;
+    setShowForceOverride(false);
+    setOverrideAdminPin('');
+    setOverrideReason('');
+    setOverrideError('');
+    checkPreCloseBlockers();
+  }, [isOpen, openSession, activeTab]);
+
+  const hasBlockers =
+    openTablesList.length > 0 || pendingQrList.length > 0 || offlinePendingList.length > 0;
+
+  const handleForceSyncOffline = async () => {
+    setSyncingOffline(true);
+    try {
+      const res = await drainOfflineOutbox(supabase);
+      await checkPreCloseBlockers();
+      setFeedback({
+        type: res.remaining === 0 ? 'success' : 'error',
+        text:
+          res.remaining === 0
+            ? `Cola offline sincronizada (${res.synced} operaciones).`
+            : `Sincronizadas ${res.synced}, aún quedan ${res.remaining} pendientes.`,
+      });
+    } finally {
+      setSyncingOffline(false);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -178,20 +246,53 @@ export default function CashRegisterModal({
     }
   };
 
-  const handleCloseSubmit = async (shouldPrint = false) => {
+  const handleCloseSubmit = async (shouldPrint = false, forcedMeta = null) => {
     setFeedback(null);
+    if (hasBlockers && !forcedMeta) {
+      setFeedback({
+        type: 'error',
+        text: 'Existen mesas abiertas, pedidos QR pendientes o cola offline sin sincronizar. Resuélvelos o usa "Forzar Cierre Z (Solo Admin)".',
+      });
+      return;
+    }
+
+    const finalNotes = forcedMeta
+      ? `${closeNotes ? `${closeNotes} | ` : ''}[CIERRE Z FORZADO · Admin ${forcedMeta.adminName}: ${forcedMeta.reason} · Abiertas:${openTablesList.length}, PendQR:${pendingQrList.length}, Offline:${offlinePendingList.length}]`
+      : closeNotes;
+
     const res = await onCloseSession(openSession, shiftOrders, {
       countedCash: parseFloat(countedCash) || 0,
-      notes: closeNotes,
+      notes: finalNotes,
       staff: activeStaff,
     });
     if (res.success) {
+      if (forcedMeta) {
+        supabase
+          .rpc('log_fiscal_event', {
+            p_event_type: 'forced_z_closure_override',
+            p_details: {
+              session_id: openSession?.id || null,
+              admin_id: forcedMeta.adminId,
+              admin_name: forcedMeta.adminName,
+              reason: forcedMeta.reason,
+              open_tables_count: openTablesList.length,
+              pending_qr_count: pendingQrList.length,
+              offline_outbox_count: offlinePendingList.length,
+            },
+            p_staff_id: forcedMeta.adminId,
+            p_staff_name: forcedMeta.adminName,
+          })
+          .catch(() => {});
+      }
       if (shouldPrint && res.data) {
         printZClosureReport(res.data, { brandName });
       }
       setCountedCash('');
       setCloseNotes('');
       setDenomCounts({});
+      setShowForceOverride(false);
+      setOverrideAdminPin('');
+      setOverrideReason('');
       setFeedback({
         type: 'success',
         text: 'Cierre Z guardado y encolado hacia Google Sheets (Arqueos_Caja).',
@@ -199,6 +300,38 @@ export default function CashRegisterModal({
       setActiveTab('history');
     } else {
       setFeedback({ type: 'error', text: res.error || 'Error al cerrar caja' });
+    }
+  };
+
+  const handleConfirmForcedClose = async (shouldPrint = false) => {
+    setOverrideError('');
+    if (!/^\d{4}$/.test(overrideAdminPin.trim())) {
+      setOverrideError('Introduce un PIN de Administrador de 4 dígitos.');
+      return;
+    }
+    if (overrideReason.trim().length < 4) {
+      setOverrideError('Indica un motivo obligatorio para forzar el Cierre Z.');
+      return;
+    }
+    setOverrideBusy(true);
+    try {
+      const { data, error } = await supabase.rpc('verify_admin_pin_for_override', {
+        p_pin: overrideAdminPin.trim(),
+      });
+      if (error) throw error;
+      if (!data?.ok) {
+        setOverrideError(data?.error || 'PIN de Administrador incorrecto.');
+        return;
+      }
+      await handleCloseSubmit(shouldPrint, {
+        adminId: data.admin_id,
+        adminName: data.admin_name,
+        reason: overrideReason.trim(),
+      });
+    } catch (err) {
+      setOverrideError(err?.message || 'No se pudo validar el PIN de Administrador.');
+    } finally {
+      setOverrideBusy(false);
     }
   };
 
@@ -491,11 +624,141 @@ export default function CashRegisterModal({
                     />
                   </div>
 
+                  {/* SALVAGUARDAS PRE-CIERRE Z */}
+                  {hasBlockers && (
+                    <div
+                      role="alert"
+                      style={{
+                        borderRadius: '14px',
+                        border: '1.5px solid #fca5a5',
+                        background: '#fef2f2',
+                        padding: '14px 16px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <strong style={{ color: '#991b1b', fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                          <ShieldAlert size={17} color="#dc2626" /> Cierre Z bloqueado: operaciones pendientes
+                        </strong>
+                        <button
+                          type="button"
+                          onClick={checkPreCloseBlockers}
+                          disabled={blockersLoading}
+                          style={{ background: '#fff', border: '1px solid #fecaca', borderRadius: '8px', padding: '4px 8px', fontSize: '0.73rem', fontWeight: 700, color: '#991b1b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <RefreshCw size={12} className={blockersLoading ? 'cash-spin' : ''} /> Revalidar
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82rem', color: '#7f1d1d' }}>
+                        {openTablesList.length > 0 && (
+                          <div>
+                            • Quedan <strong>{openTablesList.length} mesa(s) abierta(s)</strong>:{' '}
+                            {openTablesList.map((o) => o.table_id || o.customer_name || 'Mesa').join(', ')}
+                          </div>
+                        )}
+                        {pendingQrList.length > 0 && (
+                          <div>
+                            • Quedan <strong>{pendingQrList.length} pedido(s) QR / Web</strong> sin aceptar:{' '}
+                            {pendingQrList.map((o) => o.table_id || o.customer_name || 'QR').join(', ')}
+                          </div>
+                        )}
+                        {offlinePendingList.length > 0 && (
+                          <div>
+                            • Quedan <strong>{offlinePendingList.length} operación(es) offline</strong> en cola local sin sincronizar.
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {(openTablesList.length > 0 || pendingQrList.length > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose?.();
+                              if (typeof onOpenTablesMap === 'function') onOpenTablesMap();
+                              else navigate('/pos');
+                            }}
+                            style={{ padding: '7px 12px', borderRadius: '10px', border: '1px solid #dc2626', background: '#dc2626', color: '#fff', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                          >
+                            <Utensils size={13} /> Ir a cerrar mesas / pedidos
+                          </button>
+                        )}
+                        {offlinePendingList.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={syncingOffline}
+                            onClick={handleForceSyncOffline}
+                            style={{ padding: '7px 12px', borderRadius: '10px', border: '1px solid #b45309', background: '#f59e0b', color: '#fff', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                          >
+                            <WifiOff size={13} /> {syncingOffline ? 'Sincronizando...' : 'Forzar sincronización ahora'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowForceOverride((v) => !v)}
+                          style={{ padding: '7px 12px', borderRadius: '10px', border: '1px solid #991b1b', background: '#ffffff', color: '#991b1b', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
+                        >
+                          Forzar Cierre Z (Solo Admin)
+                        </button>
+                      </div>
+
+                      {showForceOverride && (
+                        <div style={{ marginTop: '4px', padding: '12px', borderRadius: '10px', background: '#ffffff', border: '1px solid #fecaca', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a' }}>
+                            Autorización de Administrador para Forzar Cierre Z (quedará trazado en `fiscal_event_log`)
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: '8px' }}>
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              maxLength={4}
+                              value={overrideAdminPin}
+                              onChange={(e) => setOverrideAdminPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                              placeholder="PIN Admin (4d)"
+                              className="cash-input"
+                            />
+                            <input
+                              type="text"
+                              value={overrideReason}
+                              onChange={(e) => setOverrideReason(e.target.value)}
+                              placeholder="Motivo obligatorio (ej. corte luz, turno siguiente cobra mesa)..."
+                              className="cash-input"
+                            />
+                          </div>
+                          {overrideError && (
+                            <div style={{ color: '#dc2626', fontSize: '0.76rem', fontWeight: 700 }}>{overrideError}</div>
+                          )}
+                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              disabled={overrideBusy || saving}
+                              onClick={() => handleConfirmForcedClose(false)}
+                              style={{ padding: '7px 12px', borderRadius: '8px', border: '1px solid #dc2626', background: '#fff', color: '#dc2626', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
+                            >
+                              Forzar y Guardar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={overrideBusy || saving}
+                              onClick={() => handleConfirmForcedClose(true)}
+                              style={{ padding: '7px 12px', borderRadius: '8px', border: 'none', background: '#991b1b', color: '#fff', fontWeight: 800, fontSize: '0.76rem', cursor: 'pointer' }}
+                            >
+                              {overrideBusy ? 'Validando...' : 'Forzar e Imprimir Z'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="cash-close-actions">
                     <button
                       type="button"
                       className="cash-btn-secondary"
-                      disabled={saving}
+                      disabled={saving || hasBlockers}
                       onClick={() => handleCloseSubmit(false)}
                     >
                       {saving ? <Loader2 size={16} className="cash-spin" /> : <Lock size={16} />}
@@ -504,7 +767,7 @@ export default function CashRegisterModal({
                     <button
                       type="button"
                       className="cash-btn-primary"
-                      disabled={saving}
+                      disabled={saving || hasBlockers}
                       onClick={() => handleCloseSubmit(true)}
                     >
                       {saving ? <Loader2 size={16} className="cash-spin" /> : <Printer size={16} />}
