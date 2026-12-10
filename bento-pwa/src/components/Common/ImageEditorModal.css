@@ -32,15 +32,59 @@
 }
 
 .cropper-container-wrapper {
-  flex: 1;
-  min-height: 300px;
-  max-height: 50vh;
-  margin-bottom: 24px;
+  position: relative;
+  height: min(46vh, 420px);
+  min-height: 260px;
+  flex-shrink: 0;
+  margin-bottom: 20px;
   border-radius: 16px;
   overflow: hidden;
   background: #000;
   --brightness: 100%;
   --contrast: 100%;
+}
+
+.editor-error-banner {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.aspect-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.aspect-btn {
+  flex: 1;
+  height: 38px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.aspect-btn.active {
+  background: var(--color-accent, #f5e6c8);
+  color: var(--color-navy, #0f172a);
+  border-color: transparent;
+}
+
+.aspect-btn:disabled,
+.rotate-btn:disabled,
+.editor-btn-cancel:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .cropper-container img {

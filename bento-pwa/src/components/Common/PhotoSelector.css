@@ -199,3 +199,27 @@
   transform: scale(1.05);
   box-shadow: 0 4px 14px rgba(239, 68, 68, 0.3);
 }
+
+.photo-uploading-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  z-index: 50;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.photo-selector-container.is-disabled .photo-box.is-empty:hover {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+}

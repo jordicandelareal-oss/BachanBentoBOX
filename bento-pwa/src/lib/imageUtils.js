@@ -1,48 +1,101 @@
 import { supabase } from './supabaseClient';
 
 /**
- * Compresses and resizes an image to a maximum dimension of 1024px.
- * @param {File} file - The image file to compress.
- * @returns {Promise<Blob>} - The compressed image as a Blob.
+ * Compresses and resizes an image to a maximum dimension.
+ * @param {File|Blob} file - The image file/blob to compress.
+ * @param {number} maxSize - Maximum width/height in px (default: 1024).
+ * @param {number} quality - JPEG quality 0..1 (default: 0.84).
+ * @returns {Promise<Blob>} - The compressed image as a JPEG Blob.
  */
-export async function compressImage(file) {
+export async function compressImage(file, maxSize = 1024, quality = 0.84) {
+  if (!file) {
+    throw new Error('No se ha seleccionado ninguna imagen válida.');
+  }
+
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.readAsDataURL(file);
     reader.onload = (event) => {
       const img = new Image();
-      img.src = event.target.result;
       img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_SIZE = 800;
-        let width = img.width;
-        let height = img.height;
+        try {
+          const canvas = document.createElement('canvas');
+          let width = img.naturalWidth || img.width;
+          let height = img.naturalHeight || img.height;
 
-        if (width > height) {
-          if (width > MAX_SIZE) {
-            height *= MAX_SIZE / width;
-            width = MAX_SIZE;
+          if (!width || !height) {
+            reject(new Error('La imagen no tiene dimensiones válidas o está dañada.'));
+            return;
           }
-        } else {
-          if (height > MAX_SIZE) {
-            width *= MAX_SIZE / height;
-            height = MAX_SIZE;
+
+          if (width > height) {
+            if (width > maxSize) {
+              height = Math.round(height * (maxSize / width));
+              width = maxSize;
+            }
+          } else if (height > maxSize) {
+            width = Math.round(width * (maxSize / height));
+            height = maxSize;
           }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('No se pudo inicializar el lienzo para procesar la imagen.'));
+            return;
+          }
+          // Fondo blanco por si la imagen original es PNG/WebP con transparencia
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+
+          canvas.toBlob(
+            (blob) => {
+              canvas.width = 0;
+              canvas.height = 0;
+              if (!blob) {
+                reject(new Error('No se pudo comprimir la imagen (memoria insuficiente o formato no soportado).'));
+                return;
+              }
+              resolve(blob);
+            },
+            'image/jpeg',
+            quality
+          );
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error('Error inesperado al comprimir la imagen.'));
         }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        canvas.toBlob((blob) => {
-          resolve(blob);
-        }, 'image/jpeg', 0.8); // 80% quality
       };
-      img.onerror = reject;
+      img.onerror = () => {
+        reject(new Error('Formato de imagen no compatible o archivo dañado. Prueba con JPG o PNG.'));
+      };
+      img.src = event.target.result;
     };
-    reader.onerror = reject;
+    reader.onerror = () => {
+      reject(new Error('No se pudo leer el archivo de imagen desde el dispositivo.'));
+    };
+    reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Prepares an image Blob for upload without double-compressing already-optimized JPEGs
+ * (e.g. output from ImageEditorModal).
+ */
+export async function prepareImageForUpload(blobOrFile, maxBytes = 900 * 1024) {
+  if (!blobOrFile) {
+    throw new Error('No se recibió ninguna imagen para subir.');
+  }
+  const isAlreadyOptimizedJpeg =
+    blobOrFile.type === 'image/jpeg' &&
+    typeof blobOrFile.size === 'number' &&
+    blobOrFile.size > 0 &&
+    blobOrFile.size <= maxBytes;
+
+  if (isAlreadyOptimizedJpeg) {
+    return blobOrFile;
+  }
+  return compressImage(blobOrFile, 1024, 0.84);
 }
 
 /**
@@ -53,25 +106,50 @@ export async function compressImage(file) {
  * @returns {Promise<string>} - The public URL of the uploaded image.
  */
 export async function uploadImage(imageBlob, bucketName = 'images', folder = 'ingredients') {
-  const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(7)}.jpg`;
-  
-  const { data, error } = await supabase.storage
+  if (!imageBlob || imageBlob.size === 0) {
+    throw new Error('La imagen generada está vacía. Inténtalo de nuevo.');
+  }
+
+  const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.jpg`;
+
+  const { error } = await supabase.storage
     .from(bucketName)
     .upload(fileName, imageBlob, {
-      contentType: 'image/jpeg',
-      upsert: true
+      contentType: imageBlob.type || 'image/jpeg',
+      upsert: true,
     });
 
   if (error) {
     console.error('Error uploading image:', error);
-    throw error;
+    throw new Error(error.message || 'Error al subir la imagen al servidor.');
   }
 
-  const { data: { publicUrl } } = supabase.storage
-    .from(bucketName)
-    .getPublicUrl(fileName);
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from(bucketName).getPublicUrl(fileName);
 
   return publicUrl;
+}
+
+/**
+ * Deletes an image from Supabase Storage given its public URL (best-effort, never throws).
+ */
+export async function deleteImageByUrl(publicUrl, bucketName = 'images') {
+  if (!publicUrl || typeof publicUrl !== 'string') return;
+  try {
+    const marker = `/storage/v1/object/public/${bucketName}/`;
+    const idx = publicUrl.indexOf(marker);
+    if (idx === -1) return;
+    const rawPath = publicUrl.slice(idx + marker.length).split('?')[0];
+    const storagePath = decodeURIComponent(rawPath);
+    if (!storagePath) return;
+    const { error } = await supabase.storage.from(bucketName).remove([storagePath]);
+    if (error) {
+      console.warn('No se pudo eliminar imagen anterior de Storage:', error.message);
+    }
+  } catch (err) {
+    console.warn('Error limpiando imagen anterior de Storage:', err);
+  }
 }
 
 /**

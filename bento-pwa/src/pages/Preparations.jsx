@@ -19,7 +19,7 @@ import { AllergenBadges } from '../components/Common/AllergenBadges';
 import { computeRecipeAllergens } from '../lib/allergens';
 import { COOKING_TYPES, COOKING_TYPE_MAP, SUGGESTED_UTENSILS, isBentoFamilyCategory, formatPrepTime, normalizeUtensilsList, normalizeCookingTypes, computeRecipeSaleCost, computePlatosPerBatch } from '../lib/cookingMeta';
 import BentoMaker from '../components/BentoMaker/BentoMaker';
-import { compressImage, uploadImage } from '../lib/imageUtils';
+import { prepareImageForUpload, uploadImage, deleteImageByUrl } from '../lib/imageUtils';
 import '../styles/Common.css';
 import './Ingredients.css'; 
 import './Preparations.css';
@@ -366,12 +366,14 @@ export function Preparations({ mode = 'elaboraciones' }) {
   if (editingRecipe) {
     if (isBentoMode || editingRecipe.recipe_type === 'bento') {
       return <BentoMaker 
+        key={editingRecipe.id || 'new-bento'}
         recipe={editingRecipe} 
         onClose={handleEditClose} 
       />;
     }
 
     return <PreparationEditor 
+      key={editingRecipe.id || 'new-prep'}
       recipe={editingRecipe} 
       onClose={handleEditClose} 
       prepCats={visibleCats}
@@ -934,6 +936,9 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
     [items, ingredientsById, recipesById, allergensAdded, allergensRemoved]
   );
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const originalSavedImageRef = React.useRef(recipe?.image_url || '');
+  const sessionUploadedUrlsRef = React.useRef([]);
   const [showSelector, setShowSelector] = useState(false);
   const [internalSearch, setInternalSearch] = useState('');
   // NumPad state: { field: 'portions'|'platos'|key_of_item, label: string }
@@ -995,16 +1000,36 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   const closeNumPad = () => setNumPad(null);
 
   const handleUpload = async (file) => {
+    if (!canEditRecipes) return;
+    setIsUploadingPhoto(true);
     try {
-      const compressed = await compressImage(file);
-      const url = await uploadImage(compressed, 'images', 'plating');
+      const readyBlob = await prepareImageForUpload(file);
+      const url = await uploadImage(readyBlob, 'images', 'plating');
+      sessionUploadedUrlsRef.current.push(url);
       setImageUrl(url);
-    } catch (err) {
-      alert('Error al subir foto: ' + err.message);
+      return url;
+    } finally {
+      setIsUploadingPhoto(false);
     }
   };
 
-  const handleRemoveImage = () => setImageUrl('');
+  const handleRemoveImage = () => {
+    if (!canEditRecipes || isUploadingPhoto) return;
+    setImageUrl('');
+  };
+
+  const handleCloseEditor = () => {
+    if (isUploadingPhoto) return;
+    // Limpiar fotos subidas en esta sesión que nunca se guardaron en BD
+    const unsavedUrls = sessionUploadedUrlsRef.current.filter(
+      (u) => u && u !== originalSavedImageRef.current
+    );
+    sessionUploadedUrlsRef.current = [];
+    unsavedUrls.forEach((u) => {
+      deleteImageByUrl(u, 'images');
+    });
+    onClose();
+  };
 
   const handleNumPadChange = (val) => {
     if (!numPad) return;
@@ -1199,6 +1224,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   const [isSaved, setIsSaved] = useState(false);
 
   const handleSave = async () => {
+    if (isUploadingPhoto) return;
     // Validación explícita para evitar que el usuario se quede sin feedback
     if (!bentoName) return alert("⚠️ Indica un nombre para la elaboración.");
     if (!prepCategoryId) return alert("⚠️ Selecciona una categoría de Mise en Place.");
@@ -1215,6 +1241,20 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
     setIsSaving(true);
     try {
       await saveBento();
+      // Eliminar de Storage fotos anteriores reemplazadas o descartadas en esta sesión
+      const finalUrl = imageUrl || '';
+      const toCleanup = new Set(
+        sessionUploadedUrlsRef.current.filter((u) => u && u !== finalUrl)
+      );
+      if (originalSavedImageRef.current && originalSavedImageRef.current !== finalUrl) {
+        toCleanup.add(originalSavedImageRef.current);
+      }
+      originalSavedImageRef.current = finalUrl;
+      sessionUploadedUrlsRef.current = [];
+      toCleanup.forEach((u) => {
+        deleteImageByUrl(u, 'images');
+      });
+
       setIsSaving(false);
       setIsSaved(true);
       // Feedback visible durante 1.5 segundos, luego cerrar
@@ -1222,7 +1262,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
         onClose();
       }, 1500);
     } catch (err) {
-      alert("❌ Error al guardar: " + err.message);
+      alert("❌ Error al guardar: " + (err?.message || 'Error desconocido'));
       setIsSaving(false);
     }
   };
@@ -1230,7 +1270,7 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
   return (
     <div className="page-container recipe-editor-wide fade-in">
       <div className="cockpit-topbar">
-        <button onClick={onClose} className="premium-ghost-btn">
+        <button onClick={handleCloseEditor} disabled={isUploadingPhoto} className="premium-ghost-btn">
           <ArrowLeft size={18} />
           <span>Volver al listado</span>
         </button>
@@ -1241,12 +1281,14 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
 
         {canEditRecipes && (
           <button
-            disabled={isSaving || isSaved}
+            disabled={isSaving || isSaved || isUploadingPhoto}
             onClick={handleSave}
             className={`btn-primary bento-save-btn-top hidden md:inline-flex shadow-lg transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600' : ''}`}
-            style={{ opacity: (isSaving || isSaved) ? 0.8 : 1 }}
+            style={{ opacity: (isSaving || isSaved || isUploadingPhoto) ? 0.8 : 1 }}
           >
-            {isSaving ? (
+            {isUploadingPhoto ? (
+              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Subiendo foto...</span>
+            ) : isSaving ? (
               <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={18} /> Guardando...</span>
             ) : isSaved ? (
               <span className="flex items-center gap-2"><CheckCircle2 size={18} /> ¡Guardado!</span>
@@ -1269,6 +1311,9 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
                   onRemove={handleRemoveImage}
                   onHide={() => setShowPhoto(false)}
                   isCircular={false}
+                  disabled={!canEditRecipes}
+                  uploading={isUploadingPhoto}
+                  aspectRatio={16 / 10}
                   placeholder="Subir foto de la elaboración"
                 />
               </div>
@@ -2099,15 +2144,17 @@ function PreparationEditor({ recipe, onClose, prepCats }) {
       {canEditRecipes && (
         <div className="floating-save-container md:hidden" style={{ bottom: numPad ? '340px' : '32px', transition: 'bottom 0.3s ease' }}>
           <button 
-            disabled={isSaving || isSaved}
+            disabled={isSaving || isSaved || isUploadingPhoto}
             onClick={handleSave}
             className={`floating-save-btn ${isSaved ? 'saved' : ''}`}
             style={{ 
               backgroundColor: isSaved ? '#10b981' : undefined,
-              opacity: (isSaving || isSaved) ? 0.8 : 1
+              opacity: (isSaving || isSaved || isUploadingPhoto) ? 0.8 : 1
             }}
           >
-            {isSaving ? (
+            {isUploadingPhoto ? (
+              <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Subiendo foto...</span>
+            ) : isSaving ? (
               <span className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} /> Guardando...</span>
             ) : isSaved ? (
               <span className="flex items-center gap-2"><CheckCircle2 size={20} /> Guardado</span>

@@ -24,7 +24,7 @@ import { AllergenBadges } from '../Common/AllergenBadges';
 import NumPad from '../Common/NumPad';
 import PhotoSelector from '../Common/PhotoSelector';
 import PriceHistory from './PriceHistory';
-import { compressImage, uploadImage, blobToBase64 } from '../../lib/imageUtils';
+import { compressImage, prepareImageForUpload, uploadImage, blobToBase64 } from '../../lib/imageUtils';
 import { processCommand } from '../../lib/geminiClient';
 import './IngredientDetailModal.css';
 
@@ -168,6 +168,7 @@ export default function IngredientDetailModal({
   });
 
   const [scanning, setScanning] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [capturedImages, setCapturedImages] = useState([]);
   const [scanStep, setScanStep] = useState(0);
 
@@ -208,12 +209,14 @@ export default function IngredientDetailModal({
   const set = (key, val) => setForm((f) => ({ ...f, [key]: val }));
 
   const handleUpload = async (file) => {
+    setUploadingPhoto(true);
     try {
-      const compressed = await compressImage(file);
-      const url = await uploadImage(compressed);
+      const readyBlob = await prepareImageForUpload(file);
+      const url = await uploadImage(readyBlob);
       set('image_url', url);
-    } catch (err) {
-      alert('Error al subir imagen: ' + err.message);
+      return url;
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -540,6 +543,7 @@ export default function IngredientDetailModal({
               onUpload={handleUpload}
               onRemove={handleRemoveImage}
               onNanaScan={isNew ? startNanaScan : null}
+              uploading={uploadingPhoto}
               label="Foto del Insumo"
               placeholder="Haz clic para subir foto"
             />
@@ -1033,9 +1037,9 @@ export default function IngredientDetailModal({
             <button type="button" className="btn-secondary" onClick={onClose}>
               Cancelar
             </button>
-            <button type="submit" className="btn-primary" disabled={loading}>
-              {loading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-              {isNew ? 'Añadir' : 'Guardar'}
+            <button type="submit" className="btn-primary" disabled={loading || uploadingPhoto}>
+              {loading || uploadingPhoto ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+              {uploadingPhoto ? 'Subiendo foto...' : isNew ? 'Añadir' : 'Guardar'}
             </button>
           </div>
         </form>

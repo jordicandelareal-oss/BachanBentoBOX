@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useMemo, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { normalizeCookingTypes, computeRecipeSaleCost, computePlatosPerBatch } from '../lib/cookingMeta'
 
@@ -56,6 +56,9 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
   // { id, type: 'ingredient'|'recipe', name, costPerUnit, quantity, unit }
   const [items, setItems] = useState(initialRecipe?.items || [])
   const [initialCost, setInitialCost] = useState(initialRecipe?.cost_per_portion || 0)
+  // Evita que loadRecipeItems sobreescriba cambios locales (p. ej. foto recién subida)
+  // si los ingredientes tardan en cargarse para la misma receta ya hidratada al montar.
+  const hydratedRecipeIdRef = useRef(initialRecipe?.id || null)
 
   // Calculate totals
   const totals = useMemo(() => {
@@ -341,8 +344,9 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
     })
     setItems(loadedItems)
     
-    // Set scenario and adjustments from initialRecipe
-    if (initialRecipe) {
+    // Solo hidratar campos escalares si cambió el ID de receta respecto a la inicialización
+    if (initialRecipe && hydratedRecipeIdRef.current !== recipeId) {
+      hydratedRecipeIdRef.current = recipeId;
       setSalePrice(initialRecipe.sale_price || 0);
       setYieldScenario(initialRecipe.yield_scenario || 'units');
       setAdjustmentPercent(initialRecipe.adjustment_percent || 0);
@@ -367,8 +371,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
       setCookingType(normalizeCookingTypes(initialRecipe.cooking_type));
       setAllergensAdded(Array.isArray(initialRecipe.allergens_added) ? initialRecipe.allergens_added : []);
       setAllergensRemoved(Array.isArray(initialRecipe.allergens_removed) ? initialRecipe.allergens_removed : []);
-      // Ensure we store the cost from the database for comparison
-      setInitialCost(initialRecipe.cost_per_portion || 0)
+      setInitialCost(initialRecipe.cost_per_portion || 0);
     }
   }, [initialRecipe, setYieldScenario, setAdjustmentPercent, setNetYield, setPlatosEstimados, setImageUrl, setInitialCost, setMenuCategoryId]);
 
