@@ -4,14 +4,27 @@ import { supabase } from '../lib/supabaseClient';
 import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
+import { useStaffSession } from '../hooks/useStaffSession';
 import IngredientDetailModal from '../components/Ingredients/IngredientDetailModal';
 import { 
   PackageSearch, ShoppingCart, FileText, Plus, Search,
   TrendingUp, PackageMinus, ChevronDown, ChevronUp, 
   CheckCircle2, AlertTriangle, ListOrdered, Carrot,
-  Loader2, Calculator, Clock, MapPin
+  Loader2, Calculator, Clock, MapPin, ArrowUp, ArrowDown, ArrowUpDown
 } from 'lucide-react';
 import { STORAGE_LOCATIONS } from '../utils/inventoryAnalytics';
+import {
+  SORTABLE_COLUMNS,
+  getVisibleSortOptions,
+  getSortMeta,
+  toggleSortColumn,
+  sanitizeSortKey,
+  loadSavedSort,
+  saveSort,
+  sortIngredientsList,
+} from '../utils/ingredientSort';
+
+const STOCK_SORT_STORAGE_KEY = 'bachan_warehouse_stock_sort';
 import '../styles/theme.css';
 import '../styles/Common.css';
 import './Ingredients.css';
@@ -266,13 +279,34 @@ function StockTab() {
   const { ingredients, loading, updateIngredient } = useIngredients();
   const { providers } = useProviders();
   const { operationsUxConfig } = useAppSettings();
+  const { permissions } = useStaffSession();
+  const canViewPrices = Boolean(permissions?.can_view_costs);
   const requirePositiveMinStock = operationsUxConfig?.requirePositiveMinStock !== false;
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('Todos');
   const [activeSubcategory, setActiveSubcategory] = useState('Todos');
   const [activeProvider, setActiveProvider] = useState('Todos');
   const [activeLocation, setActiveLocation] = useState('Todos');
+  const [sortKey, setSortKey] = useState(() => loadSavedSort(STOCK_SORT_STORAGE_KEY, canViewPrices));
   const [categories, setCategories] = useState([]);
+
+  useEffect(() => {
+    const safe = sanitizeSortKey(sortKey, canViewPrices);
+    if (safe !== sortKey) {
+      setSortKey(safe);
+      saveSort(STOCK_SORT_STORAGE_KEY, safe);
+    }
+  }, [canViewPrices, sortKey]);
+
+  const handleSortChange = (nextKey) => {
+    const safe = sanitizeSortKey(nextKey, canViewPrices);
+    setSortKey(safe);
+    saveSort(STOCK_SORT_STORAGE_KEY, safe);
+  };
+
+  const handleHeaderColumnSort = (columnId) => {
+    handleSortChange(toggleSortColumn(sortKey, columnId));
+  };
   const [subcategories, setSubcategories] = useState([]);
   const [selectedIngredientId, setSelectedIngredientId] = useState(null);
   const [savingDetail, setSavingDetail] = useState(false);
@@ -351,7 +385,13 @@ function StockTab() {
     return matchesSearch && matchesCategory && matchesSubcategory && matchesProvider && matchesLocation;
   });
 
-  const presentLetters = [...new Set(filteredIngredients.map(ing => (ing.name || "")[0]?.toUpperCase()))].filter(Boolean);
+  const sortedIngredients = sortIngredientsList(filteredIngredients, sortKey, canViewPrices);
+  const activeSortMeta = getSortMeta(sortKey);
+  const visibleSortOptions = getVisibleSortOptions(canViewPrices, sortKey);
+  const visibleColumns = SORTABLE_COLUMNS.filter((c) => !c.requiresPrice || canViewPrices);
+  const isAlphabeticalSort = sortKey === 'name_asc' || sortKey === 'name_desc';
+
+  const presentLetters = [...new Set(sortedIngredients.map(ing => (ing.name || "")[0]?.toUpperCase()))].filter(Boolean);
 
   const scrollToLetter = (letter) => {
     const el = document.getElementById(`letter-${letter}`);
@@ -403,6 +443,22 @@ function StockTab() {
             </select>
           </div>
         </div>
+
+        <div className="provider-filter-wrapper sort-filter-wrapper">
+          <div className="provider-filter-premium sort-select-premium">
+            <select
+              aria-label="Ordenar stock por"
+              value={sortKey}
+              onChange={(e) => handleSortChange(e.target.value)}
+            >
+              {visibleSortOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  ⇅ {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* Píldoras de Categorías */}
@@ -448,9 +504,41 @@ function StockTab() {
         </div>
       )}
 
+      {/* Cabecera de columnas clicables (Tablet horizontal / 15" / Escritorio) */}
+      <div className="warehouse-sort-header-bar" role="group" aria-label="Ordenar stock por columna">
+        <span className="warehouse-sort-header-label">Ordenar columna:</span>
+        <div className="warehouse-sort-header-cols">
+          {visibleColumns.map((col) => {
+            const isActive = activeSortMeta.column === col.id;
+            return (
+              <button
+                key={col.id}
+                type="button"
+                className={`warehouse-sort-col-btn ${isActive ? 'is-active' : ''}`}
+                onClick={() => handleHeaderColumnSort(col.id)}
+                aria-pressed={isActive}
+              >
+                <span>{col.label}</span>
+                {isActive ? (
+                  activeSortMeta.dir === 'asc' ? (
+                    <ArrowUp size={13} />
+                  ) : (
+                    <ArrowDown size={13} />
+                  )
+                ) : (
+                  <ArrowUpDown size={12} style={{ opacity: 0.45 }} />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Layout Abecedario + Grid */}
       <div className="insumos-layout-wrapper">
-        <AlphabetSidebar scrollToLetter={scrollToLetter} presentLetters={presentLetters} />
+        {isAlphabeticalSort && (
+          <AlphabetSidebar scrollToLetter={scrollToLetter} presentLetters={presentLetters} />
+        )}
 
         <section className="card-grid-container w-full">
           {loading && !ingredients.length ? (
@@ -461,9 +549,11 @@ function StockTab() {
             </div>
           ) : (
             <div className="operations-stock-grid">
-              {filteredIngredients.map((ingredient, idx) => {
+              {sortedIngredients.map((ingredient, idx) => {
                 const firstLetter = (ingredient.name || "")[0]?.toUpperCase() || "#";
-                const isFirstOfLetter = idx === 0 || (filteredIngredients[idx - 1].name || "")[0]?.toUpperCase() !== firstLetter;
+                const isFirstOfLetter =
+                  isAlphabeticalSort &&
+                  (idx === 0 || (sortedIngredients[idx - 1].name || "")[0]?.toUpperCase() !== firstLetter);
                 
                 return (
                   <div

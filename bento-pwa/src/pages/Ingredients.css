@@ -1595,3 +1595,80 @@
   background: #dc2626;
   color: #ffffff;
 }
+
+/* ─── Ordenación Multi-Criterio y Cabeceras Clicables en Almacén ─── */
+.sort-select-premium select {
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.warehouse-sort-header-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+@media (min-width: 768px) {
+  .warehouse-sort-header-bar {
+    display: flex;
+  }
+}
+
+.warehouse-sort-header-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.warehouse-sort-header-cols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.warehouse-sort-col-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.warehouse-sort-col-btn:hover {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.warehouse-sort-col-btn.is-active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #f5e6c8;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+
+.price-sub-purchase {
+  font-size: 10px;
+  font-weight: 700;
+  color: #64748b;
+  white-space: nowrap;
+  margin-top: 2px;
+}

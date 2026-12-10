@@ -25,6 +25,8 @@ import {
   Square,
   Unlink,
   AlertTriangle,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import CategoryOrderModal from '../components/Common/CategoryOrderModal';
@@ -43,6 +45,18 @@ import {
   isPriceSurge,
   classifyAbcPareto,
 } from '../utils/inventoryAnalytics';
+import {
+  SORTABLE_COLUMNS,
+  getVisibleSortOptions,
+  getSortMeta,
+  toggleSortColumn,
+  sanitizeSortKey,
+  loadSavedSort,
+  saveSort,
+  sortIngredientsList,
+} from '../utils/ingredientSort';
+
+const CATALOG_SORT_STORAGE_KEY = 'bachan_warehouse_catalog_sort';
 import '../styles/Common.css';
 import './Ingredients.css';
 
@@ -103,7 +117,34 @@ export default function Ingredients({ embedded = false }) {
   const [activeLocation, setActiveLocation] = useState('Todos');
   const [smartFilter, setSmartFilter] = useState('all'); // 'all' | 'orphans' | 'incomplete' | 'price_surge' | 'pending_allergens'
   const [abcFilter, setAbcFilter] = useState('ALL'); // 'ALL' | 'A' | 'B' | 'C'
+  const [sortKey, setSortKey] = useState(() => loadSavedSort(CATALOG_SORT_STORAGE_KEY, canViewPrices));
   const [selectedIds, setSelectedIds] = useState([]);
+
+  // Si cambia el operario y pierde canViewPrices, restablecer cualquier ordenación por precio
+  useEffect(() => {
+    const safe = sanitizeSortKey(sortKey, canViewPrices);
+    if (safe !== sortKey) {
+      setSortKey(safe);
+      saveSort(CATALOG_SORT_STORAGE_KEY, safe);
+    }
+  }, [canViewPrices, sortKey]);
+
+  const handleSortChange = useCallback(
+    (nextKey) => {
+      const safe = sanitizeSortKey(nextKey, canViewPrices);
+      setSortKey(safe);
+      saveSort(CATALOG_SORT_STORAGE_KEY, safe);
+    },
+    [canViewPrices]
+  );
+
+  const handleHeaderColumnSort = useCallback(
+    (columnId) => {
+      const next = toggleSortColumn(sortKey, columnId);
+      handleSortChange(next);
+    },
+    [sortKey, handleSortChange]
+  );
   const [bulkActionModal, setBulkActionModal] = useState(null); // null | 'provider' | 'category' | 'location' | 'minmax' | 'delete'
   const [impactIngredient, setImpactIngredient] = useState(null);
   const [showShoppingList, setShowShoppingList] = useState(false);
@@ -298,7 +339,23 @@ export default function Ingredients({ embedded = false }) {
     abcResult.byId,
   ]);
 
-  const visibleIds = useMemo(() => filteredIngredients.map((i) => i.id), [filteredIngredients]);
+  const sortedIngredients = useMemo(
+    () => sortIngredientsList(filteredIngredients, sortKey, canViewPrices),
+    [filteredIngredients, sortKey, canViewPrices]
+  );
+
+  const activeSortMeta = useMemo(() => getSortMeta(sortKey), [sortKey]);
+  const visibleSortOptions = useMemo(
+    () => getVisibleSortOptions(canViewPrices, sortKey),
+    [canViewPrices, sortKey]
+  );
+  const visibleColumns = useMemo(
+    () => SORTABLE_COLUMNS.filter((c) => !c.requiresPrice || canViewPrices),
+    [canViewPrices]
+  );
+  const isAlphabeticalSort = sortKey === 'name_asc' || sortKey === 'name_desc';
+
+  const visibleIds = useMemo(() => sortedIngredients.map((i) => i.id), [sortedIngredients]);
   const allVisibleSelected =
     visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
 
@@ -318,7 +375,7 @@ export default function Ingredients({ embedded = false }) {
   }, [ingredients, selectedIds]);
 
   const presentLetters = [
-    ...new Set(filteredIngredients.map((ing) => (ing.name || '')[0]?.toUpperCase())),
+    ...new Set(sortedIngredients.map((ing) => (ing.name || '')[0]?.toUpperCase())),
   ].filter(Boolean);
 
   const scrollToLetter = (letter) => {
@@ -585,6 +642,22 @@ export default function Ingredients({ embedded = false }) {
             </select>
           </div>
         </div>
+
+        <div className="provider-filter-wrapper sort-filter-wrapper">
+          <div className="provider-filter-premium sort-select-premium">
+            <select
+              aria-label="Ordenar insumos por"
+              value={sortKey}
+              onChange={(e) => handleSortChange(e.target.value)}
+            >
+              {visibleSortOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  ⇅ {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* Chips de Saneamiento + Clasificación ABC Pareto */}
@@ -704,9 +777,41 @@ export default function Ingredients({ embedded = false }) {
         </div>
       )}
 
+      {/* Cabecera de columnas clicables (Tablet horizontal / 15" / Escritorio) */}
+      <div className="warehouse-sort-header-bar" role="group" aria-label="Ordenar por columna">
+        <span className="warehouse-sort-header-label">Ordenar columna:</span>
+        <div className="warehouse-sort-header-cols">
+          {visibleColumns.map((col) => {
+            const isActive = activeSortMeta.column === col.id;
+            return (
+              <button
+                key={col.id}
+                type="button"
+                className={`warehouse-sort-col-btn ${isActive ? 'is-active' : ''}`}
+                onClick={() => handleHeaderColumnSort(col.id)}
+                aria-pressed={isActive}
+              >
+                <span>{col.label}</span>
+                {isActive ? (
+                  activeSortMeta.dir === 'asc' ? (
+                    <ArrowUp size={13} />
+                  ) : (
+                    <ArrowDown size={13} />
+                  )
+                ) : (
+                  <ArrowUpDown size={12} style={{ opacity: 0.45 }} />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Layout Principal: Abecedario y Lista */}
       <div className="insumos-layout-wrapper">
-        <AlphabetSidebar scrollToLetter={scrollToLetter} presentLetters={presentLetters} />
+        {isAlphabeticalSort && (
+          <AlphabetSidebar scrollToLetter={scrollToLetter} presentLetters={presentLetters} />
+        )}
 
         <section className="card-grid-container">
           {loading && !ingredients.length ? (
@@ -721,10 +826,11 @@ export default function Ingredients({ embedded = false }) {
             </div>
           ) : (
             <div className="insumos-grid">
-              {filteredIngredients.map((ingredient, idx) => {
+              {sortedIngredients.map((ingredient, idx) => {
                 const firstLetter = (ingredient.name || '')[0]?.toUpperCase() || '#';
                 const isFirstOfLetter =
-                  idx === 0 || (filteredIngredients[idx - 1].name || '')[0]?.toUpperCase() !== firstLetter;
+                  isAlphabeticalSort &&
+                  (idx === 0 || (sortedIngredients[idx - 1].name || '')[0]?.toUpperCase() !== firstLetter);
 
                 const abcInfo = abcResult.byId[ingredient.id] || { grade: 'C', sharePct: 0 };
                 const isOrphan = analyticsData.loaded && !(usageById[ingredient.id]?.recipe_count > 0);
@@ -821,6 +927,16 @@ export default function Ingredients({ embedded = false }) {
                         <div className="price-unit-label">
                           {ingredient.calculation_type === 'unidad' ? '/ UD' : '/ KG'}
                         </div>
+                        {(sortKey === 'purchase_price_asc' || sortKey === 'purchase_price_desc') && (
+                          <div className="price-sub-purchase">
+                            Compra: {(Number(ingredient.purchase_price) || 0).toFixed(2)} €
+                          </div>
+                        )}
+                        {(sortKey === 'stock_asc' || sortKey === 'stock_desc') && (
+                          <div className="price-sub-purchase">
+                            Stock: {Number(ingredient.stock || 0)} {ingredient.calculation_type === 'unidad' ? 'ud' : 'g'}
+                          </div>
+                        )}
                         {surge && priceVar.pct !== null && (
                           <button
                             type="button"
