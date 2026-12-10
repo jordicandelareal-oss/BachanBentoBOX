@@ -780,14 +780,14 @@ async function syncIngredientEvent(
   const existingRow = index.insumosById.get(entityId);
 
   const clearInsumoRow = (r: number) => {
-    // Borrado visual limpio: vaciar A:J, M:W, columnas dinámicas X:AQ y MRP AR:AS preservando fórmulas K:L
+    // Borrado visual limpio: vaciar A:J, M:W, columnas dinámicas X:AQ y MRP/Ubicación AR:AT preservando fórmulas K:L
     batch.raw.push({ range: `Insumos!A${r}:J${r}`, values: [["", "", "", "", "", "", "", "", "", ""]] });
     batch.raw.push({ range: `Insumos!M${r}:W${r}`, values: [["", "", "", "", "", "", "", "", "", "", ""]] });
     batch.raw.push({
       range: `Insumos!X${r}:AQ${r}`,
       values: [Array(DYNAMIC_PROVIDER_END_COL - DYNAMIC_PROVIDER_START_COL + 1).fill("")],
     });
-    batch.raw.push({ range: `Insumos!AR${r}:AS${r}`, values: [["", ""]] });
+    batch.raw.push({ range: `Insumos!AR${r}:AT${r}`, values: [["", "", ""]] });
     index.insumosById.delete(entityId);
     index.insumoProviderByRow.delete(r);
     index.freeInsumoRows.push(r);
@@ -863,6 +863,11 @@ async function syncIngredientEvent(
   batch.userEntered.push({
     range: `Insumos!AR${row}:AS${row}`,
     values: [[minStock, maxStock]],
+  });
+  // Ubicación en almacén en columna AT (sin tocar A:V protegidas, W=Alérgenos ni X:AQ proveedores dinámicos)
+  batch.raw.push({
+    range: `Insumos!AT${row}:AT${row}`,
+    values: [[cleanStr(ing.storage_location)]],
   });
 }
 
@@ -1708,10 +1713,10 @@ serve(async (req) => {
       }
 
       batch.raw.push({
-        range: "Insumos!AR1:AS2",
+        range: "Insumos!AR1:AT2",
         values: [
-          ["Control MRP", "Control MRP"],
-          ["Stock Mínimo", "Stock Máximo"],
+          ["Control MRP", "Control MRP", "Almacén"],
+          ["Stock Mínimo", "Stock Máximo", "Ubicación"],
         ],
       });
       if (rowsByIdx.length > 0) {
@@ -1784,10 +1789,10 @@ serve(async (req) => {
       // Asegurar cabeceras de Alérgenos (Insumos!W2, Subrecetas_Ref!I1), MRP (Insumos!AR1:AS2), Tipo de cocción (Recetas!AD4), Coste Ración Carta (Recetas!AE4) y KPIs Proveedores (Proveedores!N1:P1)
       batch.raw.push({ range: "Insumos!W2:W2", values: [["Alérgenos"]] });
       batch.raw.push({
-        range: "Insumos!AR1:AS2",
+        range: "Insumos!AR1:AT2",
         values: [
-          ["Control MRP", "Control MRP"],
-          ["Stock Mínimo", "Stock Máximo"],
+          ["Control MRP", "Control MRP", "Almacén"],
+          ["Stock Mínimo", "Stock Máximo", "Ubicación"],
         ],
       });
       batch.raw.push({ range: "Subrecetas_Ref!I1:I1", values: [["Alérgenos"]] });

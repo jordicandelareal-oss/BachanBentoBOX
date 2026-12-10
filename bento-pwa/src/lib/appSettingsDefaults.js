@@ -173,6 +173,7 @@ export const DEFAULT_BUSINESS_CONFIG = {
   issuerProvince: 'Alicante',
   verifactuLegend: 'Factura verificable en la sede electrónica de la AEAT (VERI*FACTU · RD 1007/2023)',
   verifactuMode: 'prepared',
+  priceSurgeThresholdPct: 5,
 };
 
 export const DEFAULT_OPERATIONS_UX_CONFIG = {
@@ -340,6 +341,12 @@ export function normalizeBusinessConfig(raw) {
     verifactuMode: ['prepared', 'test_aeat', 'live_aeat'].includes(src.verifactuMode)
       ? src.verifactuMode
       : DEFAULT_BUSINESS_CONFIG.verifactuMode,
+    priceSurgeThresholdPct: clampNumber(
+      src.priceSurgeThresholdPct,
+      1,
+      100,
+      DEFAULT_BUSINESS_CONFIG.priceSurgeThresholdPct
+    ),
   };
 }
 

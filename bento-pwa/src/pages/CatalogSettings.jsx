@@ -403,6 +403,14 @@ export default function CatalogSettings() {
     e.preventDefault();
     const res = await updateSetting('operations_ux_config', opsDraft);
     if (res.success) {
+      // Sincronizar umbral de alerta de subida de precios hacia business_config.priceSurgeThresholdPct
+      const nextThreshold = Number(opsDraft.priceIncreaseAlertPct || 5);
+      if (Number.isFinite(nextThreshold) && nextThreshold > 0) {
+        updateSetting('business_config', {
+          ...businessConfig,
+          priceSurgeThresholdPct: nextThreshold,
+        });
+      }
       // Si el usuario fijó una vista concreta, limpiamos el override local para que aplique de inmediato
       if (opsDraft.defaultListView === 'grid' || opsDraft.defaultListView === 'list') {
         try {

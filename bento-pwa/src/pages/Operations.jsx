@@ -9,8 +9,9 @@ import {
   PackageSearch, ShoppingCart, FileText, Plus, Search,
   TrendingUp, PackageMinus, ChevronDown, ChevronUp, 
   CheckCircle2, AlertTriangle, ListOrdered, Carrot,
-  Loader2, Calculator, Clock
+  Loader2, Calculator, Clock, MapPin
 } from 'lucide-react';
+import { STORAGE_LOCATIONS } from '../utils/inventoryAnalytics';
 import '../styles/theme.css';
 import '../styles/Common.css';
 import './Ingredients.css';
@@ -188,7 +189,14 @@ function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = tru
               <p className="stock-card__name">{ingredient.name}</p>
               <FileText size={13} className="idm-trigger-icon" aria-hidden="true" />
             </div>
-            <p className="stock-card__sub">{categoryName} · {providerName}</p>
+            <p className="stock-card__sub">
+              {categoryName} · {providerName}
+              {ingredient.storage_location && (
+                <span className="insumo-location-pill" style={{ marginLeft: '6px' }}>
+                  <MapPin size={9} /> {ingredient.storage_location}
+                </span>
+              )}
+            </p>
           </div>
         </div>
 
@@ -263,6 +271,7 @@ function StockTab() {
   const [activeCategory, setActiveCategory] = useState('Todos');
   const [activeSubcategory, setActiveSubcategory] = useState('Todos');
   const [activeProvider, setActiveProvider] = useState('Todos');
+  const [activeLocation, setActiveLocation] = useState('Todos');
   const [categories, setCategories] = useState([]);
   const [subcategories, setSubcategories] = useState([]);
   const [selectedIngredientId, setSelectedIngredientId] = useState(null);
@@ -318,12 +327,28 @@ function StockTab() {
     load();
   }, [activeCategory]);
 
+  const availableLocations = Array.from(
+    new Set([
+      ...STORAGE_LOCATIONS,
+      ...ingredients.map((i) => (i.storage_location || '').trim()).filter(Boolean),
+    ])
+  );
+
   const filteredIngredients = ingredients.filter(ing => {
-    const matchesSearch = ing.name.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch =
+      ing.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (ing.storage_location || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = activeCategory === 'Todos' || ing.category_id === activeCategory;
     const matchesSubcategory = activeSubcategory === 'Todos' || ing.subcategory_id === activeSubcategory;
     const matchesProvider = activeProvider === 'Todos' || ing.provider_id === activeProvider;
-    return matchesSearch && matchesCategory && matchesSubcategory && matchesProvider;
+    const loc = (ing.storage_location || '').trim();
+    const matchesLocation =
+      activeLocation === 'Todos'
+        ? true
+        : activeLocation === '__none__'
+          ? !loc
+          : loc.toLowerCase() === activeLocation.toLowerCase();
+    return matchesSearch && matchesCategory && matchesSubcategory && matchesProvider && matchesLocation;
   });
 
   const presentLetters = [...new Set(filteredIngredients.map(ing => (ing.name || "")[0]?.toUpperCase()))].filter(Boolean);
@@ -360,6 +385,21 @@ function StockTab() {
               {providers.map(p => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="provider-filter-wrapper">
+          <div className="provider-filter-premium">
+            <select
+              value={activeLocation}
+              onChange={(e) => setActiveLocation(e.target.value)}
+            >
+              <option value="Todos">📍 Todas las Ubicaciones</option>
+              {availableLocations.map((loc) => (
+                <option key={loc} value={loc}>{loc}</option>
+              ))}
+              <option value="__none__">Sin ubicación asignada</option>
             </select>
           </div>
         </div>

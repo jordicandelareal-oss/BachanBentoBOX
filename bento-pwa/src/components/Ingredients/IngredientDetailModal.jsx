@@ -12,10 +12,13 @@ import {
   LineChart,
   Eye,
   ShieldAlert,
+  MapPin,
+  TrendingUp,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { useStaffSession } from '../../hooks/useStaffSession';
+import { useAppSettings } from '../../hooks/useAppSettings';
 import { useUnits } from '../../hooks/useUnits';
 import { useProviders } from '../../hooks/useProviders';
 import { useIngredientCategories } from '../../hooks/useIngredientCategories';
@@ -24,6 +27,12 @@ import { AllergenBadges } from '../Common/AllergenBadges';
 import NumPad from '../Common/NumPad';
 import PhotoSelector from '../Common/PhotoSelector';
 import PriceHistory from './PriceHistory';
+import PriceImpactModal from './PriceImpactModal';
+import {
+  STORAGE_LOCATIONS,
+  computePriceVariation,
+  isPriceSurge,
+} from '../../utils/inventoryAnalytics';
 import { compressImage, prepareImageForUpload, uploadImage, blobToBase64 } from '../../lib/imageUtils';
 import { processCommand } from '../../lib/geminiClient';
 import './IngredientDetailModal.css';
@@ -132,13 +141,18 @@ export default function IngredientDetailModal({
   const { units } = useUnits();
   const { providers, addProvider } = useProviders();
   const { categories } = useIngredientCategories();
+  const { businessConfig } = useAppSettings();
   const [subcategories, setSubcategories] = useState([]);
   const [numPad, setNumPad] = useState(null);
   const [showAddProvider, setShowAddProvider] = useState(false);
   const [newProviderName, setNewProviderName] = useState('');
   const [showHistory, setShowHistory] = useState(false);
+  const [showImpactModal, setShowImpactModal] = useState(false);
 
   const isNew = !ingredient?.id;
+  const priceSurgeThresholdPct = Number(businessConfig?.priceSurgeThresholdPct ?? 5);
+  const priceVariation = computePriceVariation(ingredient);
+  const hasPriceSurge = !isNew && isPriceSurge(ingredient, priceSurgeThresholdPct);
 
   const [form, setForm] = useState({
     name: ingredient.name || '',
@@ -165,6 +179,7 @@ export default function IngredientDetailModal({
     stock: ingredient.stock ?? 0,
     min_stock: ingredient.min_stock ?? 0,
     max_stock: ingredient.max_stock ?? 0,
+    storage_location: ingredient.storage_location || '',
   });
 
   const [scanning, setScanning] = useState(false);
@@ -344,6 +359,7 @@ export default function IngredientDetailModal({
       stock: Number.isFinite(stockVal) ? stockVal : 0,
       min_stock: Number.isFinite(minStockVal) ? minStockVal : 0,
       max_stock: Number.isFinite(maxStockVal) ? maxStockVal : 0,
+      storage_location: (form.storage_location || '').trim() || null,
     };
 
     await onSave?.(payload);
@@ -468,6 +484,13 @@ export default function IngredientDetailModal({
                   {form.brand || '—'}
                   {form.provider_product_code ? ` · Ref: ${form.provider_product_code}` : ''}
                 </div>
+              </div>
+
+              <div className="idm-ro-field" style={{ gridColumn: '1 / -1' }}>
+                <div className="idm-ro-field-label" style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <MapPin size={12} /> Ubicación en Almacén
+                </div>
+                <div className="idm-ro-field-value">{form.storage_location || 'Sin ubicación asignada'}</div>
               </div>
             </div>
 
@@ -669,6 +692,42 @@ export default function IngredientDetailModal({
                 </select>
               </div>
             </div>
+          </div>
+
+          {/* Fila 1.5: Ubicación en Almacén */}
+          <div className="mb-4">
+            <label className="form-label text-slate-500 font-bold text-[10px] uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+              <MapPin size={12} /> Ubicación en Almacén
+            </label>
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {STORAGE_LOCATIONS.map((loc) => (
+                <button
+                  key={loc}
+                  type="button"
+                  onClick={() => set('storage_location', form.storage_location === loc ? '' : loc)}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '999px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    border: `1px solid ${form.storage_location === loc ? '#0f172a' : '#cbd5e1'}`,
+                    background: form.storage_location === loc ? '#0f172a' : '#f8fafc',
+                    color: form.storage_location === loc ? '#f5e6c8' : '#475569',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {loc}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              className="form-input bg-slate-50"
+              style={{ width: '100%' }}
+              placeholder="Ubicación personalizada (opcional, ej. Cámara 2 - Balda media)..."
+              value={form.storage_location}
+              onChange={(e) => set('storage_location', e.target.value)}
+            />
           </div>
 
           {/* Fila 2: Datos de Factura */}
@@ -899,20 +958,73 @@ export default function IngredientDetailModal({
               </span>
               <div
                 style={{
-                  fontSize: '32px',
-                  fontWeight: 900,
-                  color: form.waste_percentage < -45 ? '#c2410c' : '#0c4a6e',
-                  lineHeight: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
                 }}
               >
-                {(Number(dynamicCost) || 0).toLocaleString('es-ES', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-                €
-                <span style={{ fontSize: '14px', opacity: 0.6, marginLeft: '4px' }}>
-                  {form.calculation_type === 'peso' ? '/ KG' : '/ UD'}
-                </span>
+                <div
+                  style={{
+                    fontSize: '32px',
+                    fontWeight: 900,
+                    color: form.waste_percentage < -45 ? '#c2410c' : '#0c4a6e',
+                    lineHeight: 1,
+                  }}
+                >
+                  {(Number(dynamicCost) || 0).toLocaleString('es-ES', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                  €
+                  <span style={{ fontSize: '14px', opacity: 0.6, marginLeft: '4px' }}>
+                    {form.calculation_type === 'peso' ? '/ KG' : '/ UD'}
+                  </span>
+                </div>
+                {hasPriceSurge && (
+                  <button
+                    type="button"
+                    onClick={() => setShowImpactModal(true)}
+                    title="Ver impacto de esta subida en elaboraciones y carta"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      background: '#fee2e2',
+                      border: '1px solid #fca5a5',
+                      color: '#b91c1c',
+                      fontSize: '12px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <TrendingUp size={13} />
+                    <span>▲ +{priceVariation.pct.toFixed(1).replace('.', ',')}%</span>
+                  </button>
+                )}
+                {!isNew && (
+                  <button
+                    type="button"
+                    onClick={() => setShowImpactModal(true)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      background: '#ffffff',
+                      border: '1px solid #bae6fd',
+                      color: '#0369a1',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Ver impacto en carta
+                  </button>
+                )}
               </div>
               {form.waste_percentage !== 0 && (
                 <span style={{ fontSize: '10px', marginTop: '8px', fontWeight: 600, color: '#ef4444' }}>
@@ -1053,6 +1165,13 @@ export default function IngredientDetailModal({
               set(numPad.field, val);
               setNumPad((prev) => ({ ...prev, value: val }));
             }}
+          />
+        )}
+
+        {showImpactModal && (
+          <PriceImpactModal
+            ingredient={ingredient}
+            onClose={() => setShowImpactModal(false)}
           />
         )}
       </div>

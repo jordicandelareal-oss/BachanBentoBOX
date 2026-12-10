@@ -13,8 +13,12 @@ import {
   CheckCircle2,
   Package,
   FileText,
+  Zap,
+  Loader2,
 } from 'lucide-react';
+import { supabase } from '../../lib/supabaseClient';
 import { getEffectivePackSize } from '../../lib/mrpEngine';
+import { computeSalesRotationOrderSuggestions } from '../../utils/inventoryAnalytics';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import IngredientDetailModal from '../Ingredients/IngredientDetailModal';
@@ -117,9 +121,113 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
 
   const [scope, setScope] = useState('low'); // 'low' | 'below_max'
   const [quantities, setQuantities] = useState({});
+  const [extraItemIds, setExtraItemIds] = useState([]); // Insumos añadidos por rotación de ventas
   const [copiedProviderKey, setCopiedProviderKey] = useState(null);
   const [selectedIngredientId, setSelectedIngredientId] = useState(null);
   const [savingDetail, setSavingDetail] = useState(false);
+
+  // Panel de Sugerencia por Rotación de Ventas Reales
+  const [rotationOpen, setRotationOpen] = useState(false);
+  const [rotationLoading, setRotationLoading] = useState(false);
+  const [rotationCoverageDays, setRotationCoverageDays] = useState(5); // 3 | 5 | 7
+  const [rotationLookbackDays, setRotationLookbackDays] = useState(14); // 7 | 14
+  const [rotationProviderId, setRotationProviderId] = useState('ALL');
+  const [rotationDataset, setRotationDataset] = useState(null);
+  const [rotationPreviewQtys, setRotationPreviewQtys] = useState({});
+  const [rotationAppliedMsg, setRotationAppliedMsg] = useState('');
+
+  const loadRotationData = async () => {
+    if (rotationDataset) return;
+    setRotationLoading(true);
+    try {
+      const sinceIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+      const [ordRes, miRes, recRes, riRes] = await Promise.all([
+        supabase
+          .from('orders')
+          .select('id, items, sold_at, created_at, status')
+          .gte('created_at', sinceIso)
+          .neq('status', 'cancelled')
+          .limit(2000),
+        supabase
+          .from('menu_items')
+          .select('id, name, recipe_id, ingredient_id, quantity_multiplier, active'),
+        supabase
+          .from('recipes')
+          .select('id, name, recipe_type, portions, net_yield, yield_scenario, serving_weight_g'),
+        supabase
+          .from('recipe_ingredients')
+          .select('recipe_id, ingredient_id, child_recipe_id, quantity'),
+      ]);
+      setRotationDataset({
+        orders: ordRes.data || [],
+        menuItems: miRes.data || [],
+        recipes: recRes.data || [],
+        recipeIngredients: riRes.data || [],
+      });
+    } catch (err) {
+      console.error('Error cargando rotación de ventas:', err);
+    } finally {
+      setRotationLoading(false);
+    }
+  };
+
+  const handleToggleRotation = () => {
+    const next = !rotationOpen;
+    setRotationOpen(next);
+    setRotationAppliedMsg('');
+    if (next) loadRotationData();
+  };
+
+  const rotationResult = useMemo(() => {
+    if (!rotationDataset) {
+      return { ordersInRange: 0, suggestions: [] };
+    }
+    return computeSalesRotationOrderSuggestions({
+      ingredients,
+      orders: rotationDataset.orders,
+      menuItems: rotationDataset.menuItems,
+      recipes: rotationDataset.recipes,
+      recipeIngredients: rotationDataset.recipeIngredients,
+      providerId: rotationProviderId,
+      lookbackDays: rotationLookbackDays,
+      coverageDays: rotationCoverageDays,
+    });
+  }, [
+    rotationDataset,
+    ingredients,
+    rotationProviderId,
+    rotationLookbackDays,
+    rotationCoverageDays,
+  ]);
+
+  useEffect(() => {
+    if (!rotationOpen) return;
+    const next = {};
+    for (const s of rotationResult.suggestions) {
+      next[s.ingredientId] = s.suggestedOrderQty;
+    }
+    setRotationPreviewQtys(next);
+  }, [rotationOpen, rotationResult.suggestions]);
+
+  const handleApplyRotationToOrder = () => {
+    const toMergeIds = [];
+    const qtyPatch = {};
+    for (const s of rotationResult.suggestions) {
+      const q = Number(rotationPreviewQtys[s.ingredientId] ?? s.suggestedOrderQty ?? 0);
+      if (q > 0) {
+        toMergeIds.push(s.ingredientId);
+        qtyPatch[s.ingredientId] = q;
+      }
+    }
+    if (toMergeIds.length === 0) return;
+
+    setExtraItemIds((prev) => Array.from(new Set([...prev, ...toMergeIds])));
+    setQuantities((prev) => ({ ...prev, ...qtyPatch }));
+    setRotationAppliedMsg(
+      `Volcados ${toMergeIds.length} insumos al pedido (${rotationCoverageDays} días de cobertura).`
+    );
+    setRotationOpen(false);
+  };
 
   const activeDetailIngredient = selectedIngredientId
     ? (ingredients || []).find((i) => i.id === selectedIngredientId) || null
@@ -159,16 +267,34 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
     });
   }, [ingredients]);
 
-  const activeItems = scope === 'low' ? lowStockItems : belowMaxItems;
+  const activeItems = useMemo(() => {
+    const base = scope === 'low' ? lowStockItems : belowMaxItems;
+    if (extraItemIds.length === 0) return base;
+    const map = new Map(base.map((i) => [i.id, i]));
+    for (const id of extraItemIds) {
+      if (!map.has(id)) {
+        const found = (ingredients || []).find((i) => i.id === id);
+        if (found) map.set(id, found);
+      }
+    }
+    return Array.from(map.values());
+  }, [scope, lowStockItems, belowMaxItems, extraItemIds, ingredients]);
 
-  // Mapa de cálculos sugeridos por insumo
+  // Mapa de cálculos sugeridos por insumo (incluyendo los volcados por rotación)
   const suggestionsMap = useMemo(() => {
     const map = {};
-    for (const ing of belowMaxItems) {
+    const combined = new Map(belowMaxItems.map((i) => [i.id, i]));
+    for (const id of extraItemIds) {
+      if (!combined.has(id)) {
+        const found = (ingredients || []).find((i) => i.id === id);
+        if (found) combined.set(id, found);
+      }
+    }
+    for (const ing of combined.values()) {
       map[ing.id] = computeOrderSuggestion(ing);
     }
     return map;
-  }, [belowMaxItems]);
+  }, [belowMaxItems, extraItemIds, ingredients]);
 
   // Inicializar cantidades editables sin sobreescribir lo ya tocado por el usuario
   useEffect(() => {
@@ -381,6 +507,14 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
             >
               Incluir bajo máximo ({belowMaxItems.length})
             </button>
+            <button
+              type="button"
+              className={`som-scope-btn som-rotation-trigger ${rotationOpen ? 'is-active' : ''}`}
+              onClick={handleToggleRotation}
+            >
+              <Zap size={14} />
+              <span>Sugerir por rotación de ventas</span>
+            </button>
           </div>
 
           <div className="som-total-pill">
@@ -391,6 +525,132 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
             </span>
           </div>
         </div>
+
+        {rotationAppliedMsg && !rotationOpen && (
+          <div className="som-rotation-applied-banner">
+            <CheckCircle2 size={15} />
+            <span>{rotationAppliedMsg}</span>
+          </div>
+        )}
+
+        {rotationOpen && (
+          <div className="som-rotation-panel">
+            <div className="som-rotation-controls">
+              <div className="som-rotation-ctrl-group">
+                <label>Cobertura:</label>
+                <div className="som-rotation-pills">
+                  {[3, 5, 7].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`som-rot-pill ${rotationCoverageDays === d ? 'is-active' : ''}`}
+                      onClick={() => setRotationCoverageDays(d)}
+                    >
+                      {d} días
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="som-rotation-ctrl-group">
+                <label>Histórico TPV:</label>
+                <div className="som-rotation-pills">
+                  {[7, 14].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`som-rot-pill ${rotationLookbackDays === d ? 'is-active' : ''}`}
+                      onClick={() => setRotationLookbackDays(d)}
+                    >
+                      Últimos {d}d
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="som-rotation-ctrl-group">
+                <label>Proveedor:</label>
+                <select
+                  className="som-rot-select"
+                  value={rotationProviderId}
+                  onChange={(e) => setRotationProviderId(e.target.value)}
+                >
+                  <option value="ALL">Todos los proveedores</option>
+                  {(providers || []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {rotationLoading ? (
+              <div className="som-rotation-empty">
+                <Loader2 size={22} className="animate-spin" />
+                <span>Analizando ventas reales del TPV...</span>
+              </div>
+            ) : rotationResult.suggestions.length === 0 ? (
+              <div className="som-rotation-empty">
+                <span>
+                  {rotationResult.ordersInRange === 0
+                    ? `No hay tickets de venta registrados en los últimos ${rotationLookbackDays} días.`
+                    : `El stock actual cubre sobradamente los próximos ${rotationCoverageDays} días de venta (${rotationResult.ordersInRange} tickets analizados).`}
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="som-rotation-preview-list">
+                  {rotationResult.suggestions.map((s) => {
+                    const qty = Number(rotationPreviewQtys[s.ingredientId] ?? s.suggestedOrderQty ?? 0);
+                    return (
+                      <div key={s.ingredientId} className="som-rotation-row">
+                        <div className="som-rotation-row-info">
+                          <strong>{s.ingredient.name}</strong>
+                          <span>
+                            Consumo: {formatQtyWithUnit(s.dailyConsumption, s.isUnit)}/día · Necesidad {rotationCoverageDays}d:{' '}
+                            {formatQtyWithUnit(s.projectedNeed, s.isUnit)} · Stock:{' '}
+                            {formatQtyWithUnit(s.currentStock, s.isUnit)}
+                          </span>
+                        </div>
+                        <div className="som-rotation-row-qty">
+                          <input
+                            type="number"
+                            min="0"
+                            step={s.step}
+                            value={qty}
+                            onChange={(e) => {
+                              const parsed = parseFloat(e.target.value);
+                              setRotationPreviewQtys((prev) => ({
+                                ...prev,
+                                [s.ingredientId]: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
+                              }));
+                            }}
+                          />
+                          <span>{s.orderUnitLabel}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="som-rotation-footer">
+                  <span>
+                    {rotationResult.suggestions.length} insumos sugeridos ({rotationResult.ordersInRange} tickets TPV en últimos {rotationLookbackDays}d)
+                  </span>
+                  <button
+                    type="button"
+                    className="som-btn-apply-rotation"
+                    onClick={handleApplyRotationToOrder}
+                  >
+                    <Zap size={14} />
+                    <span>Volcar al pedido</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Body */}
         <div className="som-body">

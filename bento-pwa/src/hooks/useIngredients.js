@@ -224,5 +224,59 @@ export function useIngredients() {
     }
   }
 
-  return { ingredients, loading, error, updateIngredient, addIngredient, deleteIngredient, fetchIngredients, togglePublish }
+  // Bulk update selected ingredients (provider, category/subcategory, storage_location, min/max stock)
+  async function bulkUpdateIngredients(ids, fields) {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return { success: false, error: 'No hay insumos seleccionados.' };
+    }
+    try {
+      const { error: supError } = await supabase
+        .from('ingredients')
+        .update(fields)
+        .in('id', ids);
+
+      if (supError) throw supError;
+      await fetchIngredients();
+      return { success: true, updatedCount: ids.length };
+    } catch (err) {
+      console.error('❌ [Supabase Bulk Update Error]', err);
+      return { success: false, error: err.message };
+    }
+  }
+
+  // Safe bulk delete: deletes ONLY orphan ingredients (0 references in recipe_ingredients) via RPC
+  async function bulkDeleteOrphanIngredients(ids) {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return { success: false, error: 'No hay insumos seleccionados.' };
+    }
+    try {
+      const { data, error: rpcError } = await supabase.rpc('bulk_delete_orphan_ingredients', {
+        p_ingredient_ids: ids,
+      });
+      if (rpcError) throw rpcError;
+      await fetchIngredients();
+      return {
+        success: true,
+        deletedCount: Number(data?.deleted_count || 0),
+        deletedIds: Array.isArray(data?.deleted_ids) ? data.deleted_ids : [],
+        skipped: Array.isArray(data?.skipped) ? data.skipped : [],
+      };
+    } catch (err) {
+      console.error('❌ [Supabase Bulk Delete Orphans Error]', err);
+      return { success: false, error: err.message };
+    }
+  }
+
+  return {
+    ingredients,
+    loading,
+    error,
+    updateIngredient,
+    bulkUpdateIngredients,
+    bulkDeleteOrphanIngredients,
+    addIngredient,
+    deleteIngredient,
+    fetchIngredients,
+    togglePublish,
+  }
 }

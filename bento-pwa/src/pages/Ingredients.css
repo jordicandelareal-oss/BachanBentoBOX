@@ -1292,3 +1292,306 @@
   font-weight: 700;
   color: #64748b;
 }
+
+/* ─── Gestión Avanzada de Almacén: Saneamiento, ABC, Subida de Precios y Bulk Bar ─── */
+.smart-filters-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.smart-filters-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.smart-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.smart-chip:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+.smart-chip.is-active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #f5e6c8;
+}
+
+.smart-chip.is-warn:not(.is-active) {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.smart-chip.is-danger:not(.is-active) {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.abc-filter-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.abc-filter-chip.grade-a {
+  color: #9a3412;
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+.abc-filter-chip.grade-a.is-active {
+  background: #ea580c;
+  color: #fff;
+  border-color: #ea580c;
+}
+
+.abc-filter-chip.grade-b {
+  color: #0369a1;
+  border-color: #bae6fd;
+  background: #f0f9ff;
+}
+.abc-filter-chip.grade-b.is-active {
+  background: #0284c7;
+  color: #fff;
+  border-color: #0284c7;
+}
+
+.abc-filter-chip.grade-c {
+  color: #475569;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+.abc-filter-chip.grade-c.is-active {
+  background: #475569;
+  color: #fff;
+  border-color: #475569;
+}
+
+.abc-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.abc-badge.grade-a {
+  background: #ffedd5;
+  color: #c2410c;
+  border: 1px solid #fdba74;
+}
+
+.abc-badge.grade-b {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+}
+
+.abc-badge.grade-c {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+}
+
+.insumo-location-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #3730a3;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.insumo-meta-tag {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.insumo-meta-tag.is-orphan {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #64748b;
+}
+
+.insumo-meta-tag.is-incomplete {
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.insumo-meta-tag.is-allergen {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #b45309;
+}
+
+.price-surge-badge {
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fee2e2;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.price-surge-badge:hover {
+  background: #fecaca;
+  transform: scale(1.04);
+}
+
+.bulk-action-bar-pro {
+  width: min(96vw, 880px);
+  padding: 10px 14px !important;
+  border-radius: 18px !important;
+  background: #0f172a !important;
+  border: 1px solid rgba(245, 230, 200, 0.28);
+  box-shadow: 0 20px 45px rgba(8, 12, 22, 0.45);
+}
+
+.bulk-action-pro-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.bulk-action-pro-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-count-pill {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #f5e6c8;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bulk-count-label {
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bulk-clear-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.bulk-clear-btn:hover {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.bulk-action-pro-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bulk-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.bulk-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.bulk-pill-btn.is-accent {
+  background: #f5e6c8;
+  color: #0f172a;
+  border-color: #f5e6c8;
+}
+
+.bulk-pill-btn.is-danger {
+  background: rgba(220, 38, 38, 0.22);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.bulk-pill-btn.is-danger:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
