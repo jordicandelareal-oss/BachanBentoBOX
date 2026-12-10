@@ -85,15 +85,6 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
     }
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setErrorMsg('');
-    setSuccessInfo(null);
-    setPin('');
-    setNotes('');
-    fetchStatuses();
-  }, [isOpen, fetchStatuses]);
-
   const chooseDefaultEventFor = useCallback(
     (memberId, statusMap) => {
       const st = statusMap?.[memberId]?.shift_status || 'off_duty';
@@ -105,17 +96,25 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
   );
 
   useEffect(() => {
-    if (!isOpen) return;
-    if (initialStaffId && directory.length > 0 && !selectedMember) {
-      const found = directory.find((m) => m.id === initialStaffId);
-      if (found) {
-        setSelectedMember(found);
-        setEventType(chooseDefaultEventFor(found.id, statuses));
-      }
-    } else if (!initialStaffId) {
+    if (!isOpen) {
+      setSelectedMember(null);
+      return;
+    }
+    setErrorMsg('');
+    setSuccessInfo(null);
+    setPin('');
+    setNotes('');
+    if (initialStaffId && directory.length > 0) {
+      const found = directory.find((m) => m.id === initialStaffId) || null;
+      setSelectedMember(found);
+      if (found) setEventType(chooseDefaultEventFor(found.id, statuses));
+    } else {
       setSelectedMember(null);
     }
-  }, [isOpen, initialStaffId, directory, statuses, chooseDefaultEventFor, selectedMember]);
+    fetchStatuses();
+    // Solo al abrir/cerrar el modal o cambiar initialStaffId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialStaffId]);
 
   const handleSelectMember = (member) => {
     setSelectedMember(member);
@@ -251,8 +250,13 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
-      else if (selectedMember && !successInfo) {
+      if (e.key === 'Escape') {
+        onClose?.();
+        return;
+      }
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (selectedMember && !successInfo) {
         if (e.key >= '0' && e.key <= '9') handleDigit(e.key);
         else if (e.key === 'Backspace') setPin((p) => p.slice(0, -1));
       }
