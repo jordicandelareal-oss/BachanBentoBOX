@@ -74,23 +74,27 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 20px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid #f1f5f9;
 }
 
 .pos-logo-wrapper {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .pos-logo-text {
   font-weight: 900;
-  font-size: 1.25rem;
-  letter-spacing: -0.05em;
+  font-size: 0.98rem;
+  letter-spacing: -0.04em;
   text-transform: uppercase;
   font-style: italic;
   margin: 0;
+  white-space: nowrap;
 }
 
 .pos-logo-accent {
@@ -100,20 +104,31 @@
 .pos-header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .pos-icon-btn {
-  padding: 8px;
-  color: #cbd5e1;
-  background: transparent;
-  border: none;
+  padding: 5px;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
   cursor: pointer;
-  transition: color 0.2s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  width: 30px;
+  transition: color 0.2s, background 0.2s;
 }
 
 .pos-icon-btn:hover {
   color: #0f172a;
+  background: #f1f5f9;
 }
 
 .pos-category-nav {
@@ -198,25 +213,27 @@
 }
 
 .pos-open-orders-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
   background-color: #fef3c7;
   color: #92400e;
-  border-radius: 12px;
-  border: 1px solid #fde68a;
+  border-radius: 9px;
+  border: 1.5px solid #fde68a;
   cursor: pointer;
   transition: all 0.2s;
   position: relative;
-  font-weight: 700;
-  font-size: 0.82rem;
+  font-weight: 800;
+  font-size: 0.72rem;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .pos-open-orders-desktop {
-  display: flex !important;
-  margin-right: 4px;
+  display: inline-flex !important;
+  margin-right: 0;
 }
 
 .pos-open-orders-mobile {
@@ -1331,17 +1348,26 @@
 .pos-allergen-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 12px;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 9px;
   border: 1.5px solid #e2e8f0;
   background: #ffffff;
   color: #475569;
-  font-size: 12px;
+  font-size: 0.72rem;
   font-weight: 800;
   cursor: pointer;
   transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.pos-header-actions .btn-dashboard {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 9px;
+  font-size: 0.72rem;
+  gap: 4px;
   white-space: nowrap;
 }
 
@@ -1522,10 +1548,11 @@
 .pos-net-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 800;
   border: 1.5px solid #bbf7d0;
   background: #f0fdf4;
@@ -1556,13 +1583,14 @@
 .pos-quickbar-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 7px 12px;
-  border-radius: 10px;
+  gap: 4px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 9px;
   border: 1.5px solid #fcd34d;
   background: #fffbeb;
   color: #b45309;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 900;
   cursor: pointer;
   white-space: nowrap;
@@ -1578,19 +1606,20 @@
   position: relative;
   display: inline-flex;
   align-items: stretch;
+  height: 30px;
 }
 
 .pos-reprint-main {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 7px 10px;
-  border-radius: 10px 0 0 10px;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 9px 0 0 9px;
   border: 1.5px solid #cbd5e1;
   border-right: none;
   background: #ffffff;
   color: #0f172a;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
@@ -1600,8 +1629,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 7px;
-  border-radius: 0 10px 10px 0;
+  padding: 0 5px;
+  border-radius: 0 9px 9px 0;
   border: 1.5px solid #cbd5e1;
   background: #f8fafc;
   color: #475569;
@@ -1816,13 +1845,14 @@
 .pos-86-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 7px 11px;
-  border-radius: 10px;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 9px;
   border: 1.5px solid #cbd5e1;
   background: #ffffff;
   color: #475569;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
@@ -1837,13 +1867,14 @@
 .pos-qr-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 7px 11px;
-  border-radius: 10px;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 9px;
   border: 1.5px solid #a7f3d0;
   background: #ecfdf5;
   color: #047857;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;

@@ -1721,8 +1721,8 @@ export default function POS() {
                   className={`pos-quickbar-btn ${channel === 'bar' && !activeTableRefId ? 'active' : ''}`}
                   title="Cobro directo en barra sin abrir mesa"
                 >
-                  <Zap size={15} />
-                  <span>Barra Rápida</span>
+                  <Zap size={13} />
+                  <span>Barra</span>
                 </button>
 
                 {/* Botón Plano de Mesas y Cuentas Abiertas */}
@@ -1863,8 +1863,8 @@ export default function POS() {
                       className={`pos-86-btn ${is86Mode ? 'active' : ''}`}
                       title="Marcar platos agotados (86) o fijar tirada diaria en 1 toque"
                     >
-                      <Ban size={14} />
-                      <span>{is86Mode ? 'Salir 86' : '86 / Stock'}</span>
+                      <Ban size={13} />
+                      <span>{is86Mode ? 'Salir 86' : '86'}</span>
                     </button>
 
                     <button
@@ -1878,8 +1878,8 @@ export default function POS() {
                           : 'Pedidos desde Carta Digital / QR activos. Pulsa para pausar en pico de saturación.'
                       }
                     >
-                      {qrOrderingPaused ? <PauseCircle size={14} /> : <QrCode size={14} />}
-                      <span>{qrOrderingPaused ? 'QR Pausado' : 'QR Activo'}</span>
+                      {qrOrderingPaused ? <PauseCircle size={13} /> : <QrCode size={13} />}
+                      <span>{qrOrderingPaused ? 'QR Pausa' : 'QR'}</span>
                     </button>
                   </>
                 )}
@@ -1946,11 +1946,11 @@ export default function POS() {
                      <span className="pos-allergen-count">{excludedAllergens.length}</span>
                    )}
                 </button>
-                <button onClick={() => fetchProducts()} className="pos-icon-btn" title="Refrescar"><RefreshCw size={20} className={loading ? 'animate-spin' : ''}/></button>
-                <button onClick={() => setShowSettings(true)} className="pos-icon-btn" title="Ajustes TPV"><Settings size={20}/></button>
+                <button onClick={() => fetchProducts()} className="pos-icon-btn" title="Refrescar carta"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/></button>
+                <button onClick={() => setShowSettings(true)} className="pos-icon-btn" title="Ajustes TPV"><Settings size={15}/></button>
                 {canSeeHome && (
                   <button onClick={() => navigate('/')} className="btn-dashboard">
-                     <LayoutGrid size={18}/>
+                     <LayoutGrid size={14}/>
                      <span>Inicio</span>
                   </button>
                 )}
