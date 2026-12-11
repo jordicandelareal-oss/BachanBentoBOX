@@ -124,13 +124,18 @@ export default function ImportExternalCatalogModal({
           },
         }));
       } catch (err) {
+        const rawMsg = String(err?.message || '');
+        const friendlyError =
+          rawMsg.includes('Failed to send a request') || rawMsg.includes('Failed to fetch')
+            ? 'No se pudo conectar con el servidor de catálogos. Comprueba tu conexión a Internet y pulsa «Reintentar lectura».'
+            : rawMsg || 'No se pudo cargar el catálogo en este momento.';
         setCatalogCache((prev) => ({
           ...prev,
           [catalogObj.id]: {
             items: [],
             needsAccess: true,
             spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${catalogObj.spreadsheetId}/edit`,
-            error: err?.message || 'Error conectando con sheets-sync.',
+            error: friendlyError,
           },
         }));
       } finally {
@@ -545,20 +550,17 @@ export default function ImportExternalCatalogModal({
               ) : activeData.error ? (
                 <div className="iec-access-card">
                   <AlertTriangle size={28} color="#b45309" />
-                  <h3>Acceso requerido para lectura automática</h3>
+                  <h3>No se pudo leer el catálogo automáticamente</h3>
                   <p>{activeData.error}</p>
                   <div className="iec-access-steps">
                     <div>
-                      <strong>Opción A (1 clic en Drive):</strong> Abre la hoja y en <em>Compartir</em> selecciona{' '}
-                      <code>Cualquier persona con el enlace → Lector</code>, luego pulsa <strong>Actualizar tarifas</strong>.
+                      <strong>Permiso de lectura en Google Drive:</strong> Abre la hoja desde el botón inferior, pulsa{' '}
+                      <em>Compartir</em> y selecciona <code>Cualquier persona con el enlace → Lector</code>; después pulsa{' '}
+                      <strong>Reintentar lectura</strong>.
                     </div>
                     <div>
-                      <strong>Opción B (100% privada):</strong> Pega la acción <code>readExternalSheet</code> de{' '}
-                      <code>Code.gs</code> en Apps Script de <em>Bachan Escandallos</em> y re-implementa.
-                    </div>
-                    <div>
-                      <strong>Opción C (al instante ahora mismo):</strong> Descarga la pestaña como CSV en Google Sheets y pulsa{' '}
-                      <strong>Cargar CSV</strong> arriba.
+                      <strong>Alternativa sin conexión a Drive:</strong> Descarga la hoja en formato CSV desde Google Sheets y
+                      pulsa <strong>Cargar CSV</strong> en la barra superior.
                     </div>
                   </div>
                   <div className="iec-access-actions">

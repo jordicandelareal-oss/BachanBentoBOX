@@ -42,7 +42,9 @@ const SHEETS_API_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADS
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-sync-secret",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-sync-secret, x-bachan-key, x-supabase-api-version",
 };
 
 // ─── Utilidades de fecha y formato ───────────────────────────────────────────
@@ -1502,14 +1504,110 @@ function mapExternalCatalogRows(rows: string[][]) {
   return items;
 }
 
+function looksLikeHtmlResponse(contentType: string, text: string): boolean {
+  const ct = contentType.toLowerCase();
+  return ct.includes("text/html") || /^\s*<!doctype html/i.test(text) || /^\s*<html/i.test(text);
+}
+
+async function tryFetchCsvUrl(url: string): Promise<{ ok: boolean; rows: string[][]; status: number; isHtml: boolean }> {
+  const res = await fetch(url, { redirect: "follow" });
+  const ct = res.headers.get("content-type") || "";
+  const text = await res.text();
+  const isHtml = looksLikeHtmlResponse(ct, text);
+  if (res.ok && !isHtml && text.trim().length > 0) {
+    return { ok: true, rows: parseCsvRows(text), status: res.status, isHtml: false };
+  }
+  return { ok: false, rows: [], status: res.status, isHtml };
+}
+
+function looksLikeCatalogHeader(headerRow: string[] | undefined): boolean {
+  if (!Array.isArray(headerRow) || headerRow.length < 4) return false;
+  const joined = headerRow.map((c) => cleanStr(c).toLowerCase()).join(" | ");
+  return joined.includes("código") || joined.includes("codigo") || joined.includes("nombre") || joined.includes("sección") || joined.includes("seccion");
+}
+
 async function fetchExternalSpreadsheetRows(spreadsheetId: string, sheetName: string) {
   const errors: string[] = [];
 
-  // Tier 1: Apps Script bridge (lee hojas privadas propiedad de jordicandelareal@gmail.com)
+  // Tier 1: Google Service Account API v4 (si está configurado en secrets)
+  if (GOOGLE_SERVICE_ACCOUNT_JSON) {
+    try {
+      const token = await getGoogleAccessToken();
+      const rangeEnc = encodeURIComponent(`'${sheetName || "Catálogo Completo"}'!A1:M2500`);
+      const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${rangeEnc}?valueRenderOption=FORMATTED_VALUE`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const json = await res.json();
+        const rows = (json.values || []) as string[][];
+        if (rows.length > 1) {
+          return {
+            ok: true,
+            source: "service_account",
+            spreadsheetName: "",
+            sheetName,
+            rows,
+          };
+        }
+      }
+      errors.push(`Sheets API v4 HTTP ${res.status}`);
+    } catch (err) {
+      errors.push(`Sheets API v4: ${(err as Error)?.message || String(err)}`);
+    }
+  }
+
+  // Tier 2: Exportación directa CSV de Google Sheets (/export?format=csv) + respaldo GViz
+  // Nota: /export?format=csv devuelve todas las filas intactas (evita truncamientos de GViz por filtros o tipos mixtos).
+  let bestPublicRows: string[][] = [];
+  let bestPublicSource = "public_csv";
+  let sawHtmlRestriction = false;
+
+  try {
+    const exportUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv`;
+    const expRes = await tryFetchCsvUrl(exportUrl);
+    if (expRes.ok && expRes.rows.length > 1) {
+      bestPublicRows = expRes.rows;
+      bestPublicSource = "public_csv_export";
+    } else if (expRes.isHtml || expRes.status === 401 || expRes.status === 403) {
+      sawHtmlRestriction = true;
+    } else {
+      errors.push(`CSV export HTTP ${expRes.status}`);
+    }
+  } catch (err) {
+    errors.push(`CSV export: ${(err as Error)?.message || String(err)}`);
+  }
+
+  // Consultar GViz solo si /export no devolvió cabecera de catálogo o devolvió muy pocas filas
+  if (bestPublicRows.length <= 2 || !looksLikeCatalogHeader(bestPublicRows[0])) {
+    try {
+      const gvizUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName || "Catálogo Completo")}`;
+      const gvizRes = await tryFetchCsvUrl(gvizUrl);
+      if (gvizRes.ok && gvizRes.rows.length > bestPublicRows.length) {
+        bestPublicRows = gvizRes.rows;
+        bestPublicSource = "public_csv_gviz";
+      } else if (gvizRes.isHtml || gvizRes.status === 401 || gvizRes.status === 403) {
+        sawHtmlRestriction = true;
+      }
+    } catch (err) {
+      errors.push(`GViz CSV: ${(err as Error)?.message || String(err)}`);
+    }
+  }
+
+  if (bestPublicRows.length > 1) {
+    return {
+      ok: true,
+      source: bestPublicSource,
+      spreadsheetName: "",
+      sheetName,
+      rows: bestPublicRows,
+    };
+  }
+
+  // Tier 3 (fallback silencioso): Apps Script bridge solo si la hoja es privada y está configurado
   if (APPS_SCRIPT_WEBHOOK_URL) {
     try {
       const res = await fetch(APPS_SCRIPT_WEBHOOK_URL, {
         method: "POST",
+        redirect: "follow",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           secret: APPS_SCRIPT_SECRET,
@@ -1521,7 +1619,7 @@ async function fetchExternalSpreadsheetRows(spreadsheetId: string, sheetName: st
       const text = await res.text();
       if (res.ok) {
         const parsed = JSON.parse(text);
-        if (parsed?.ok && Array.isArray(parsed.rows)) {
+        if (parsed?.ok && Array.isArray(parsed.rows) && parsed.rows.length > 1) {
           return {
             ok: true,
             source: "apps_script",
@@ -1530,61 +1628,14 @@ async function fetchExternalSpreadsheetRows(spreadsheetId: string, sheetName: st
             rows: parsed.rows as string[][],
           };
         }
-        errors.push(`Apps Script: ${parsed?.error || "acción readExternalSheet no disponible aún"}`);
-      } else {
-        errors.push(`Apps Script HTTP ${res.status}`);
       }
-    } catch (err) {
-      errors.push(`Apps Script: ${(err as Error)?.message || String(err)}`);
+    } catch {
+      // Fallback silencioso
     }
   }
 
-  // Tier 2: Google Service Account API v4 (si está configurado)
-  if (GOOGLE_SERVICE_ACCOUNT_JSON) {
-    try {
-      const token = await getGoogleAccessToken();
-      const rangeEnc = encodeURIComponent(`'${sheetName || "Catálogo Completo"}'!A1:M2500`);
-      const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${rangeEnc}?valueRenderOption=FORMATTED_VALUE`;
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) {
-        const json = await res.json();
-        return {
-          ok: true,
-          source: "service_account",
-          spreadsheetName: "",
-          sheetName,
-          rows: (json.values || []) as string[][],
-        };
-      }
-      errors.push(`Sheets API v4 HTTP ${res.status}`);
-    } catch (err) {
-      errors.push(`Sheets API v4: ${(err as Error)?.message || String(err)}`);
-    }
-  }
-
-  // Tier 3: Exportación CSV pública / compartida por enlace (gviz)
-  try {
-    const gvizUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName || "Catálogo Completo")}`;
-    const res = await fetch(gvizUrl, { redirect: "follow" });
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    const text = await res.text();
-    const looksHtml = ct.includes("text/html") || /^\s*<!doctype html/i.test(text) || /^\s*<html/i.test(text);
-    if (res.ok && !looksHtml && text.trim().length > 0) {
-      return {
-        ok: true,
-        source: "public_csv",
-        spreadsheetName: "",
-        sheetName,
-        rows: parseCsvRows(text),
-      };
-    }
-    errors.push(
-      looksHtml
-        ? "La hoja es privada en Google Drive (requiere compartirla con enlace de lectura o actualizar Code.gs en Apps Script)."
-        : `CSV export HTTP ${res.status}`
-    );
-  } catch (err) {
-    errors.push(`CSV export: ${(err as Error)?.message || String(err)}`);
+  if (sawHtmlRestriction) {
+    errors.push("La hoja tiene acceso restringido en Google Drive (requiere permiso de lectura por enlace).");
   }
 
   return {
@@ -1598,7 +1649,7 @@ async function fetchExternalSpreadsheetRows(spreadsheetId: string, sheetName: st
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { status: 200, headers: corsHeaders });
   }
 
   let body: {
@@ -1619,13 +1670,16 @@ serve(async (req) => {
   const syncSecretHeader = req.headers.get("x-sync-secret") || "";
   const authHeader = req.headers.get("authorization") || "";
   const apiKeyHeader = req.headers.get("apikey") || "";
+  const bachanKeyHeader = req.headers.get("x-bachan-key") || "";
   const isSecretAuthorized =
     (SHEETS_SYNC_SECRET && syncSecretHeader === SHEETS_SYNC_SECRET) ||
     (SUPABASE_SERVICE_ROLE_KEY && authHeader === `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`);
 
   // Acción de solo lectura de catálogos externos (solo permite hojas registradas en app_settings)
   if (effectiveAction === "fetch_external_catalog") {
-    const hasClientAuth = Boolean(isSecretAuthorized || authHeader.startsWith("Bearer ") || apiKeyHeader);
+    const hasClientAuth = Boolean(
+      isSecretAuthorized || authHeader.startsWith("Bearer ") || apiKeyHeader || bachanKeyHeader
+    );
     if (!hasClientAuth) {
       return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), {
         status: 401,
@@ -1672,7 +1726,7 @@ serve(async (req) => {
           catalog: targetCatalog,
           spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${targetCatalog.spreadsheetId}/edit`,
           error:
-            "No se pudo leer la hoja privada desde Google Drive. Activa 'Cualquier persona con el enlace (Lector)' en la carpeta de catálogos o actualiza el script Apps Script (readExternalSheet) con Code.gs.",
+            "Esta hoja de Google Drive todavía tiene el acceso restringido. Activa «Cualquier persona con el enlace → Lector» en Google Drive y pulsa «Actualizar tarifas», o utiliza «Cargar CSV» como alternativa.",
           diagnostics: fetched.errors,
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
