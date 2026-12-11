@@ -1672,3 +1672,30 @@
   white-space: nowrap;
   margin-top: 2px;
 }
+
+/* ─── Subida rápida de foto en 1 toque sobre la miniatura ──────── */
+.card-avatar.is-quick-photo,
+.stock-card__avatar.is-quick-photo {
+  cursor: pointer;
+  border: 1.5px dashed #cbd5e1;
+  background: #f8fafc;
+  color: #64748b;
+  transition: all 0.16s ease;
+}
+
+.card-avatar.is-quick-photo:hover,
+.stock-card__avatar.is-quick-photo:hover {
+  border-color: #0284c7;
+  background: #f0f9ff;
+  color: #0284c7;
+  transform: scale(1.06);
+}
+
+.quick-photo-cam-icon {
+  opacity: 0.72;
+}
+
+.card-avatar.is-quick-photo:hover .quick-photo-cam-icon,
+.stock-card__avatar.is-quick-photo:hover .quick-photo-cam-icon {
+  opacity: 1;
+}

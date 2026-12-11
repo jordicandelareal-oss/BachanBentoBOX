@@ -27,6 +27,9 @@ import {
   AlertTriangle,
   ArrowUp,
   ArrowDown,
+  Camera,
+  Loader2,
+  Download,
 } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import CategoryOrderModal from '../components/Common/CategoryOrderModal';
@@ -38,6 +41,8 @@ import ShoppingListModal from '../components/Ingredients/ShoppingListModal';
 import IngredientDetailModal from '../components/Ingredients/IngredientDetailModal';
 import BulkActionsModal from '../components/Ingredients/BulkActionsModal';
 import PriceImpactModal from '../components/Ingredients/PriceImpactModal';
+import ImportExternalCatalogModal from '../components/Warehouse/ImportExternalCatalogModal';
+import { compressImage, uploadImage } from '../lib/imageUtils';
 import {
   STORAGE_LOCATIONS,
   getIncompleteInfo,
@@ -99,6 +104,7 @@ export default function Ingredients({ embedded = false }) {
     bulkDeleteOrphanIngredients,
     addIngredient,
     deleteIngredient,
+    fetchIngredients,
     togglePublish,
   } = useIngredients();
   const { providers } = useProviders();
@@ -147,7 +153,36 @@ export default function Ingredients({ embedded = false }) {
   );
   const [bulkActionModal, setBulkActionModal] = useState(null); // null | 'provider' | 'category' | 'location' | 'minmax' | 'delete'
   const [impactIngredient, setImpactIngredient] = useState(null);
+  const [importCatalogOpen, setImportCatalogOpen] = useState(false);
   const [showShoppingList, setShowShoppingList] = useState(false);
+  const quickPhotoInputRef = React.useRef(null);
+  const quickPhotoTargetIdRef = React.useRef(null);
+  const [uploadingPhotoId, setUploadingPhotoId] = useState(null);
+
+  const triggerQuickPhoto = (ingId) => {
+    if (!canEditCatalog || uploadingPhotoId) return;
+    quickPhotoTargetIdRef.current = ingId;
+    quickPhotoInputRef.current?.click();
+  };
+
+  const handleQuickPhotoChange = async (e) => {
+    const file = e.target.files?.[0];
+    const targetId = quickPhotoTargetIdRef.current;
+    e.target.value = '';
+    if (!file || !targetId) return;
+    setUploadingPhotoId(targetId);
+    try {
+      const compressed = await compressImage(file, 1024, 0.84);
+      const url = await uploadImage(compressed, 'images', 'ingredients');
+      const res = await updateIngredient(targetId, { image_url: url });
+      if (!res?.success) alert(res?.error || 'Error guardando foto.');
+    } catch (err) {
+      alert('Error al subir foto: ' + (err?.message || 'Error desconocido'));
+    } finally {
+      setUploadingPhotoId(null);
+      quickPhotoTargetIdRef.current = null;
+    }
+  };
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [subcategories, setSubcategories] = useState([]);
   const [modal, setModal] = useState(null); // null | { ingredient, isNew }
@@ -270,13 +305,15 @@ export default function Ingredients({ embedded = false }) {
     let incomplete = 0;
     let priceSurge = 0;
     let pendingAllergens = 0;
+    let noPhoto = 0;
     for (const ing of ingredients) {
       if (analyticsData.loaded && !(usageById[ing.id]?.recipe_count > 0)) orphans += 1;
       if (getIncompleteInfo(ing).isIncomplete) incomplete += 1;
       if (canViewPrices && isPriceSurge(ing, priceSurgeThresholdPct)) priceSurge += 1;
       if (ing.allergens_reviewed === false) pendingAllergens += 1;
+      if (!String(ing.image_url || '').trim()) noPhoto += 1;
     }
-    return { orphans, incomplete, priceSurge, pendingAllergens };
+    return { orphans, incomplete, priceSurge, pendingAllergens, noPhoto };
   }, [ingredients, usageById, analyticsData.loaded, canViewPrices, priceSurgeThresholdPct]);
 
   const filteredIngredients = useMemo(() => {
@@ -309,6 +346,8 @@ export default function Ingredients({ embedded = false }) {
         matchesSmart = canViewPrices && isPriceSurge(ing, priceSurgeThresholdPct);
       } else if (smartFilter === 'pending_allergens') {
         matchesSmart = ing.allergens_reviewed === false;
+      } else if (smartFilter === 'no_photo') {
+        matchesSmart = !String(ing.image_url || '').trim();
       }
 
       const grade = abcResult.byId[ing.id]?.grade || 'C';
@@ -480,6 +519,16 @@ export default function Ingredients({ embedded = false }) {
                 >
                   <ArrowUpDown size={17} />
                   <span>Ordenar categorías</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-reorder-categories"
+                  onClick={() => setImportCatalogOpen(true)}
+                  title="Importar artículos desde catálogos Comminport y Tokio Ya"
+                  style={{ borderColor: '#bae6fd', background: '#f0f9ff', color: '#0369a1' }}
+                >
+                  <Download size={17} />
+                  <span>Importar Catálogo</span>
                 </button>
                 <button
                   type="button"
@@ -699,6 +748,15 @@ export default function Ingredients({ embedded = false }) {
               <span>Subida &gt; {priceSurgeThresholdPct}% ({counts.priceSurge})</span>
             </button>
           )}
+          <button
+            type="button"
+            className={`smart-chip ${smartFilter === 'no_photo' ? 'is-active' : ''}`}
+            onClick={() => setSmartFilter((prev) => (prev === 'no_photo' ? 'all' : 'no_photo'))}
+            title="Insumos sin foto asignada"
+          >
+            <Camera size={13} />
+            <span>Sin foto ({counts.noPhoto})</span>
+          </button>
           {counts.pendingAllergens > 0 && (
             <button
               type="button"
@@ -861,9 +919,22 @@ export default function Ingredients({ embedded = false }) {
                       </div>
                     )}
 
-                    <div className="card-avatar">
-                      {ingredient.image_url ? (
+                    <div
+                      className={`card-avatar ${!ingredient.image_url && canEditCatalog ? 'is-quick-photo' : ''}`}
+                      title={!ingredient.image_url && canEditCatalog ? 'Añadir foto' : undefined}
+                      onClick={(e) => {
+                        if (!ingredient.image_url && canEditCatalog) {
+                          e.stopPropagation();
+                          triggerQuickPhoto(ingredient.id);
+                        }
+                      }}
+                    >
+                      {uploadingPhotoId === ingredient.id ? (
+                        <Loader2 size={16} className="animate-spin text-sky-600" />
+                      ) : ingredient.image_url ? (
                         <img src={ingredient.image_url} alt={ingredient.name} loading="lazy" />
+                      ) : canEditCatalog ? (
+                        <Camera size={16} className="quick-photo-cam-icon" />
                       ) : (
                         <div className="avatar-initials">
                           {ingredient.name.substring(0, 2).toUpperCase()}
@@ -1069,6 +1140,27 @@ export default function Ingredients({ embedded = false }) {
         title="¿Eliminar insumo?"
         message="Esta acción no se puede deshacer y podría afectar a las recetas que usan este ingrediente."
       />
+
+      <input
+        ref={quickPhotoInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleQuickPhotoChange}
+      />
+
+      {importCatalogOpen && (
+        <ImportExternalCatalogModal
+          ingredients={ingredients}
+          providers={providers}
+          categories={categories}
+          onClose={() => setImportCatalogOpen(false)}
+          onImported={async () => {
+            await fetchIngredients();
+            loadUsageAndAnalytics();
+          }}
+        />
+      )}
 
       {showShoppingList && (
         <ShoppingListModal

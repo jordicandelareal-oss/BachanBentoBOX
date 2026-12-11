@@ -49,6 +49,7 @@ export const INGREDIENT_SORT_OPTIONS = [
   { key: 'category_desc', label: 'Categoría (Z → A)', column: 'category', dir: 'desc', requiresPrice: false, hiddenInSelect: true },
   { key: 'provider_asc', label: 'Proveedor (A → Z)', column: 'provider', dir: 'asc', requiresPrice: false },
   { key: 'provider_desc', label: 'Proveedor (Z → A)', column: 'provider', dir: 'desc', requiresPrice: false, hiddenInSelect: true },
+  { key: 'no_photo_first', label: 'Sin foto primero', column: 'photo', dir: 'asc', requiresPrice: false },
   { key: 'recent_desc', label: 'Modificados recientemente', column: 'recent', dir: 'desc', requiresPrice: false },
 ];
 
@@ -227,6 +228,13 @@ export function sortIngredientsList(list = [], rawSortKey = 'name_asc', canViewP
         if (!provB) return -1;
         const cmp = provA.localeCompare(provB, 'es', { sensitivity: 'base' });
         if (cmp !== 0) return isAsc ? cmp : -cmp;
+        return compareNamesEs(a, b);
+      }
+
+      case 'no_photo_first': {
+        const hasA = Boolean(typeof a?.image_url === 'string' && a.image_url.trim());
+        const hasB = Boolean(typeof b?.image_url === 'string' && b.image_url.trim());
+        if (hasA !== hasB) return hasA ? 1 : -1;
         return compareNamesEs(a, b);
       }
 

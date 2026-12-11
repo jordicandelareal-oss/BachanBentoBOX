@@ -353,6 +353,7 @@ export default function IngredientDetailModal({
           }
         : {}),
       provider_product_code: form.provider_product_code || null,
+      supplier_sku: form.provider_product_code || null,
       allergens: Array.isArray(form.allergens) ? form.allergens : [],
       allergens_reviewed: Boolean(form.allergens_reviewed),
       stock_mode: form.stock_mode === 'manual' ? 'manual' : 'auto',

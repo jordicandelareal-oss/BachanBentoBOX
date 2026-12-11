@@ -208,6 +208,25 @@ export const DEFAULT_SECURITY_CONFIG = {
   login_backdrop: DEFAULT_LOGIN_BACKDROP,
 };
 
+export const DEFAULT_EXTERNAL_CATALOGS_CONFIG = {
+  catalogs: [
+    {
+      id: 'comminport',
+      providerName: 'Comminport',
+      label: 'Catálogo Cominport 4T 2026 - Base Escandallo',
+      spreadsheetId: '1Naaic3HfffUuC0_npQHDKfrUG5BMiCDBe5JhGT3hicA',
+      sheetName: 'Catálogo Completo',
+    },
+    {
+      id: 'tokio_ya',
+      providerName: 'Tokio Ya',
+      label: 'Catálogo Tokyo-Ya 2026 - Base Escandallo',
+      spreadsheetId: '1TRVB68HLnwADlFxxWJhgBw7Z3r8dCBjmT_4F34kXsNs',
+      sheetName: 'Catálogo Completo',
+    },
+  ],
+};
+
 export const DEFAULT_APP_SETTINGS = {
   navigation_config: DEFAULT_NAVIGATION_CONFIG,
   costing_config: DEFAULT_COSTING_CONFIG,
@@ -215,6 +234,7 @@ export const DEFAULT_APP_SETTINGS = {
   operations_ux_config: DEFAULT_OPERATIONS_UX_CONFIG,
   mrp_stock_config: DEFAULT_MRP_STOCK_CONFIG,
   security_config: DEFAULT_SECURITY_CONFIG,
+  external_catalogs_config: DEFAULT_EXTERNAL_CATALOGS_CONFIG,
 };
 
 const clampNumber = (val, min, max, fallback) => {
@@ -433,6 +453,55 @@ export function normalizeSecurityConfig(raw) {
   };
 }
 
+export function extractGoogleSpreadsheetId(rawInput) {
+  const txt = typeof rawInput === 'string' ? rawInput.trim() : '';
+  if (!txt) return '';
+  const match = txt.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (match && match[1]) return match[1];
+  return txt.replace(/\s+/g, '');
+}
+
+export function normalizeExternalCatalogsConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawList = Array.isArray(src.catalogs) ? src.catalogs : [];
+  const byId = new Map();
+  for (const item of rawList) {
+    if (item?.id) byId.set(item.id, item);
+  }
+  const merged = DEFAULT_EXTERNAL_CATALOGS_CONFIG.catalogs.map((def) => {
+    const incoming = byId.get(def.id) || {};
+    return {
+      id: def.id,
+      providerName:
+        typeof incoming.providerName === 'string' && incoming.providerName.trim()
+          ? incoming.providerName.trim()
+          : def.providerName,
+      label:
+        typeof incoming.label === 'string' && incoming.label.trim()
+          ? incoming.label.trim()
+          : def.label,
+      spreadsheetId: extractGoogleSpreadsheetId(incoming.spreadsheetId) || def.spreadsheetId,
+      sheetName:
+        typeof incoming.sheetName === 'string' && incoming.sheetName.trim()
+          ? incoming.sheetName.trim()
+          : def.sheetName,
+    };
+  });
+  // Preservar catálogos adicionales personalizados si existieran
+  for (const item of rawList) {
+    if (item?.id && !merged.some((m) => m.id === item.id)) {
+      merged.push({
+        id: String(item.id),
+        providerName: String(item.providerName || item.id).trim(),
+        label: String(item.label || item.providerName || item.id).trim(),
+        spreadsheetId: extractGoogleSpreadsheetId(item.spreadsheetId),
+        sheetName: String(item.sheetName || 'Catálogo Completo').trim(),
+      });
+    }
+  }
+  return { catalogs: merged };
+}
+
 export function normalizeAllAppSettings(rawMap = {}) {
   return {
     navigation_config: normalizeNavigationConfig(rawMap.navigation_config),
@@ -441,6 +510,7 @@ export function normalizeAllAppSettings(rawMap = {}) {
     operations_ux_config: normalizeOperationsUxConfig(rawMap.operations_ux_config),
     mrp_stock_config: normalizeMrpStockConfig(rawMap.mrp_stock_config),
     security_config: normalizeSecurityConfig(rawMap.security_config),
+    external_catalogs_config: normalizeExternalCatalogsConfig(rawMap.external_catalogs_config),
   };
 }
 

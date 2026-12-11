@@ -151,6 +151,7 @@ export default function CatalogSettings() {
     businessConfig,
     operationsUxConfig,
     mrpStockConfig,
+    externalCatalogsConfig,
     savingKey,
     updateSetting,
     resetSetting,
@@ -194,6 +195,7 @@ export default function CatalogSettings() {
   const [businessDraft, setBusinessDraft] = useState(businessConfig);
   const [opsDraft, setOpsDraft] = useState(operationsUxConfig);
   const [mrpDraft, setMrpDraft] = useState(mrpStockConfig);
+  const [externalCatalogsDraft, setExternalCatalogsDraft] = useState(externalCatalogsConfig);
 
   // Contador de tickets de TPV (pos_config)
   const [ticketNumber, setTicketNumber] = useState(null);
@@ -212,6 +214,7 @@ export default function CatalogSettings() {
   useEffect(() => { setBusinessDraft(businessConfig); }, [businessConfig]);
   useEffect(() => { setOpsDraft(operationsUxConfig); }, [operationsUxConfig]);
   useEffect(() => { setMrpDraft(mrpStockConfig); }, [mrpStockConfig]);
+  useEffect(() => { setExternalCatalogsDraft(externalCatalogsConfig); }, [externalCatalogsConfig]);
 
   const fetchTicketSequence = useCallback(async () => {
     try {
@@ -380,6 +383,13 @@ export default function CatalogSettings() {
     } else {
       showToast('Error al guardar negocio: ' + res.error, 'error');
     }
+  };
+
+  const handleSaveExternalCatalogs = async (e) => {
+    e.preventDefault();
+    const res = await updateSetting('external_catalogs_config', externalCatalogsDraft);
+    if (res.success) showToast('Catálogos externos de proveedores guardados');
+    else showToast('Error guardando catálogos externos: ' + res.error, 'error');
   };
 
   const handleResetTicketCounter = async () => {
@@ -1690,6 +1700,90 @@ export default function CatalogSettings() {
               <button type="submit" className="settings-btn-primary" disabled={savingKey === 'business_config'}>
                 {savingKey === 'business_config' ? <Loader2 size={16} className="settings-spin" /> : <Save size={16} />}
                 <span>Guardar Configuración de Negocio</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {activeSection === 'business' && (
+        <form className="settings-card" onSubmit={handleSaveExternalCatalogs} style={{ marginTop: '18px' }}>
+          <div className="settings-card-head">
+            <div>
+              <h2>Catálogos Externos de Proveedores (Google Sheets)</h2>
+              <p>
+                Configura el enlace o ID de Google Sheets de cada tarifa externa para el importador masivo de Almacén (Comminport y Tokio Ya).
+              </p>
+            </div>
+          </div>
+          <div className="settings-card-body">
+            {(externalCatalogsDraft?.catalogs || []).map((cat, idx) => (
+              <div
+                key={cat.id}
+                style={{
+                  padding: '14px',
+                  borderRadius: '14px',
+                  border: '1px solid #e2e8f0',
+                  background: '#f8fafc',
+                  marginBottom: '12px',
+                }}
+              >
+                <div style={{ fontWeight: 900, fontSize: '0.88rem', color: '#0f172a', marginBottom: '10px' }}>
+                  {cat.providerName} · <span style={{ fontWeight: 600, color: '#64748b' }}>{cat.label}</span>
+                </div>
+                <div className="settings-form-grid">
+                  <div className="settings-field">
+                    <label>Enlace o ID de Google Sheets</label>
+                    <input
+                      type="text"
+                      className="settings-input"
+                      value={cat.spreadsheetId || ''}
+                      placeholder="Pega la URL completa o el ID de la hoja..."
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setExternalCatalogsDraft((prev) => ({
+                          ...prev,
+                          catalogs: (prev?.catalogs || []).map((item, i) =>
+                            i === idx ? { ...item, spreadsheetId: val } : item
+                          ),
+                        }));
+                      }}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Nombre de Pestaña</label>
+                    <input
+                      type="text"
+                      className="settings-input"
+                      value={cat.sheetName || ''}
+                      placeholder="Catálogo Completo"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setExternalCatalogsDraft((prev) => ({
+                          ...prev,
+                          catalogs: (prev?.catalogs || []).map((item, i) =>
+                            i === idx ? { ...item, sheetName: val } : item
+                          ),
+                        }));
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            <div className="settings-card-footer">
+              <button
+                type="submit"
+                className="settings-btn-primary"
+                disabled={savingKey === 'external_catalogs_config'}
+              >
+                {savingKey === 'external_catalogs_config' ? (
+                  <Loader2 size={16} className="settings-spin" />
+                ) : (
+                  <Save size={16} />
+                )}
+                <span>Guardar Catálogos Externos</span>
               </button>
             </div>
           </div>

@@ -10,8 +10,9 @@ import {
   PackageSearch, ShoppingCart, FileText, Plus, Search,
   TrendingUp, PackageMinus, ChevronDown, ChevronUp, 
   CheckCircle2, AlertTriangle, ListOrdered, Carrot,
-  Loader2, Calculator, Clock, MapPin, ArrowUp, ArrowDown, ArrowUpDown
+  Loader2, Calculator, Clock, MapPin, ArrowUp, ArrowDown, ArrowUpDown, Camera
 } from 'lucide-react';
+import { compressImage, uploadImage } from '../lib/imageUtils';
 import { STORAGE_LOCATIONS } from '../utils/inventoryAnalytics';
 import {
   SORTABLE_COLUMNS,
@@ -139,7 +140,15 @@ function AlphabetSidebar({ scrollToLetter, presentLetters }) {
   );
 }
 
-function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = true, onOpenDetail }) {
+function StockCard({
+  ingredient,
+  updateIngredient,
+  requirePositiveMinStock = true,
+  onOpenDetail,
+  canEditCatalog = false,
+  uploadingPhotoId = null,
+  onQuickPhoto,
+}) {
   const [minStock, setMinStock] = useState(ingredient.min_stock || 0);
   const [maxStock, setMaxStock] = useState(ingredient.max_stock || 0);
   const [stock, setStock]       = useState(ingredient.stock || 0);
@@ -190,11 +199,25 @@ function StockCard({ ingredient, updateIngredient, requirePositiveMinStock = tru
             }
           }}
         >
-          <div className="stock-card__avatar">
-            {ingredient.image_url
-              ? <img src={ingredient.image_url} alt={ingredient.name} loading="lazy" />
-              : <span className="stock-card__initials">{ingredient.name.substring(0, 2).toUpperCase()}</span>
-            }
+          <div
+            className={`stock-card__avatar ${!ingredient.image_url && canEditCatalog ? 'is-quick-photo' : ''}`}
+            title={!ingredient.image_url && canEditCatalog ? 'Añadir foto' : undefined}
+            onClick={(e) => {
+              if (!ingredient.image_url && canEditCatalog && onQuickPhoto) {
+                e.stopPropagation();
+                onQuickPhoto(ingredient.id);
+              }
+            }}
+          >
+            {uploadingPhotoId === ingredient.id ? (
+              <Loader2 size={15} className="animate-spin text-sky-600" />
+            ) : ingredient.image_url ? (
+              <img src={ingredient.image_url} alt={ingredient.name} loading="lazy" />
+            ) : canEditCatalog ? (
+              <Camera size={15} className="quick-photo-cam-icon" />
+            ) : (
+              <span className="stock-card__initials">{ingredient.name.substring(0, 2).toUpperCase()}</span>
+            )}
           </div>
           {/* min-width garantizado para que el nombre nunca colapse a una letra */}
           <div className="stock-card__text">
@@ -281,14 +304,44 @@ function StockTab() {
   const { operationsUxConfig } = useAppSettings();
   const { permissions } = useStaffSession();
   const canViewPrices = Boolean(permissions?.can_view_costs);
+  const canEditCatalog = Boolean(permissions?.can_edit_catalog);
   const requirePositiveMinStock = operationsUxConfig?.requirePositiveMinStock !== false;
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('Todos');
   const [activeSubcategory, setActiveSubcategory] = useState('Todos');
   const [activeProvider, setActiveProvider] = useState('Todos');
   const [activeLocation, setActiveLocation] = useState('Todos');
+  const [onlyNoPhoto, setOnlyNoPhoto] = useState(false);
   const [sortKey, setSortKey] = useState(() => loadSavedSort(STOCK_SORT_STORAGE_KEY, canViewPrices));
   const [categories, setCategories] = useState([]);
+  const quickPhotoInputRef = React.useRef(null);
+  const quickPhotoTargetIdRef = React.useRef(null);
+  const [uploadingPhotoId, setUploadingPhotoId] = useState(null);
+
+  const triggerQuickPhoto = (ingId) => {
+    if (!canEditCatalog || uploadingPhotoId) return;
+    quickPhotoTargetIdRef.current = ingId;
+    quickPhotoInputRef.current?.click();
+  };
+
+  const handleQuickPhotoChange = async (e) => {
+    const file = e.target.files?.[0];
+    const targetId = quickPhotoTargetIdRef.current;
+    e.target.value = '';
+    if (!file || !targetId) return;
+    setUploadingPhotoId(targetId);
+    try {
+      const compressed = await compressImage(file, 1024, 0.84);
+      const url = await uploadImage(compressed, 'images', 'ingredients');
+      const res = await updateIngredient(targetId, { image_url: url });
+      if (!res?.success) alert(res?.error || 'Error guardando foto.');
+    } catch (err) {
+      alert('Error al subir foto: ' + (err?.message || 'Error desconocido'));
+    } finally {
+      setUploadingPhotoId(null);
+      quickPhotoTargetIdRef.current = null;
+    }
+  };
 
   useEffect(() => {
     const safe = sanitizeSortKey(sortKey, canViewPrices);
@@ -368,6 +421,8 @@ function StockTab() {
     ])
   );
 
+  const noPhotoCount = ingredients.filter((i) => !String(i.image_url || '').trim()).length;
+
   const filteredIngredients = ingredients.filter(ing => {
     const matchesSearch =
       ing.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -382,7 +437,8 @@ function StockTab() {
         : activeLocation === '__none__'
           ? !loc
           : loc.toLowerCase() === activeLocation.toLowerCase();
-    return matchesSearch && matchesCategory && matchesSubcategory && matchesProvider && matchesLocation;
+    const matchesNoPhoto = !onlyNoPhoto || !String(ing.image_url || '').trim();
+    return matchesSearch && matchesCategory && matchesSubcategory && matchesProvider && matchesLocation && matchesNoPhoto;
   });
 
   const sortedIngredients = sortIngredientsList(filteredIngredients, sortKey, canViewPrices);
@@ -461,14 +517,22 @@ function StockTab() {
         </div>
       </div>
 
-      {/* Píldoras de Categorías */}
+      {/* Píldoras de Categorías + Chip Sin foto */}
       <div className="category-tabs-wrapper mb-6">
         <div className="category-tabs">
           <button 
-            className={`category-tab ${activeCategory === 'Todos' ? 'active' : ''}`}
-            onClick={() => setActiveCategory('Todos')}
+            className={`category-tab ${activeCategory === 'Todos' && !onlyNoPhoto ? 'active' : ''}`}
+            onClick={() => { setActiveCategory('Todos'); setOnlyNoPhoto(false); }}
           >
             Todos
+          </button>
+          <button
+            type="button"
+            className={`category-tab ${onlyNoPhoto ? 'active' : ''}`}
+            onClick={() => setOnlyNoPhoto((prev) => !prev)}
+            title="Mostrar solo insumos sin foto"
+          >
+            <Camera size={14} /> Sin foto ({noPhotoCount})
           </button>
           {categories.map(cat => (
             <button 
@@ -566,6 +630,9 @@ function StockTab() {
                       updateIngredient={updateIngredient}
                       requirePositiveMinStock={requirePositiveMinStock}
                       onOpenDetail={(ing) => setSelectedIngredientId(ing.id)}
+                      canEditCatalog={canEditCatalog}
+                      uploadingPhotoId={uploadingPhotoId}
+                      onQuickPhoto={triggerQuickPhoto}
                     />
                   </div>
                 );
@@ -581,6 +648,14 @@ function StockTab() {
           )}
         </section>
       </div>
+
+      <input
+        ref={quickPhotoInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleQuickPhotoChange}
+      />
 
       {activeDetailIngredient && (
         <IngredientDetailModal

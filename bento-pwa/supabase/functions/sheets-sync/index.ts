@@ -1385,6 +1385,215 @@ async function syncRecipeEvent(
   index.recetaLinesByRecipeId.set(entityId, targetRows);
 }
 
+// ─── Lectura de Catálogos Externos (Comminport / Tokio Ya) ───────────────────
+
+const DEFAULT_EXTERNAL_CATALOGS = [
+  {
+    id: "comminport",
+    providerName: "Comminport",
+    label: "Catálogo Cominport 4T 2026 - Base Escandallo",
+    spreadsheetId: "1Naaic3HfffUuC0_npQHDKfrUG5BMiCDBe5JhGT3hicA",
+    sheetName: "Catálogo Completo",
+  },
+  {
+    id: "tokio_ya",
+    providerName: "Tokio Ya",
+    label: "Catálogo Tokyo-Ya 2026 - Base Escandallo",
+    spreadsheetId: "1TRVB68HLnwADlFxxWJhgBw7Z3r8dCBjmT_4F34kXsNs",
+    sheetName: "Catálogo Completo",
+  },
+];
+
+function parseCsvRows(csvText: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    const next = csvText[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\r" && next === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+      i++;
+    } else if (ch === "\n" || ch === "\r") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function parseLocaleDecimal(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  const cleaned = String(raw)
+    .replace(/[€$%\s]/g, "")
+    .replace(/\.(?=\d{3}(?:[,.]|$))/g, "")
+    .replace(",", ".")
+    .trim();
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function mapExternalCatalogRows(rows: string[][]) {
+  if (!Array.isArray(rows) || rows.length <= 1) return [];
+  const items = [];
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const section = cleanStr(r[0]);
+    const subgroup = cleanStr(r[1]);
+    const supplierSku = cleanStr(r[2]);
+    const nameEs = cleanStr(r[3]);
+    const nameJp = cleanStr(r[4]);
+    const formatRaw = cleanStr(r[5]);
+    const photoRaw = cleanStr(r[6]);
+    const pdfPage = cleanStr(r[7]);
+    const purchasePrice = parseLocaleDecimal(r[8]);
+    const unitRaw = cleanStr(r[9]);
+    const qtyPerFormat = parseLocaleDecimal(r[10]);
+    const wastePct = parseLocaleDecimal(r[11]);
+    const netCost = parseLocaleDecimal(r[12]);
+
+    if (!nameEs && !supplierSku) continue;
+    items.push({
+      rowNumber: i + 1,
+      section,
+      subgroup,
+      supplierSku,
+      nameEs,
+      nameJp,
+      formatRaw,
+      photoRaw,
+      pdfPage,
+      purchasePrice,
+      unitRaw,
+      qtyPerFormat,
+      wastePct,
+      netCost,
+    });
+  }
+  return items;
+}
+
+async function fetchExternalSpreadsheetRows(spreadsheetId: string, sheetName: string) {
+  const errors: string[] = [];
+
+  // Tier 1: Apps Script bridge (lee hojas privadas propiedad de jordicandelareal@gmail.com)
+  if (APPS_SCRIPT_WEBHOOK_URL) {
+    try {
+      const res = await fetch(APPS_SCRIPT_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          secret: APPS_SCRIPT_SECRET,
+          action: "readExternalSheet",
+          spreadsheetId,
+          sheetName,
+        }),
+      });
+      const text = await res.text();
+      if (res.ok) {
+        const parsed = JSON.parse(text);
+        if (parsed?.ok && Array.isArray(parsed.rows)) {
+          return {
+            ok: true,
+            source: "apps_script",
+            spreadsheetName: parsed.spreadsheetName || "",
+            sheetName: parsed.sheetName || sheetName,
+            rows: parsed.rows as string[][],
+          };
+        }
+        errors.push(`Apps Script: ${parsed?.error || "acción readExternalSheet no disponible aún"}`);
+      } else {
+        errors.push(`Apps Script HTTP ${res.status}`);
+      }
+    } catch (err) {
+      errors.push(`Apps Script: ${(err as Error)?.message || String(err)}`);
+    }
+  }
+
+  // Tier 2: Google Service Account API v4 (si está configurado)
+  if (GOOGLE_SERVICE_ACCOUNT_JSON) {
+    try {
+      const token = await getGoogleAccessToken();
+      const rangeEnc = encodeURIComponent(`'${sheetName || "Catálogo Completo"}'!A1:M2500`);
+      const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${rangeEnc}?valueRenderOption=FORMATTED_VALUE`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const json = await res.json();
+        return {
+          ok: true,
+          source: "service_account",
+          spreadsheetName: "",
+          sheetName,
+          rows: (json.values || []) as string[][],
+        };
+      }
+      errors.push(`Sheets API v4 HTTP ${res.status}`);
+    } catch (err) {
+      errors.push(`Sheets API v4: ${(err as Error)?.message || String(err)}`);
+    }
+  }
+
+  // Tier 3: Exportación CSV pública / compartida por enlace (gviz)
+  try {
+    const gvizUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName || "Catálogo Completo")}`;
+    const res = await fetch(gvizUrl, { redirect: "follow" });
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    const text = await res.text();
+    const looksHtml = ct.includes("text/html") || /^\s*<!doctype html/i.test(text) || /^\s*<html/i.test(text);
+    if (res.ok && !looksHtml && text.trim().length > 0) {
+      return {
+        ok: true,
+        source: "public_csv",
+        spreadsheetName: "",
+        sheetName,
+        rows: parseCsvRows(text),
+      };
+    }
+    errors.push(
+      looksHtml
+        ? "La hoja es privada en Google Drive (requiere compartirla con enlace de lectura o actualizar Code.gs en Apps Script)."
+        : `CSV export HTTP ${res.status}`
+    );
+  } catch (err) {
+    errors.push(`CSV export: ${(err as Error)?.message || String(err)}`);
+  }
+
+  return {
+    ok: false,
+    needsAccess: true,
+    errors,
+  };
+}
+
 // ─── Handler Principal HTTP ──────────────────────────────────────────────────
 
 serve(async (req) => {
@@ -1392,27 +1601,107 @@ serve(async (req) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  const syncSecretHeader = req.headers.get("x-sync-secret") || "";
-  const authHeader = req.headers.get("authorization") || "";
-  const isAuthorized =
-    (SHEETS_SYNC_SECRET && syncSecretHeader === SHEETS_SYNC_SECRET) ||
-    (SUPABASE_SERVICE_ROLE_KEY && authHeader === `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`);
-
-  if (!isAuthorized) {
-    return new Response(JSON.stringify({ error: "Unauthorized" }), {
-      status: 401,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
-
-  let body: { mode?: string; limit?: number } = {};
+  let body: {
+    mode?: string;
+    action?: string;
+    limit?: number;
+    catalogId?: string;
+    spreadsheetId?: string;
+    sheetName?: string;
+  } = {};
   try {
     body = await req.json();
   } catch {
     body = { mode: "drain" };
   }
 
-  const mode = body.mode || "drain";
+  const effectiveAction = body.action || body.mode || "drain";
+  const syncSecretHeader = req.headers.get("x-sync-secret") || "";
+  const authHeader = req.headers.get("authorization") || "";
+  const apiKeyHeader = req.headers.get("apikey") || "";
+  const isSecretAuthorized =
+    (SHEETS_SYNC_SECRET && syncSecretHeader === SHEETS_SYNC_SECRET) ||
+    (SUPABASE_SERVICE_ROLE_KEY && authHeader === `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`);
+
+  // Acción de solo lectura de catálogos externos (solo permite hojas registradas en app_settings)
+  if (effectiveAction === "fetch_external_catalog") {
+    const hasClientAuth = Boolean(isSecretAuthorized || authHeader.startsWith("Bearer ") || apiKeyHeader);
+    if (!hasClientAuth) {
+      return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false },
+    });
+
+    const { data: settingRow } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "external_catalogs_config")
+      .maybeSingle();
+
+    const configuredList = Array.isArray(settingRow?.value?.catalogs) && settingRow.value.catalogs.length > 0
+      ? settingRow.value.catalogs
+      : DEFAULT_EXTERNAL_CATALOGS;
+
+    const targetCatalog =
+      configuredList.find((c: { id?: string }) => c.id === body.catalogId) ||
+      (body.spreadsheetId
+        ? configuredList.find((c: { spreadsheetId?: string }) => c.spreadsheetId === body.spreadsheetId)
+        : null) ||
+      configuredList[0];
+
+    if (!targetCatalog?.spreadsheetId) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "Catálogo no configurado en Ajustes (external_catalogs_config)." }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const sheetName = body.sheetName || targetCatalog.sheetName || "Catálogo Completo";
+    const fetched = await fetchExternalSpreadsheetRows(targetCatalog.spreadsheetId, sheetName);
+
+    if (!fetched.ok) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          needsAccess: true,
+          catalog: targetCatalog,
+          spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${targetCatalog.spreadsheetId}/edit`,
+          error:
+            "No se pudo leer la hoja privada desde Google Drive. Activa 'Cualquier persona con el enlace (Lector)' en la carpeta de catálogos o actualiza el script Apps Script (readExternalSheet) con Code.gs.",
+          diagnostics: fetched.errors,
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const items = mapExternalCatalogRows(fetched.rows || []);
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        source: fetched.source,
+        catalog: targetCatalog,
+        spreadsheetName: fetched.spreadsheetName || targetCatalog.label,
+        sheetName: fetched.sheetName || sheetName,
+        totalRows: items.length,
+        items,
+      }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
+  if (!isSecretAuthorized) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  const mode = effectiveAction;
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false },
   });
