@@ -27,6 +27,7 @@ import { compressImage, uploadImage, uploadMediaFile } from '../../lib/imageUtil
 import { useAuth } from '../../hooks/useAuth';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useStaffSession } from '../../hooks/useStaffSession';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   buildTimeClockReport,
   formatMinutesHM,
@@ -47,6 +48,7 @@ export default function UsersRolesSettingsTab({ showToast }) {
   const { user, signIn, signOut } = useAuth();
   const { securityConfig, businessConfig, updateSetting, savingKey } = useAppSettings();
   const { activeStaff, allStaffMembers, roles, refreshStaff } = useStaffSession();
+  const { t, isJa } = useLanguage();
 
   // ── 0. Estado Registro Horario (RD-ley 8/2019) ────────────────────────────
   const nowMonthStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
@@ -132,6 +134,7 @@ export default function UsersRolesSettingsTab({ showToast }) {
       avatar_emoji: '🍱',
       avatar_color: '#2563eb',
       avatar_url: '',
+      preferred_language: 'es',
       pin: '',
       is_active: true,
     });
@@ -145,6 +148,7 @@ export default function UsersRolesSettingsTab({ showToast }) {
       avatar_emoji: m.avatar_emoji || '👤',
       avatar_color: m.avatar_color || '#0c1c2e',
       avatar_url: m.avatar_url || '',
+      preferred_language: m.preferred_language === 'ja' ? 'ja' : 'es',
       pin: '',
       is_active: m.is_active !== false,
     });
@@ -214,6 +218,7 @@ export default function UsersRolesSettingsTab({ showToast }) {
         p_pin: editingMember.pin || null,
         p_is_active: editingMember.is_active,
         p_avatar_url: editingMember.avatar_url || null,
+        p_preferred_language: editingMember.preferred_language === 'ja' ? 'ja' : 'es',
       });
 
       if (error || !data?.ok) {
@@ -357,8 +362,29 @@ export default function UsersRolesSettingsTab({ showToast }) {
                   {m.avatar_url ? <img src={m.avatar_url} alt={m.name} /> : (m.avatar_emoji || '👤')}
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <h4 className="urs-staff-name">{m.name}</h4>
-                  <div className="urs-staff-role">{m.role_label}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <h4 className="urs-staff-name" style={{ margin: 0 }}>{m.name}</h4>
+                    {m.preferred_language === 'ja' && (
+                      <span
+                        title="Idioma predeterminado: 日本語"
+                        style={{
+                          padding: '1px 6px',
+                          borderRadius: '999px',
+                          background: '#0c1c2e',
+                          color: '#f5e6c8',
+                          fontSize: '0.66rem',
+                          fontWeight: 900,
+                          letterSpacing: '0.04em',
+                          flexShrink: 0,
+                        }}
+                      >
+                        JP
+                      </span>
+                    )}
+                  </div>
+                  <div className="urs-staff-role">
+                    {isJa ? t(`roles.${m.role_id}`, m.role_label) : m.role_label}
+                  </div>
                 </div>
               </div>
               <div className="urs-staff-footer">
@@ -446,7 +472,24 @@ export default function UsersRolesSettingsTab({ showToast }) {
               </div>
 
               <div className="settings-field">
-                <label>Estado</label>
+                <label>{t('settings.users.languageLabel')}</label>
+                <select
+                  className="settings-input"
+                  value={editingMember.preferred_language || 'es'}
+                  onChange={(e) =>
+                    setEditingMember((prev) => ({
+                      ...prev,
+                      preferred_language: e.target.value === 'ja' ? 'ja' : 'es',
+                    }))
+                  }
+                >
+                  <option value="es">🇪🇸 {t('settings.users.languageEs')}</option>
+                  <option value="ja">🇯🇵 {t('settings.users.languageJa')}</option>
+                </select>
+              </div>
+
+              <div className="settings-field">
+                <label>{t('common.status')}</label>
                 <select
                   className="settings-input"
                   value={editingMember.is_active ? 'active' : 'inactive'}
@@ -454,8 +497,8 @@ export default function UsersRolesSettingsTab({ showToast }) {
                     setEditingMember((prev) => ({ ...prev, is_active: e.target.value === 'active' }))
                   }
                 >
-                  <option value="active">Activo (visible en selector PIN)</option>
-                  <option value="inactive">Desactivado (sin acceso)</option>
+                  <option value="active">{isJa ? '有効（PIN選択画面に表示）' : 'Activo (visible en selector PIN)'}</option>
+                  <option value="inactive">{isJa ? '無効（アクセス不可）' : 'Desactivado (sin acceso)'}</option>
                 </select>
               </div>
             </div>

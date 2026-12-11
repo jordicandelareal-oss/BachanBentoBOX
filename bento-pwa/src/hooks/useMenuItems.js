@@ -27,11 +27,20 @@ export function useMenuItems() {
       setError(null);
       const { data, error: supError } = await supabase
         .from('menu_items')
-        .select('*')
+        .select('*, recipe:recipe_id(name_ja, description_ja), ingredient:ingredient_id(japanese_name)')
         .order('name');
         
       if (supError) throw supError;
-      setMenuItems(data || []);
+      const hydrated = (data || []).map((row) => ({
+        ...row,
+        inherited_name_ja: row.recipe?.name_ja || row.ingredient?.japanese_name || null,
+        inherited_description_ja: row.recipe?.description_ja || null,
+        name_ja: row.name_ja || row.recipe?.name_ja || row.ingredient?.japanese_name || null,
+        description_ja: row.description_ja || row.recipe?.description_ja || null,
+        own_name_ja: row.name_ja || '',
+        own_description_ja: row.description_ja || '',
+      }));
+      setMenuItems(hydrated);
     } catch (err) {
       setError(err.message);
       console.error('Error fetching menu_items:', err);

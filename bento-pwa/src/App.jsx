@@ -2,6 +2,7 @@ import { useEffect, Component, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './hooks/useAuth'
 import { AppSettingsProvider } from './hooks/useAppSettings'
+import { LanguageProvider, useLanguage } from './i18n/LanguageContext'
 import { StaffSessionProvider } from './hooks/useStaffSession'
 import pkg from '../package.json'
 
@@ -24,6 +25,7 @@ import './styles/theme.css'
 import './styles/animations.css'
 
 function RouteLoadingFallback() {
+  const { t } = useLanguage()
   return (
     <div
       style={{
@@ -47,7 +49,7 @@ function RouteLoadingFallback() {
           animation: 'spin 0.8s linear infinite',
         }}
       />
-      <span>Cargando módulo...</span>
+      <span>{t('common.loadingModule')}</span>
     </div>
   )
 }
@@ -114,10 +116,11 @@ function App() {
 
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <AppSettingsProvider>
-          <StaffSessionProvider>
-            <BrowserRouter>
+      <LanguageProvider>
+        <AuthProvider>
+          <AppSettingsProvider>
+            <StaffSessionProvider>
+              <BrowserRouter>
               <Suspense fallback={<RouteLoadingFallback />}>
                 <Routes>
                   <Route path="/login" element={<Navigate to="/" replace />} />
@@ -156,6 +159,7 @@ function App() {
           </StaffSessionProvider>
         </AppSettingsProvider>
       </AuthProvider>
+      </LanguageProvider>
     </ErrorBoundary>
   )
 }

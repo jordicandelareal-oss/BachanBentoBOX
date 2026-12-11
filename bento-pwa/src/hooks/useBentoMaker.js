@@ -17,6 +17,8 @@ const BENTO_CATEGORY_ID = '0c43bac9-471b-4834-952c-81a822965df3';
 
 export default function useBentoMaker(initialRecipe = null, recipeType = 'bento') {
   const [bentoName, setBentoName] = useState(initialRecipe?.name || '')
+  const [nameJa, setNameJa] = useState(initialRecipe?.name_ja || '')
+  const [descriptionJa, setDescriptionJa] = useState(initialRecipe?.description_ja || '')
   const [salePrice, setSalePrice] = useState(initialRecipe?.sale_price || 0)
   const [portions, setPortions] = useState(initialRecipe?.portions || 1)
   const [unitId, setUnitId] = useState(initialRecipe?.Unid_Id || '')
@@ -164,6 +166,8 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
     const dataToSave = { 
       id: initialRecipe?.id || undefined, // Clave única para evitar fallos de desincronización (v2.2.8)
       name: bentoName, 
+      name_ja: nameJa?.trim() ? nameJa.trim() : null,
+      description_ja: descriptionJa?.trim() ? descriptionJa.trim() : null,
       recipe_type: recipeType,
       sale_price: Number(salePrice || 0),
       // FIX DEFINITIVO (I MAYÚSCULA): Sincronización obligatoria con la DB (Línea 109)
@@ -347,6 +351,8 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
     // Solo hidratar campos escalares si cambió el ID de receta respecto a la inicialización
     if (initialRecipe && hydratedRecipeIdRef.current !== recipeId) {
       hydratedRecipeIdRef.current = recipeId;
+      setNameJa(initialRecipe.name_ja || '');
+      setDescriptionJa(initialRecipe.description_ja || '');
       setSalePrice(initialRecipe.sale_price || 0);
       setYieldScenario(initialRecipe.yield_scenario || 'units');
       setAdjustmentPercent(initialRecipe.adjustment_percent || 0);
@@ -378,6 +384,8 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
 
   return {
     bentoName, setBentoName,
+    nameJa, setNameJa,
+    descriptionJa, setDescriptionJa,
     salePrice, setSalePrice,
     portions, setPortions,
     unitId, setUnitId,

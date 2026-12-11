@@ -12,6 +12,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import { useLanguage } from '../../i18n/LanguageContext';
+import LanguageToggle from '../Common/LanguageToggle';
 import TimeClockModal from './TimeClockModal';
 import './StaffLockScreen.css';
 
@@ -34,6 +36,7 @@ const getRoleMeta = (roleId, fallbackLabel) =>
 export default function StaffLockScreen({ isModal = false, onClose }) {
   const navigate = useNavigate();
   const { securityConfig } = useAppSettings();
+  const { t, lang } = useLanguage();
   const {
     directory,
     activeStaff,
@@ -206,17 +209,18 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
       {/* Velo blur suave al abrir el teclado PIN */}
       <div className={`sls-pin-veil ${inPinStage ? 'is-active' : ''}`} aria-hidden="true" />
 
-      {/* Barra superior discreta (Fichaje siempre accesible + bloqueo/volver si es modal) */}
+      {/* Barra superior discreta (Idioma + Fichaje siempre accesible + bloqueo/volver si es modal) */}
       <div className="sls-topbar">
+        <LanguageToggle variant="dark" />
         <button
           type="button"
           className="sls-top-action"
           onClick={() => setShowTimeClock(true)}
-          title="Fichar entrada, pausa o salida de jornada (RD-ley 8/2019)"
+          title={t('auth.clockInTitle')}
           style={{ borderColor: 'rgba(245, 230, 200, 0.38)', color: '#f5e6c8' }}
         >
           <Clock size={14} />
-          <span>Fichar Jornada</span>
+          <span>{t('lock.clockInAction')}</span>
         </button>
         {isModal && activeStaff && (
           <>
@@ -227,14 +231,14 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                 lockScreen();
                 resetToPicker();
               }}
-              title="Bloquear pantalla hasta introducir PIN"
+              title={t('lock.lockScreen')}
             >
               <LogOut size={14} />
-              <span>Bloquear pantalla</span>
+              <span>{t('lock.lockScreen')}</span>
             </button>
-            <button type="button" className="sls-top-action" onClick={onClose} aria-label="Cerrar">
+            <button type="button" className="sls-top-action" onClick={onClose} aria-label={t('common.close')}>
               <X size={15} />
-              <span>Volver</span>
+              <span>{t('common.back')}</span>
             </button>
           </>
         )}
@@ -266,16 +270,17 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
         {loadingDirectory && directory.length === 0 ? (
           <div className="sls-loading-wrap">
             <Loader2 size={28} className="animate-spin" style={{ margin: '0 auto 10px' }} />
-            <p style={{ margin: 0, fontWeight: 700 }}>Cargando perfiles del equipo...</p>
+            <p style={{ margin: 0, fontWeight: 700 }}>{t('lock.loadingProfiles')}</p>
           </div>
         ) : !inPinStage ? (
           <section className="sls-picker-block">
-            <h1 className="sls-heading">¿Quién está trabajando hoy?</h1>
+            <h1 className="sls-heading">{t('lock.whoIsWorking')}</h1>
 
             <div className="sls-profiles-row">
               {directory.map((member) => {
                 const isCurrent = activeStaff?.id === member.id;
                 const roleMeta = getRoleMeta(member.role_id, member.role_label);
+                const roleBadgeText = t(`roles.badges.${member.role_id}`, roleMeta.badge);
 
                 return (
                   <button
@@ -304,20 +309,39 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                       ) : (
                         <span>{member.avatar_emoji || member.name.slice(0, 2).toUpperCase()}</span>
                       )}
-                      {isCurrent && <span className="sls-tile-active-dot" title="Operario activo" />}
+                      {isCurrent && <span className="sls-tile-active-dot" title={t('lock.activeStaffDot')} />}
+                      {member.preferred_language === 'ja' && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: '6px',
+                            left: '6px',
+                            padding: '1px 5px',
+                            borderRadius: '6px',
+                            background: 'rgba(15, 23, 42, 0.85)',
+                            border: '1px solid rgba(245, 230, 200, 0.45)',
+                            color: '#f5e6c8',
+                            fontSize: '9px',
+                            fontWeight: 900,
+                            letterSpacing: '0.04em',
+                          }}
+                        >
+                          JP
+                        </span>
+                      )}
                     </div>
                     <span className="sls-tile-name">{member.name}</span>
-                    <span className="sls-tile-role">{roleMeta.badge}</span>
+                    <span className="sls-tile-role">{roleBadgeText}</span>
                   </button>
                 );
               })}
             </div>
           </section>
         ) : (
-          <section className="sls-pin-stage" aria-label={`PIN de ${selectedMember.name}`}>
+          <section className="sls-pin-stage" aria-label={`PIN ${selectedMember.name}`}>
             <button type="button" className="sls-back-btn" onClick={resetToPicker}>
               <ArrowLeft size={14} />
-              <span>Cambiar perfil</span>
+              <span>{t('lock.changeProfile')}</span>
             </button>
 
             <div className="sls-pin-avatar-wrap">
@@ -346,7 +370,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                     </div>
                     <div className="sls-pin-identity">
                       <h2 className="sls-pin-name">{selectedMember.name}</h2>
-                      <span className="sls-tile-role">{roleMeta.badge}</span>
+                      <span className="sls-tile-role">{t(`roles.badges.${selectedMember.role_id}`, roleMeta.badge)}</span>
                     </div>
                   </>
                 );
@@ -362,7 +386,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
             <div className="sls-error" role="alert">
               {submitting ? (
                 <span style={{ color: '#93c5fd', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <Loader2 size={13} className="animate-spin" /> Verificando PIN...
+                  <Loader2 size={13} className="animate-spin" /> {t('lock.verifying')}
                 </span>
               ) : (
                 errorMsg
@@ -380,7 +404,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                       onClick={handleClear}
                       disabled={submitting || pin.length === 0}
                     >
-                      Borrar
+                      {t('lock.clear')}
                     </button>
                   );
                 }
@@ -392,7 +416,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                       className="sls-key is-muted"
                       onClick={handleBackspace}
                       disabled={submitting || pin.length === 0}
-                      aria-label="Retroceder"
+                      aria-label={t('lock.backspace')}
                     >
                       <Delete size={20} />
                     </button>
@@ -413,7 +437,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
             </div>
 
             <div className="sls-pin-footer-note">
-              <Lock size={11} /> Verificación cifrada en servidor
+              <Lock size={11} /> {lang === 'ja' ? 'サーバー暗号化PIN認証' : 'Verificación cifrada en servidor'}
             </div>
           </section>
         )}

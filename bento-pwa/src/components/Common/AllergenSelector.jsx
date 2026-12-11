@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShieldAlert, RotateCcw, Plus, Ban, Check, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import { ALLERGENS, ALLERGEN_MAP, normalizeAllergenList } from '../../lib/allergens';
 import { AllergenIcon } from './AllergenBadges';
+import { useLanguage } from '../../i18n/LanguageContext';
 import './Allergens.css';
 
 /**
@@ -29,6 +30,7 @@ export default function AllergenSelector({
   onToggleReviewed,
   defaultExpanded = false,
 }) {
+  const { translateAllergen, isJa } = useLanguage();
   const [expanded, setExpanded] = useState(defaultExpanded);
 
   if (mode === 'ingredient') {
@@ -93,7 +95,7 @@ export default function AllergenSelector({
                 <span className="allergen-tile-icon">
                   <AllergenIcon id={al.id} size={16} />
                 </span>
-                <span className="allergen-tile-name">{al.label}</span>
+                <span className="allergen-tile-name">{translateAllergen(al.id)}</span>
                 {isActive && (
                   <span className="allergen-tile-mark" aria-hidden="true">
                     <Check size={11} />
@@ -155,7 +157,7 @@ export default function AllergenSelector({
   const originEntries = Array.from(inheritedSet)
     .map((id) => ({
       id,
-      label: ALLERGEN_MAP[id]?.label || id,
+      label: translateAllergen(id) || ALLERGEN_MAP[id]?.label || id,
       sources: origins?.[id] || [],
     }))
     .filter((e) => e.sources.length > 0);

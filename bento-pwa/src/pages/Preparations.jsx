@@ -7,6 +7,7 @@ import { usePrepCategories } from '../hooks/usePrepCategories';
 import { useMenuCategories } from '../hooks/useMenuCategories';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useLanguage } from '../i18n/LanguageContext';
 import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, ChevronDown, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen, Copy } from 'lucide-react';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
@@ -170,6 +171,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
   const { categories: menuCats } = useMenuCategories();
   const { operationsUxConfig } = useAppSettings();
   const { permissions } = useStaffSession();
+  const { t, isJa, getLocalizedName, translateCategory } = useLanguage();
   const canViewCosts = Boolean(permissions?.can_view_costs);
   const canEditRecipes = Boolean(permissions?.can_edit_recipes);
   const [editingRecipe, setEditingRecipe] = useState(null);
@@ -435,11 +437,11 @@ export function Preparations({ mode = 'elaboraciones' }) {
     <div className="page-container prep-page fade-in">
       <div className="page-header prep-page-header">
         <div>
-          <h1 className="page-title">{isBentoMode ? 'Bento&Teishoku' : 'Elaboraciones'}</h1>
+          <h1 className="page-title">{isBentoMode ? t('kitchen.bentoTitle') : t('kitchen.preparationsTitle')}</h1>
           <p className="page-subtitle">
             {isBentoMode
-              ? 'Ensamblaje de bentos, e-bentos y teishoku, escandallos, márgenes y carta TPV'
-              : 'Gestiona la mise en place, recetas base, fichas de cocina y precios de venta'}
+              ? (isJa ? '弁当・E-弁当・定食の構成、原価率、粗利およびPOSメニュー管理' : 'Ensamblaje de bentos, e-bentos y teishoku, escandallos, márgenes y carta TPV')
+              : (isJa ? '仕込み・ベースレシピ・調理手順カードおよび売価管理' : 'Gestiona la mise en place, recetas base, fichas de cocina y precios de venta')}
           </p>
         </div>
         <div className="prep-header-actions">
@@ -495,7 +497,13 @@ export function Preparations({ mode = 'elaboraciones' }) {
           />
           <input
             type="search"
-            placeholder={isBentoMode ? 'Buscar bento o teishoku por nombre...' : 'Buscar elaboración por nombre...'}
+            placeholder={
+              isJa
+                ? t('kitchen.searchRecipes')
+                : isBentoMode
+                  ? 'Buscar bento o teishoku por nombre...'
+                  : 'Buscar elaboración por nombre...'
+            }
             aria-label={isBentoMode ? 'Buscar bento o teishoku por nombre' : 'Buscar elaboración por nombre'}
             className="search-input preparations-search-input"
             value={searchTerm}
@@ -532,7 +540,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
                 if (isSearching) setSearchTerm('');
               }}
             >
-              Todos
+              {t('common.all')}
             </button>
           )}
           {(visibleCats || []).map((cat, index) => (
@@ -544,7 +552,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
                 if (isSearching) setSearchTerm('');
               }}
             >
-              {cat?.Name || 'Sin Nombre'}
+              {translateCategory(cat?.Name) || (isJa ? '名称未設定' : 'Sin Nombre')}
             </button>
           ))}
         </div>
@@ -615,7 +623,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
                   />
 
                   <div className="prep-card-body">
-                    <h3 className="prep-card-title">{recipe?.name || 'Receta sin nombre'}</h3>
+                    <h3 className="prep-card-title">{getLocalizedName(recipe) || (isJa ? '名称未設定レシピ' : 'Receta sin nombre')}</h3>
                     <p className="prep-card-meta">
                       RINDE: {yieldText}
                       {(isWeight && servingW > 0) && ` · ${Math.round(servingW)}g/rac`}
@@ -750,7 +758,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
 
                   <div className="prep-list-info">
                     <div className="prep-list-title-row">
-                      <h3 className="prep-list-title">{recipe?.name || 'Receta sin nombre'}</h3>
+                      <h3 className="prep-list-title">{getLocalizedName(recipe) || (isJa ? '名称未設定レシピ' : 'Receta sin nombre')}</h3>
                       {showCatBadge && recipeCategoryName && (
                         <span className="preparations-category-pill">{recipeCategoryName}</span>
                       )}
@@ -955,8 +963,11 @@ export function Preparations({ mode = 'elaboraciones' }) {
 }
 
 function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
+  const { t, isJa } = useLanguage();
   const { 
     bentoName, setBentoName, 
+    nameJa, setNameJa,
+    descriptionJa, setDescriptionJa,
     salePrice, setSalePrice,
     portions, setPortions,
     unitId, setUnitId,
@@ -1406,13 +1417,43 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
             )}
             
             <div className="form-group mb-4">
-              <label className="form-label">Nombre de la elaboración <span className="text-rose-500">*</span></label>
+              <label className="form-label">
+                {isJa ? '仕込み名（スペイン語・管理用）' : 'Nombre de la elaboración'} <span className="text-rose-500">*</span>
+              </label>
               <input 
                 type="text" 
                 value={bentoName} 
                 onChange={e => setBentoName(e.target.value)}
                 className="form-input-premium"
                 placeholder="Ej: Salsa Teriyaki..."
+              />
+            </div>
+
+            <div className="form-group mb-4">
+              <label className="form-label">
+                🇯🇵 {t('common.japaneseNameLabel')} <span className="text-slate-400 font-normal">({t('common.optional')})</span>
+              </label>
+              <input
+                type="text"
+                value={nameJa}
+                onChange={e => setNameJa(e.target.value)}
+                className="form-input-premium"
+                placeholder={t('common.japaneseNamePlaceholder')}
+                disabled={!canEditRecipes}
+              />
+            </div>
+
+            <div className="form-group mb-4">
+              <label className="form-label">
+                🇯🇵 {t('common.japaneseDescLabel')} <span className="text-slate-400 font-normal">({t('common.optional')})</span>
+              </label>
+              <input
+                type="text"
+                value={descriptionJa}
+                onChange={e => setDescriptionJa(e.target.value)}
+                className="form-input-premium"
+                placeholder={t('common.japaneseDescPlaceholder')}
+                disabled={!canEditRecipes}
               />
             </div>
             

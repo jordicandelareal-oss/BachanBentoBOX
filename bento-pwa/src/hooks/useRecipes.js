@@ -154,7 +154,9 @@ export function useRecipes(type = null) {
 
           const menuItem = {
             name: recipe.name,
+            name_ja: recipe.name_ja || null,
             description: recipe.description || '',
+            description_ja: recipe.description_ja || null,
             price: Number(recipe.sale_price || 0),
             cost: saleCost,
             image_url: recipe.image_url || '',

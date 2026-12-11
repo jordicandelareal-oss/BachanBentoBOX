@@ -9,6 +9,7 @@ import { isBentoFamilyCategory, formatPrepTime } from '../../lib/cookingMeta';
 import useBentoMaker, { normalizeUnit } from '../../hooks/useBentoMaker';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useStaffSession } from '../../hooks/useStaffSession';
+import { useLanguage } from '../../i18n/LanguageContext';
 import { usePrepCategories } from '../../hooks/usePrepCategories';
 import { useMenuCategories } from '../../hooks/useMenuCategories';
 import { useIngredients } from '../../hooks/useIngredients';
@@ -20,6 +21,8 @@ import './BentoMaker.css';
 export default function BentoMaker({ recipe = null, onClose, onDuplicate = null }) {
   const { 
     bentoName, setBentoName, 
+    nameJa, setNameJa,
+    descriptionJa, setDescriptionJa,
     salePrice, setSalePrice, 
     portions, setPortions,
     unitId, setUnitId,
@@ -36,6 +39,7 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
   
   const { categories: prepCats } = usePrepCategories();
   const { permissions } = useStaffSession();
+  const { t, isJa, getLocalizedName } = useLanguage();
   const canViewCosts = Boolean(permissions?.can_view_costs);
   const canEditRecipes = Boolean(permissions?.can_edit_recipes);
   const bentoFamilyCats = useMemo(() => {
@@ -234,12 +238,12 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
       <div className="bento-header-actions cockpit-topbar">
         {onClose && (
           <button onClick={handleCloseEditor} disabled={isUploadingPhoto} className="bento-back-btn flex items-center gap-2">
-            <ChevronRight className="rotate-180" size={18} /> Volver al listado
+            <ChevronRight className="rotate-180" size={18} /> {isJa ? t('common.back') : 'Volver al listado'}
           </button>
         )}
 
-        <h2 className="cockpit-topbar-title" title={bentoName || 'Nuevo Producto'}>
-          {bentoName || 'Nuevo Producto'}
+        <h2 className="cockpit-topbar-title" title={bentoName || (isJa ? t('kitchen.newBento') : 'Nuevo Producto')}>
+          {(isJa && nameJa) ? nameJa : (bentoName || (isJa ? t('kitchen.newBento') : 'Nuevo Producto'))}
         </h2>
         
         {canEditRecipes && (
@@ -417,13 +421,37 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
             />
             
             <div>
-              <label className="form-label">Nombre del Producto</label>
+              <label className="form-label">{isJa ? '商品名（スペイン語・管理用）' : 'Nombre del Producto'}</label>
               <input 
                 type="text" 
                 value={bentoName} 
                 onChange={e => setBentoName(e.target.value)}
                 className="form-input-premium"
                 placeholder="Ej: Bandeja Premium..."
+              />
+            </div>
+
+            <div>
+              <label className="form-label">🇯🇵 {t('common.japaneseNameLabel')} <span className="text-slate-400 font-normal">({t('common.optional')})</span></label>
+              <input
+                type="text"
+                value={nameJa}
+                onChange={e => setNameJa(e.target.value)}
+                className="form-input-premium"
+                placeholder={t('common.japaneseNamePlaceholder')}
+                disabled={!canEditRecipes}
+              />
+            </div>
+
+            <div>
+              <label className="form-label">🇯🇵 {t('common.japaneseDescLabel')} <span className="text-slate-400 font-normal">({t('common.optional')})</span></label>
+              <input
+                type="text"
+                value={descriptionJa}
+                onChange={e => setDescriptionJa(e.target.value)}
+                className="form-input-premium"
+                placeholder={t('common.japaneseDescPlaceholder')}
+                disabled={!canEditRecipes}
               />
             </div>
 

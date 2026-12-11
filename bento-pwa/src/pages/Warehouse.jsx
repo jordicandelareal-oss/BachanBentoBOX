@@ -15,6 +15,7 @@ import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useLanguage } from '../i18n/LanguageContext';
 import '../styles/UnifiedHub.css';
 
 const formatMrpTimestamp = (iso) => {
@@ -36,6 +37,7 @@ export default function Warehouse() {
   const { providers } = useProviders();
   const { mrpStockConfig } = useAppSettings();
   const { permissions } = useStaffSession();
+  const { t, isJa } = useLanguage();
 
   const [orderModalOpen, setOrderModalOpen] = useState(false);
 
@@ -76,9 +78,11 @@ export default function Warehouse() {
             <Package size={24} />
           </div>
           <div>
-            <h1 className="hub-title">Almacén</h1>
+            <h1 className="hub-title">{t('warehouse.title')}</h1>
             <p className="hub-subtitle">
-              Catálogo de insumos, precios de compra, control de stock y pedidos a proveedores
+              {isJa
+                ? '食材カタログ・仕入単価・在庫数コントロール・仕入先発注管理'
+                : 'Catálogo de insumos, precios de compra, control de stock y pedidos a proveedores'}
             </p>
           </div>
         </div>
@@ -91,7 +95,7 @@ export default function Warehouse() {
               onClick={() => setOrderModalOpen(true)}
             >
               <ShoppingCart size={17} />
-              <span>Pedido a Proveedores</span>
+              <span>{t('warehouse.supplierOrder')}</span>
               <span className={`hub-btn-order-badge ${lowStockCount === 0 ? 'is-zero' : ''}`}>
                 {lowStockCount}
               </span>
@@ -106,15 +110,17 @@ export default function Warehouse() {
                 onClick={() => navigate('/analytics?tab=mrp')}
               >
                 <Calculator size={17} />
-                <span>Calcular Mín/Máx (MRP)</span>
+                <span>{t('warehouse.calcMrp')}</span>
               </button>
               <span className="hub-mrp-meta">
                 <Clock size={12} />
                 {lastMrpTime
-                  ? `Último cálculo MRP: ${lastMrpTime}${
-                      lastMrpCount !== null && lastMrpCount !== undefined ? ` · ${lastMrpCount} insumos` : ''
+                  ? `${t('warehouse.lastMrp')}: ${lastMrpTime}${
+                      lastMrpCount !== null && lastMrpCount !== undefined
+                        ? ` · ${lastMrpCount} ${isJa ? '品目' : 'insumos'}`
+                        : ''
                     }`
-                  : 'Sin cálculo MRP aplicado todavía'}
+                  : t('warehouse.noMrpYet')}
               </span>
             </div>
           )}
@@ -122,7 +128,7 @@ export default function Warehouse() {
       </header>
 
       {/* Pestañas superiores */}
-      <div className="hub-tabs-bar" role="tablist" aria-label="Secciones de Almacén">
+      <div className="hub-tabs-bar" role="tablist" aria-label={t('warehouse.title')}>
         {canSeeCatalog && (
           <button
             type="button"
@@ -132,7 +138,7 @@ export default function Warehouse() {
             onClick={() => setTab('catalog')}
           >
             <Carrot size={17} />
-            <span>Catálogo y Precios</span>
+            <span>{t('warehouse.tabCatalog')}</span>
             <span className="hub-tab-count">{ingredients.length}</span>
           </button>
         )}
@@ -146,9 +152,9 @@ export default function Warehouse() {
             onClick={() => setTab('stock')}
           >
             <ClipboardList size={17} />
-            <span>Control de Stock</span>
+            <span>{t('warehouse.tabStock')}</span>
             {lowStockCount > 0 && (
-              <span className="hub-tab-count is-alert" title="Insumos bajo mínimo">
+              <span className="hub-tab-count is-alert" title={t('warehouse.lowStockCount', { count: lowStockCount })}>
                 {lowStockCount}
               </span>
             )}

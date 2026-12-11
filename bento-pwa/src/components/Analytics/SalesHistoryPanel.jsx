@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   Search,
   ChevronDown,
@@ -112,6 +113,7 @@ function getOrderPaymentSplits(order) {
 }
 
 export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshOrders }) {
+  const { t, isJa } = useLanguage();
   const { businessConfig } = useAppSettings();
   const { activeStaff, permissions } = useStaffSession();
   const canVoidOrders = Boolean(permissions?.can_void_orders);
@@ -410,12 +412,12 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
 
           <div className="sales-filter-group">
             {[
-              { id: 'today', label: 'Hoy' },
-              { id: 'yesterday', label: 'Ayer' },
-              { id: '7d', label: '7 días' },
-              { id: 'month', label: 'Mes actual' },
-              { id: 'all', label: 'Todo' },
-              { id: 'custom', label: 'Personalizado' },
+              { id: 'today', label: t('analytics.periodToday') },
+              { id: 'yesterday', label: t('analytics.periodYesterday') },
+              { id: '7d', label: t('analytics.period7d') },
+              { id: 'month', label: t('analytics.periodMonth') },
+              { id: 'all', label: t('analytics.periodAll') },
+              { id: 'custom', label: t('analytics.periodCustom') },
             ].map(p => (
               <button
                 key={p.id}
@@ -433,20 +435,20 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
           <div className="sales-custom-range">
             <Calendar size={14} />
             <input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)} />
-            <span>a</span>
+            <span>{isJa ? '〜' : 'a'}</span>
             <input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)} />
           </div>
         )}
 
         <div className="sales-filters-sub">
           <div className="sales-filter-group">
-            <span className="sales-filter-label">Pago:</span>
+            <span className="sales-filter-label">{isJa ? '支払:' : 'Pago:'}</span>
             {[
-              { id: 'all', label: 'Todos' },
-              { id: 'cash', label: 'Efectivo' },
-              { id: 'bizum', label: 'Bizum' },
-              { id: 'card', label: 'Tarjeta' },
-              { id: 'mixed', label: 'Mixto' },
+              { id: 'all', label: t('common.all') },
+              { id: 'cash', label: t('pos.cash') },
+              { id: 'bizum', label: t('pos.bizum') },
+              { id: 'card', label: t('pos.card') },
+              { id: 'mixed', label: t('pos.mixed') },
             ].map(m => (
               <button
                 key={m.id}
@@ -460,12 +462,12 @@ export default function SalesHistoryPanel({ orders = [], onEditOrder, onRefreshO
           </div>
 
           <div className="sales-filter-group">
-            <span className="sales-filter-label">Canal:</span>
+            <span className="sales-filter-label">{isJa ? '区分:' : 'Canal:'}</span>
             {[
-              { id: 'all', label: 'Todos' },
-              { id: 'local', label: 'Local' },
-              { id: 'takeaway', label: 'Take-Away' },
-              { id: 'delivery', label: 'Delivery' },
+              { id: 'all', label: t('common.all') },
+              { id: 'local', label: t('pos.channelLocal') },
+              { id: 'takeaway', label: t('pos.channelTakeaway') },
+              { id: 'delivery', label: t('pos.channelDelivery') },
             ].map(c => (
               <button
                 key={c.id}

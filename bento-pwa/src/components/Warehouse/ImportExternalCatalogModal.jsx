@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   X,
   Download,
@@ -37,6 +38,7 @@ export default function ImportExternalCatalogModal({
   onClose,
   onImported,
 }) {
+  const { t, isJa } = useLanguage();
   const { externalCatalogsConfig } = useAppSettings();
   const catalogs = useMemo(
     () => externalCatalogsConfig?.catalogs || [],
@@ -413,9 +415,11 @@ export default function ImportExternalCatalogModal({
               <Download size={20} />
             </div>
             <div>
-              <h2 className="iec-title">Importador de Catálogos de Proveedores</h2>
+              <h2 className="iec-title">{t('warehouse.importModal.title')}</h2>
               <p className="iec-subtitle">
-                Selecciona referencias de Comminport o Tokio Ya · Detección automática de duplicados y actualización de tarifas
+                {isJa
+                  ? 'Comminport・Tokio Yaの価格表から選択取込 · 重複自動検出・単価更新対応'
+                  : 'Selecciona referencias de Comminport o Tokio Ya · Detección automática de duplicados y actualización de tarifas'}
               </p>
             </div>
           </div>

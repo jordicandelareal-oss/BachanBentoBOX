@@ -44,6 +44,7 @@ import StockMrpPanel from '../components/Analytics/StockMrpPanel';
 import FinancialControlPanel from '../components/Analytics/FinancialControlPanel';
 import SalesHistoryPanel from '../components/Analytics/SalesHistoryPanel';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useLanguage } from '../i18n/LanguageContext';
 import '../styles/Common.css';
 import './BusinessAnalytics.css';
 
@@ -51,6 +52,7 @@ export default function BusinessAnalytics() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { permissions } = useStaffSession();
+  const { t, isJa } = useLanguage();
   const canSeeSales = Boolean(permissions?.analytics_tabs?.sales);
   const canSeeFinancial = Boolean(permissions?.analytics_tabs?.financial);
   const canSeeMrp = Boolean(permissions?.analytics_tabs?.mrp);
@@ -434,14 +436,16 @@ export default function BusinessAnalytics() {
               style={{ background: 'linear-gradient(135deg, #8b5cf6, #6d28d9)', color: 'white' }}>
               <BarChart3 size={24} />
             </span>
-            Análisis de Negocio
+            {t('analytics.title')}
           </h1>
-          <p className="page-subtitle">Inteligencia operativa para optimizar tu carta</p>
+          <p className="page-subtitle">
+            {isJa ? 'メニュー最適化・需要予測・損益管理の経営ダッシュボード' : 'Inteligencia operativa para optimizar tu carta'}
+          </p>
         </div>
         <div className="flex gap-4 items-center">
           <button onClick={() => navigate('/')} className="btn-dashboard">
             <LayoutGrid size={18}/>
-            <span>Inicio</span>
+            <span>{t('nav.home')}</span>
           </button>
           <div className="card-icon-wrapper" style={{
             width: '48px', height: '48px',
@@ -464,7 +468,7 @@ export default function BusinessAnalytics() {
             onClick={() => handleSelectMainTab('sales')}
           >
             <BarChart3 size={16} />
-            <span>Resumen y Ventas</span>
+            <span>{t('analytics.tabOverview')}</span>
           </button>
         )}
         {canSeeFinancial && (
@@ -476,7 +480,7 @@ export default function BusinessAnalytics() {
             onClick={() => handleSelectMainTab('financial')}
           >
             <Wallet size={16} />
-            <span>Control Financiero</span>
+            <span>{t('analytics.tabFinancial')}</span>
           </button>
         )}
         {canSeeMrp && (
@@ -488,7 +492,7 @@ export default function BusinessAnalytics() {
             onClick={() => handleSelectMainTab('mrp')}
           >
             <Package size={16} />
-            <span>Previsión y Stock (MRP)</span>
+            <span>{t('analytics.tabMrp')}</span>
           </button>
         )}
       </div>
@@ -502,10 +506,10 @@ export default function BusinessAnalytics() {
           {/* ── Period Filter ─────────────────────── */}
           <div className="period-filter">
         {[
-          { id: 'today', label: 'Hoy' },
-          { id: '7d', label: '7 Días' },
-          { id: '30d', label: '30 Días' },
-          { id: 'all', label: 'Todo' }
+          { id: 'today', label: t('analytics.periodToday') },
+          { id: '7d', label: t('analytics.period7d') },
+          { id: '30d', label: isJa ? '30日間' : '30 Días' },
+          { id: 'all', label: t('analytics.periodAll') }
         ].map(p => (
           <button
             key={p.id}

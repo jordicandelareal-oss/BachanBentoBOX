@@ -13,6 +13,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { TABLE_ZONES } from '../../hooks/useRestaurantTables';
+import { useLanguage } from '../../i18n/LanguageContext';
 import './TableMapModal.css';
 
 const ZONE_META = {
@@ -45,6 +46,13 @@ export default function TableMapModal({
   onSelectOpenOrder,
   onSelectQuickBar,
 }) {
+  const { t, isJa } = useLanguage();
+  const getZoneLabel = (zoneId, fallback) => {
+    if (zoneId === 'interior') return t('tables.interior');
+    if (zoneId === 'terrace') return t('tables.terrace');
+    if (zoneId === 'bar') return t('tables.bar');
+    return fallback || zoneId;
+  };
   const [zoneFilter, setZoneFilter] = useState('all');
   const [openingTable, setOpeningTable] = useState(null);
   const [dinersDraft, setDinersDraft] = useState(2);
@@ -115,10 +123,10 @@ export default function TableMapModal({
       <div className="tmap-sheet" onClick={(e) => e.stopPropagation()}>
         <header className="tmap-header">
           <div>
-            <h2 className="tmap-title">Plano de Mesas y Sala</h2>
+            <h2 className="tmap-title">{t('tables.title')}</h2>
             <p className="tmap-subtitle">
-              {stats.occupied} / {stats.totalTables} mesas ocupadas · {stats.totalDiners} comensales ·{' '}
-              <strong>{stats.totalAmount.toFixed(2).replace('.', ',')} € en vivo</strong>
+              {stats.occupied} / {stats.totalTables} {isJa ? '席利用中' : 'mesas ocupadas'} · {stats.totalDiners} {isJa ? '名' : 'comensales'} ·{' '}
+              <strong>{stats.totalAmount.toFixed(2).replace('.', ',')} € {isJa ? '会計前合計' : 'en vivo'}</strong>
             </p>
           </div>
           <div className="tmap-header-actions">
@@ -133,7 +141,7 @@ export default function TableMapModal({
                 }}
               >
                 <Calendar size={15} />
-                <span>Reservas{todayConfirmedCount > 0 ? ` (${todayConfirmedCount})` : ''}</span>
+                <span>{t('pos.reservations')}{todayConfirmedCount > 0 ? ` (${todayConfirmedCount})` : ''}</span>
               </button>
             )}
             <button
@@ -145,9 +153,9 @@ export default function TableMapModal({
               }}
             >
               <Zap size={16} />
-              <span>Barra Rápida (1 toque)</span>
+              <span>{t('tables.quickBarBtn')}</span>
             </button>
-            <button type="button" className="tmap-close-btn" onClick={onClose} aria-label="Cerrar">
+            <button type="button" className="tmap-close-btn" onClick={onClose} aria-label={t('common.close')}>
               <X size={20} />
             </button>
           </div>
@@ -160,11 +168,11 @@ export default function TableMapModal({
             className={`tmap-zone-pill ${zoneFilter === 'all' ? 'active' : ''}`}
             onClick={() => setZoneFilter('all')}
           >
-            Todas ({tables.length})
+            {t('common.allF')} ({tables.length})
           </button>
           {TABLE_ZONES.map((z) => {
-            const count = tables.filter((t) => t.zone === z.id).length;
-            const occ = tables.filter((t) => t.zone === z.id && openOrderByTableId.has(t.id)).length;
+            const count = tables.filter((tItem) => tItem.zone === z.id).length;
+            const occ = tables.filter((tItem) => tItem.zone === z.id && openOrderByTableId.has(tItem.id)).length;
             return (
               <button
                 key={z.id}
@@ -172,7 +180,7 @@ export default function TableMapModal({
                 className={`tmap-zone-pill ${zoneFilter === z.id ? 'active' : ''}`}
                 onClick={() => setZoneFilter(z.id)}
               >
-                {z.label} ({occ}/{count})
+                {getZoneLabel(z.id, z.label)} ({occ}/{count})
               </button>
             );
           })}

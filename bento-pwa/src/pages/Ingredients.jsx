@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useIngredients } from '../hooks/useIngredients';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useLanguage } from '../i18n/LanguageContext';
 import { supabase } from '../lib/supabaseClient';
 import {
   Carrot,
@@ -111,6 +112,7 @@ export default function Ingredients({ embedded = false }) {
   const { categories, reorderCategories: reorderIngredientCategories } = useIngredientCategories();
   const { businessConfig } = useAppSettings();
   const { permissions } = useStaffSession();
+  const { t, isJa, getLocalizedName, translateCategory, translateStorageLocation } = useLanguage();
 
   const canViewPrices = Boolean(permissions?.can_view_costs);
   const canEditCatalog = Boolean(permissions?.can_edit_catalog);
@@ -717,7 +719,7 @@ export default function Ingredients({ embedded = false }) {
             className={`smart-chip ${smartFilter === 'all' ? 'is-active' : ''}`}
             onClick={() => setSmartFilter('all')}
           >
-            Todos ({ingredients.length})
+            {t('common.all')} ({ingredients.length})
           </button>
           <button
             type="button"
@@ -726,7 +728,7 @@ export default function Ingredients({ embedded = false }) {
             title="Insumos con 0 referencias en elaboraciones ni bentos"
           >
             <Unlink size={13} />
-            <span>Huérfanos ({counts.orphans})</span>
+            <span>{t('warehouse.filterOrphans')} ({counts.orphans})</span>
           </button>
           <button
             type="button"
@@ -735,7 +737,7 @@ export default function Ingredients({ embedded = false }) {
             title="Sin proveedor, sin formato de compra o con precio 0 €"
           >
             <AlertTriangle size={13} />
-            <span>Incompletos ({counts.incomplete})</span>
+            <span>{t('warehouse.filterIncomplete')} ({counts.incomplete})</span>
           </button>
           {canViewPrices && (
             <button
@@ -745,7 +747,7 @@ export default function Ingredients({ embedded = false }) {
               title={`Subida reciente superior al ${priceSurgeThresholdPct}%`}
             >
               <TrendingUp size={13} />
-              <span>Subida &gt; {priceSurgeThresholdPct}% ({counts.priceSurge})</span>
+              <span>{t('warehouse.filterPriceUp')} &gt; {priceSurgeThresholdPct}% ({counts.priceSurge})</span>
             </button>
           )}
           <button
@@ -755,7 +757,7 @@ export default function Ingredients({ embedded = false }) {
             title="Insumos sin foto asignada"
           >
             <Camera size={13} />
-            <span>Sin foto ({counts.noPhoto})</span>
+            <span>{t('warehouse.filterNoPhoto')} ({counts.noPhoto})</span>
           </button>
           {counts.pendingAllergens > 0 && (
             <button
@@ -944,7 +946,10 @@ export default function Ingredients({ embedded = false }) {
 
                     <div className="card-info-center">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="card-name-bold">{ingredient.name}</h3>
+                        <h3 className="card-name-bold">{getLocalizedName(ingredient)}</h3>
+                        {isJa && ingredient.japanese_name && ingredient.japanese_name !== ingredient.name && (
+                          <span style={{ fontSize: '0.72rem', color: '#64748b' }}>({ingredient.name})</span>
+                        )}
                         <span
                           className={`abc-badge grade-${abcInfo.grade.toLowerCase()}`}
                           title={`Clase ${abcInfo.grade} · ${abcInfo.sharePct}% impacto (${
@@ -957,12 +962,12 @@ export default function Ingredients({ embedded = false }) {
 
                       <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                         <p className="card-subtext">
-                          {ingredient.category_name || 'General'} · {ingredient.provider_name || 'Sin proveedor'}
+                          {translateCategory(ingredient.category_name) || 'General'} · {ingredient.provider_name || (isJa ? '仕入先未設定' : 'Sin proveedor')}
                         </p>
                         {ingredient.storage_location && (
                           <span className="insumo-location-pill">
                             <MapPin size={10} />
-                            {ingredient.storage_location}
+                            {translateStorageLocation(ingredient.storage_location)}
                           </span>
                         )}
                         {isOrphan && (

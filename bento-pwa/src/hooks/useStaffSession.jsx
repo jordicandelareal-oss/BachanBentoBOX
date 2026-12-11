@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { useAppSettings } from './useAppSettings';
+import { useLanguage } from '../i18n/LanguageContext';
 import {
   FULL_ADMIN_PERMISSIONS,
   normalizePermissions,
@@ -50,6 +51,7 @@ function writeStoredStaff(staff) {
 
 export function StaffSessionProvider({ children }) {
   const { securityConfig } = useAppSettings();
+  const { setLang } = useLanguage();
   const autoLockMinutes = Number(securityConfig?.autoLockMinutes ?? 0);
 
   const [activeStaff, setActiveStaff] = useState(() => readStoredStaff());
@@ -125,6 +127,7 @@ export function StaffSessionProvider({ children }) {
             role_id: liveMember?.role_id || curr.role_id,
             role_label: liveRole.label,
             default_landing_route: liveRole.default_landing_route,
+            preferred_language: liveMember?.preferred_language || curr.preferred_language || 'es',
             permissions: normalizePermissions(liveRole.permissions, liveRole.id),
           };
           writeStoredStaff(updated);
@@ -191,11 +194,13 @@ export function StaffSessionProvider({ children }) {
       }
       const normalizedStaff = {
         ...offRes.staff,
+        preferred_language: offRes.staff.preferred_language === 'ja' ? 'ja' : 'es',
         permissions: normalizePermissions(offRes.staff.permissions, offRes.staff.role_id),
       };
       lastActivityRef.current = Date.now();
       writeStoredStaff(normalizedStaff);
       setActiveStaff(normalizedStaff);
+      setLang(normalizedStaff.preferred_language);
       setIsSwitcherOpen(false);
       return {
         ok: true,
@@ -244,12 +249,14 @@ export function StaffSessionProvider({ children }) {
 
       const normalizedStaff = {
         ...data.staff,
+        preferred_language: data.staff.preferred_language === 'ja' ? 'ja' : 'es',
         permissions: normalizePermissions(data.staff.permissions, data.staff.role_id),
       };
 
       lastActivityRef.current = Date.now();
       writeStoredStaff(normalizedStaff);
       setActiveStaff(normalizedStaff);
+      setLang(normalizedStaff.preferred_language);
       setIsSwitcherOpen(false);
 
       return {
@@ -264,7 +271,7 @@ export function StaffSessionProvider({ children }) {
       if (isNetworkError(err)) return tryOfflineFallback();
       return { ok: false, error: err?.message || 'Error de conexión al validar PIN' };
     }
-  }, []);
+  }, [setLang]);
 
   const lockScreen = useCallback(() => {
     writeStoredStaff(null);

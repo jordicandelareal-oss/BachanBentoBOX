@@ -18,6 +18,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { generateUUID } from '../../lib/offlineStore';
 import { printCustomerReceipt } from '../../lib/thermalPrint';
 import './SplitTransferModal.css';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
 
@@ -34,6 +35,7 @@ export default function SplitTransferModal({
   activeStaff = null,
   onCompleted,
 }) {
+  const { t, isJa } = useLanguage();
   const [tab, setTab] = useState(initialTab);
   const [selectedQty, setSelectedQty] = useState({});
   const [equalParts, setEqualParts] = useState(2);
@@ -226,10 +228,10 @@ export default function SplitTransferModal({
       <div className="split-sheet" onClick={(e) => e.stopPropagation()}>
         <header className="split-header">
           <div>
-            <h2>Operaciones de Mesa · {order.table_id || 'Cuenta Abierta'}</h2>
+            <h2>{t('split.title')} · {order.table_id || t('pos.openAccount')}</h2>
             <p>
-              Total: <strong>{fmtEur(orderTotal)}</strong>
-              {alreadyPaid > 0 && ` · Ya pagado: ${fmtEur(alreadyPaid)} · Pendiente: ${fmtEur(remainingDue)}`}
+              {t('common.total')}: <strong>{fmtEur(orderTotal)}</strong>
+              {alreadyPaid > 0 && ` · ${isJa ? '支払済' : 'Ya pagado'}: ${fmtEur(alreadyPaid)} · ${isJa ? '残高' : 'Pendiente'}: ${fmtEur(remainingDue)}`}
             </p>
           </div>
           <button type="button" className="split-close" onClick={onClose}>
@@ -239,10 +241,10 @@ export default function SplitTransferModal({
 
         <nav className="split-tabs">
           <button type="button" className={tab === 'split_items' ? 'active' : ''} onClick={() => { setTab('split_items'); setErrorMsg(''); }}>
-            <Scissors size={15} /> Separar por Platos
+            <Scissors size={15} /> {t('split.tabSplitItems')}
           </button>
           <button type="button" className={tab === 'split_equal' ? 'active' : ''} onClick={() => { setTab('split_equal'); setErrorMsg(''); }}>
-            <Users size={15} /> Dividir ÷ Comensales
+            <Users size={15} /> {t('split.tabSplitEqual')}
           </button>
           <button type="button" className={tab === 'transfer' ? 'active' : ''} onClick={() => { setTab('transfer'); setErrorMsg(''); }}>
             <ArrowRightLeft size={15} /> Unir / Traspasar

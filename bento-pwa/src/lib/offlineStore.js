@@ -281,6 +281,7 @@ export async function verifyStaffPinOffline(staffId, pin) {
       role_id: member.role_id,
       role_label: role?.label || member.role_label || member.role_id,
       default_landing_route: role?.default_landing_route || member.default_landing_route || '/',
+      preferred_language: member.preferred_language === 'ja' ? 'ja' : 'es',
       permissions: role?.permissions || {},
     },
   };

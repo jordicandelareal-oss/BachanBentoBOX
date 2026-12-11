@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   X,
   Calendar,
@@ -45,6 +46,7 @@ export default function ReservationsModal({
   onUpdateStatus,
   onSeatReservation, // (reservation, tableObj) => void
 }) {
+  const { t, isJa } = useLanguage();
   const todayStr = toLocalDay(new Date());
   const tomorrowDate = new Date();
   tomorrowDate.setDate(tomorrowDate.getDate() + 1);
@@ -197,10 +199,12 @@ export default function ReservationsModal({
             <Calendar size={20} color="#f5e6c8" />
             <div>
               <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: '#f5e6c8' }}>
-                Agenda de Reservas · Sala y Terraza
+                {t('reservations.title')}
               </h2>
               <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: '#94a3b8' }}>
-                {stats.count} reserva(s) activas · {stats.pax} comensales el {selectedDate}
+                {isJa
+                  ? `${stats.count}件の予約 · 合計${stats.pax}名 (${selectedDate})`
+                  : `${stats.count} reserva(s) activas · ${stats.pax} comensales el ${selectedDate}`}
               </p>
             </div>
           </div>

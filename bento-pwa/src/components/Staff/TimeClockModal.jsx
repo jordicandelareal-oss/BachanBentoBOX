@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useStaffSession } from '../../hooks/useStaffSession';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   OFFLINE_KEYS,
   idbGet,
@@ -55,6 +56,19 @@ const fmtTimeShort = (iso) => {
  */
 export default function TimeClockModal({ isOpen, onClose, initialStaffId = null }) {
   const { directory } = useStaffSession();
+  const { t, isJa } = useLanguage();
+  const getShiftBadgeLabel = (st) => {
+    if (st === 'working') return t('timeclock.statusWorking');
+    if (st === 'on_break') return t('timeclock.statusBreak');
+    return t('timeclock.statusOff');
+  };
+  const getActionLabel = (id) => {
+    if (id === 'clock_in') return t('timeclock.clockIn');
+    if (id === 'break_start') return t('timeclock.breakStart');
+    if (id === 'break_end') return t('timeclock.breakEnd');
+    if (id === 'clock_out') return t('timeclock.clockOut');
+    return id;
+  };
   const [statuses, setStatuses] = useState({});
   const [loadingStatuses, setLoadingStatuses] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
@@ -173,7 +187,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
         await idbSet(OFFLINE_KEYS.STAFF_SHIFT_STATUSES, nextMap);
         setSuccessInfo({
           staffName: member.name,
-          eventLabel: ACTIONS.find((a) => a.id === evType)?.label || evType,
+          eventLabel: getActionLabel(evType),
           time: fmtTimeShort(nowIso),
           offline: true,
         });
@@ -212,7 +226,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
         await fetchStatuses();
         setSuccessInfo({
           staffName: data.staff_name || member.name,
-          eventLabel: ACTIONS.find((a) => a.id === evType)?.label || evType,
+          eventLabel: getActionLabel(evType),
           time: fmtTimeShort(data.log?.recorded_at || nowIso),
           offline: false,
         });
@@ -317,10 +331,10 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
             <Clock size={20} color="#f5e6c8" />
             <div>
               <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 900, color: '#f5e6c8' }}>
-                Registro Horario de Jornada (RD-ley 8/2019)
+                {t('timeclock.title')}
               </h3>
               <p style={{ margin: '2px 0 0', fontSize: '0.74rem', color: '#94a3b8' }}>
-                Ficha Entrada, Pausa o Salida con tu PIN sin cerrar la sesión del TPV
+                {t('timeclock.subtitle')}
               </p>
             </div>
           </div>
@@ -360,7 +374,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
                 <CheckCircle2 size={38} />
               </div>
               <h4 style={{ margin: '0 0 6px', fontSize: '1.15rem', fontWeight: 900, color: '#0f172a' }}>
-                {successInfo.eventLabel} registrada
+                {isJa ? `${successInfo.eventLabel} を記録しました` : `${successInfo.eventLabel} registrada`}
               </h4>
               <p style={{ margin: '0 0 12px', color: '#475569', fontSize: '0.92rem' }}>
                 <strong>{successInfo.staffName}</strong> · {successInfo.time}
@@ -400,7 +414,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
                     cursor: 'pointer',
                   }}
                 >
-                  Fichar otro operario
+                  {isJa ? '別のスタッフを打刻' : 'Fichar otro operario'}
                 </button>
                 <button
                   type="button"
@@ -415,14 +429,14 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
                     cursor: 'pointer',
                   }}
                 >
-                  Listo
+                  {t('common.accept')}
                 </button>
               </div>
             </div>
           ) : !selectedMember ? (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <strong style={{ fontSize: '0.88rem', color: '#0f172a' }}>Selecciona tu perfil para fichar:</strong>
+                <strong style={{ fontSize: '0.88rem', color: '#0f172a' }}>{t('timeclock.selectStaff')}</strong>
                 {loadingStatuses && <Loader2 size={15} className="animate-spin" color="#64748b" />}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '10px' }}>
@@ -515,7 +529,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
                     gap: '4px',
                   }}
                 >
-                  <ArrowLeft size={14} /> Cambiar persona
+                  <ArrowLeft size={14} /> {t('lock.changeProfile')}
                 </button>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <strong style={{ color: '#0f172a', fontSize: '0.95rem' }}>{selectedMember.name}</strong>
@@ -529,7 +543,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
                       color: SHIFT_BADGE[currentMemberStatus].color,
                     }}
                   >
-                    {SHIFT_BADGE[currentMemberStatus].label}
+                    {getShiftBadgeLabel(currentMemberStatus)}
                   </span>
                 </div>
               </div>
@@ -571,7 +585,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
                       }}
                     >
                       <IconComp size={15} />
-                      <span>{a.label}</span>
+                      <span>{getActionLabel(a.id)}</span>
                     </button>
                   );
                 })}
@@ -581,7 +595,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Nota opcional (ej. turno partido, salida médica)..."
+                placeholder={t('timeclock.optionalNotes')}
                 style={{
                   width: '100%',
                   padding: '9px 12px',
@@ -595,7 +609,7 @@ export default function TimeClockModal({ isOpen, onClose, initialStaffId = null 
               {/* Indicador 4 dígitos de PIN */}
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#64748b', marginBottom: '8px' }}>
-                  Introduce tu PIN de 4 dígitos para confirmar
+                  {t('timeclock.enterPin')}
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '14px', marginBottom: '8px' }}>
                   {[0, 1, 2, 3].map((i) => (

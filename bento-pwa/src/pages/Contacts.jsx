@@ -6,6 +6,7 @@ import Customers from './Customers';
 import { useProviders } from '../hooks/useProviders';
 import { useCustomers } from '../hooks/useCustomers';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useLanguage } from '../i18n/LanguageContext';
 import '../styles/UnifiedHub.css';
 
 export default function Contacts() {
@@ -13,6 +14,7 @@ export default function Contacts() {
   const { providers } = useProviders();
   const { customers } = useCustomers();
   const { permissions } = useStaffSession();
+  const { t, isJa } = useLanguage();
 
   const canSeeProviders = Boolean(permissions?.contacts_tabs?.providers);
   const canSeeCustomers = Boolean(permissions?.contacts_tabs?.customers);
@@ -38,16 +40,18 @@ export default function Contacts() {
             <Users size={24} />
           </div>
           <div>
-            <h1 className="hub-title">Contactos</h1>
+            <h1 className="hub-title">{t('contacts.title')}</h1>
             <p className="hub-subtitle">
-              Red de proveedores, tarifas y KPIs de compra junto con fichas e historial de clientes
+              {isJa
+                ? '仕入先ネットワーク・仕入単価KPIおよび顧客カルテ・注文履歴管理'
+                : 'Red de proveedores, tarifas y KPIs de compra junto con fichas e historial de clientes'}
             </p>
           </div>
         </div>
       </header>
 
       {/* Pestañas superiores */}
-      <div className="hub-tabs-bar" role="tablist" aria-label="Secciones de Contactos">
+      <div className="hub-tabs-bar" role="tablist" aria-label={t('contacts.title')}>
         {canSeeProviders && (
           <button
             type="button"
@@ -57,7 +61,7 @@ export default function Contacts() {
             onClick={() => setTab('providers')}
           >
             <Truck size={17} />
-            <span>Proveedores</span>
+            <span>{t('contacts.tabProviders')}</span>
             <span className="hub-tab-count">{providers.length}</span>
           </button>
         )}
@@ -71,7 +75,7 @@ export default function Contacts() {
             onClick={() => setTab('customers')}
           >
             <Users size={17} />
-            <span>Clientes</span>
+            <span>{t('contacts.tabCustomers')}</span>
             <span className="hub-tab-count">{customers.length}</span>
           </button>
         )}

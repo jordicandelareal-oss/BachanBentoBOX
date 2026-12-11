@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useStaffSession } from '../hooks/useStaffSession'
+import { useLanguage } from '../i18n/LanguageContext'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { supabase } from '../lib/supabaseClient'
 import { processCommand } from '../lib/geminiClient'
@@ -12,6 +13,7 @@ import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
 import StaffLockScreen from './Staff/StaffLockScreen'
 import TimeClockModal from './Staff/TimeClockModal'
+import LanguageToggle from './Common/LanguageToggle'
 import '../styles/theme.css'
 
 const NAV_ICON_COMPONENTS = {
@@ -34,6 +36,7 @@ export default function Layout() {
   const navigate = useNavigate()
   const location = useLocation()
   const { desktopNavItems, mobileNavItems, businessConfig, securityConfig } = useAppSettings()
+  const { t, lang } = useLanguage()
   const {
     activeStaff,
     permissions,
@@ -157,8 +160,11 @@ export default function Layout() {
       <div style={{
         minHeight: '100vh', width: '100vw', display: 'flex', flexDirection: 'column',
         alignItems: 'center', justifyContent: 'center', backgroundColor: '#0c1c2e',
-        color: 'white', padding: '24px', textAlign: 'center', boxSizing: 'border-box'
+        color: 'white', padding: '24px', textAlign: 'center', boxSizing: 'border-box', position: 'relative'
       }}>
+        <div style={{ position: 'absolute', top: '18px', right: '18px' }}>
+          <LanguageToggle variant="dark" />
+        </div>
         <div style={{ marginBottom: '12px', animation: 'float 3s ease-in-out infinite' }}>
           <img src="/logo-bachan-teishoku.png" alt="BaChan Teishoku & Izakaya" style={{ width: '148px', filter: 'drop-shadow(0 0 24px rgba(245,230,200,0.32))' }} />
         </div>
@@ -178,7 +184,7 @@ export default function Layout() {
           />
         </div>
         <p style={{ color: '#94a3b8', fontSize: '13px', margin: '0 0 22px' }}>
-          Autorización del Dispositivo (Capa 1 · Supabase Auth)
+          {t('auth.deviceTitle')}
         </p>
 
         {allowLegacyMasterKey && (
@@ -196,7 +202,7 @@ export default function Layout() {
                 color: authTab === 'supabase' ? '#0c1c2e' : '#cbd5e1',
               }}
             >
-              <Mail size={14} /> Cuenta Supabase
+              <Mail size={14} /> {t('auth.supabaseTab')}
             </button>
             <button
               type="button"
@@ -208,7 +214,7 @@ export default function Layout() {
                 color: authTab === 'legacy' ? '#0c1c2e' : '#cbd5e1',
               }}
             >
-              <KeyRound size={14} /> Llave Transición
+              <KeyRound size={14} /> {t('auth.legacyTab')}
             </button>
           </div>
         )}
@@ -218,7 +224,7 @@ export default function Layout() {
             <input
               type="email"
               required
-              placeholder="Email de Supabase Auth..."
+              placeholder={t('auth.emailPlaceholder')}
               value={loginEmail}
               onChange={(e) => setLoginEmail(e.target.value)}
               style={{
@@ -229,7 +235,7 @@ export default function Layout() {
             <input
               type="password"
               required
-              placeholder="Contraseña..."
+              placeholder={t('auth.passwordPlaceholder')}
               value={loginPassword}
               onChange={(e) => setLoginPassword(e.target.value)}
               style={{
@@ -247,14 +253,14 @@ export default function Layout() {
               style={{ backgroundColor: '#f5e6c8', color: '#0c1c2e', padding: '15px', borderRadius: '14px', fontWeight: 900, justifyContent: 'center' }}
             >
               {authLoading ? <Loader2 size={18} className="animate-spin" /> : <Lock size={17} />}
-              <span>{authLoading ? 'AUTORIZANDO...' : 'AUTORIZAR DISPOSITIVO'}</span>
+              <span>{authLoading ? t('auth.authorizing') : t('auth.authorizeDevice')}</span>
             </button>
           </form>
         ) : (
           <form onSubmit={handleGateSubmit} style={{ width: '100%', maxWidth: '320px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <input
               type="password"
-              placeholder="Llave de transición..."
+              placeholder={t('auth.legacyPlaceholder')}
               value={accessKey}
               onChange={(e) => setAccessKey(e.target.value)}
               style={{
@@ -267,13 +273,13 @@ export default function Layout() {
               <div style={{ color: '#fca5a5', fontSize: '13px', fontWeight: 700 }}>{authError}</div>
             )}
             <button type="submit" className="btn-primary" style={{ backgroundColor: '#f5e6c8', color: '#000', padding: '16px', borderRadius: '16px', fontWeight: '900', justifyContent: 'center' }}>
-              VALIDAR ACCESO
+              {t('auth.validateAccess')}
             </button>
           </form>
         )}
 
         <p style={{ marginTop: '32px', fontSize: '10px', color: 'rgba(255,255,255,0.28)', textTransform: 'uppercase', letterSpacing: '2px' }}>
-          Sistema Privado • v{pkg.version}
+          {t('auth.privateSystem')} • v{pkg.version}
         </p>
       </div>
     )
@@ -367,8 +373,8 @@ export default function Layout() {
             maxWidth: '90%',
             width: '320px'
           }}>
-            <h3 style={{ margin: '0 0 10px 0', color: '#1a1a1a' }}>Información de Versión</h3>
-            <p style={{ margin: '0 0 20px 0', color: '#666' }}>Versión: v{pkg.version}</p>
+            <h3 style={{ margin: '0 0 10px 0', color: '#1a1a1a' }}>{t('common.versionInfo')}</h3>
+            <p style={{ margin: '0 0 20px 0', color: '#666' }}>{t('common.version')}: v{pkg.version}</p>
             <button 
               onClick={() => setIsVersionModalOpen(false)}
               style={{
@@ -381,7 +387,7 @@ export default function Layout() {
                 fontWeight: 'bold'
               }}
             >
-              Cerrar
+              {t('common.close')}
             </button>
           </div>
         </div>
@@ -411,17 +417,18 @@ export default function Layout() {
                     end={item.path === '/'}
                     className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}
                   >
-                    {item.label}
+                    {t(`nav.${item.id}`, item.label)}
                   </NavLink>
                 ))}
               </div>
             )}
             {activeStaff && (
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <LanguageToggle variant="dark" />
                 <button
                   type="button"
                   onClick={() => setIsTimeClockOpen(true)}
-                  title="Fichar Jornada (Entrada / Pausa / Salida · RD-ley 8/2019)"
+                  title={t('auth.clockInTitle')}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -438,13 +445,13 @@ export default function Layout() {
                   }}
                 >
                   <Clock size={14} />
-                  <span>Fichar</span>
+                  <span>{t('auth.clockInBtn')}</span>
                 </button>
                 <button
                   type="button"
                   className="staff-header-pill"
                   onClick={openSwitcher}
-                  title="Cambiar operario o bloquear pantalla"
+                  title={t('auth.switchStaffTitle')}
                 >
                   <span
                     className="staff-header-avatar"
@@ -462,7 +469,9 @@ export default function Layout() {
                   </span>
                   <span className="staff-header-meta">
                     <span className="staff-header-name">{activeStaff.name}</span>
-                    <span className="staff-header-role">{activeStaff.role_label}</span>
+                    <span className="staff-header-role">
+                      {lang === 'ja' ? t(`roles.${activeStaff.role_id}`, activeStaff.role_label) : activeStaff.role_label}
+                    </span>
                   </span>
                   <ArrowLeftRight size={13} style={{ color: '#94a3b8', marginLeft: '2px' }} />
                 </button>
@@ -482,7 +491,7 @@ export default function Layout() {
                     className={({ isActive }) => isActive ? 'mobile-nav-item active' : 'mobile-nav-item'}
                   >
                     <IconComp size={20} />
-                    <span>{item.mobileLabel || item.label}</span>
+                    <span>{t(`nav.mobile.${item.id}`, item.mobileLabel || item.label)}</span>
                   </NavLink>
                 )
               })}
@@ -572,10 +581,10 @@ export default function Layout() {
                   </span>
                   <div>
                     <div style={{ fontSize: '12px', fontWeight: 900, color: '#fde68a', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      Nuevo pedido · {order.tableLabel}
+                      {t('auth.newQrOrder')} · {order.tableLabel}
                     </div>
                     <div style={{ fontSize: '14px', fontWeight: 800, color: '#ffffff' }}>
-                      {order.customerName} · {order.itemsCount} ud(s) · {order.total.toFixed(2)} €
+                      {order.customerName} · {order.itemsCount} {t('common.units')} · {order.total.toFixed(2)} €
                     </div>
                   </div>
                 </div>
@@ -624,7 +633,7 @@ export default function Layout() {
                     cursor: 'pointer',
                   }}
                 >
-                  Abrir en TPV
+                  {t('auth.openInPos')}
                 </button>
                 <button
                   type="button"
@@ -640,7 +649,7 @@ export default function Layout() {
                     cursor: 'pointer',
                   }}
                 >
-                  Entendido
+                  {t('common.understood')}
                 </button>
               </div>
             </div>

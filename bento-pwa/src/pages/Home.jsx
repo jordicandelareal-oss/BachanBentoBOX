@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useLanguage } from '../i18n/LanguageContext';
 import AIActionSheet from '../components/Nana/AIActionSheet';
 import './Home.css';
 import {
@@ -60,6 +61,7 @@ export default function Home() {
   const { openNana } = useOutletContext();
   const { homeMenuItems, businessConfig } = useAppSettings();
   const { activeStaff, permissions } = useStaffSession();
+  const { t, isJa } = useLanguage();
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
 
   const visibleHomeItems = useMemo(() => {
@@ -95,8 +97,14 @@ export default function Home() {
                   <IconRenderer />
                 </div>
                 <div className="menu-card-text">
-                  <h3 className="menu-card-title">{item.homeTitle || item.label}</h3>
-                  <p className="menu-card-desc">{item.homeDesc}</p>
+                  <h3 className="menu-card-title">
+                    {isJa
+                      ? t(`home.cards.${item.id}.title`, t(`nav.${item.id}`, item.homeTitle || item.label))
+                      : (item.homeTitle || item.label)}
+                  </h3>
+                  <p className="menu-card-desc">
+                    {isJa ? t(`home.cards.${item.id}.desc`, item.homeDesc) : item.homeDesc}
+                  </p>
                 </div>
                 <ArrowIcon />
               </button>
@@ -108,7 +116,7 @@ export default function Home() {
         <footer className="home-footer-master">
           <button className="master-ai-pill" onClick={() => setIsActionSheetOpen(true)}>
             <SparkleAIIcon />
-            <span>NANA IA</span>
+            <span>{isJa ? t('home.openNana') : 'NANA IA'}</span>
           </button>
         </footer>
       </main>

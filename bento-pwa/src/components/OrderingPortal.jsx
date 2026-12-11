@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import {
   ShoppingBag,
   Plus,
@@ -14,8 +14,10 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { useAppSettings } from '../hooks/useAppSettings';
+import { useLanguage } from '../i18n/LanguageContext';
 import { ALLERGENS, normalizeAllergenList } from '../lib/allergens';
 import { AllergenBadges, AllergenIcon } from './Common/AllergenBadges';
+import LanguageToggle from './Common/LanguageToggle';
 
 function isItemSoldOut(item) {
   if (!item) return true;
@@ -49,10 +51,29 @@ function parseSubmitError(err) {
 
 export default function OrderingPortal() {
   const { tableCode } = useParams();
+  const [searchParams] = useSearchParams();
   const normalizedTableCode = tableCode ? String(tableCode).trim().toUpperCase() : '';
   const isTableQr = Boolean(normalizedTableCode);
 
   const { businessConfig } = useAppSettings();
+  const {
+    t,
+    lang,
+    isJa,
+    setLang,
+    getLocalizedName,
+    getLocalizedDescription,
+    translateAllergen,
+  } = useLanguage();
+
+  // Soportar ?lang=ja o ?lang=es directamente en URLs QR
+  useEffect(() => {
+    const qLang = searchParams.get('lang');
+    if (qLang === 'ja' || qLang === 'jp' || qLang === 'es') {
+      setLang(qLang);
+    }
+  }, [searchParams, setLang]);
+
   const [menu, setMenu] = useState([]);
   const [cart, setCart] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -62,9 +83,9 @@ export default function OrderingPortal() {
   const showAllergens = businessConfig?.publicShowAllergens !== false;
   const showOutOfStock = Boolean(businessConfig?.publicShowOutOfStock);
   const qrPaused = Boolean(businessConfig?.qrOrderingPaused);
-  const qrPauseMessage =
-    businessConfig?.qrPauseMessage ||
-    'Cocina a máxima capacidad en este momento. Vuelve a intentarlo en unos minutos o avisa a tu camarero.';
+  const qrPauseMessage = isJa
+    ? t('qr.pausedDefault')
+    : businessConfig?.qrPauseMessage || t('qr.pausedDefault');
   const qrEstimatedWaitMin = Number(businessConfig?.qrEstimatedWaitMin || 15);
 
   // Modal / Form States
@@ -215,12 +236,13 @@ export default function OrderingPortal() {
   };
 
   const addToCart = (product) => {
+    const displayName = getLocalizedName(product);
     if (qrPaused) {
-      showTempNotice('Los pedidos están pausados temporalmente.');
+      showTempNotice(t('qr.errPaused'));
       return;
     }
     if (isItemSoldOut(product)) {
-      showTempNotice(`"${product.name}" está agotado (86).`);
+      showTempNotice(t('qr.errSoldOut', { name: displayName }));
       return;
     }
 
@@ -233,7 +255,7 @@ export default function OrderingPortal() {
       const existing = prev.find((item) => item.id === product.id);
       if (existing) {
         if (existing.quantity >= stockLimit) {
-          showTempNotice(`Solo quedan ${stockLimit} ud(s) de "${product.name}".`);
+          showTempNotice(t('qr.errMaxStock', { count: stockLimit, name: displayName }));
           return prev;
         }
         return prev.map((item) =>
@@ -255,7 +277,7 @@ export default function OrderingPortal() {
               : Infinity;
           const nextQty = Math.min(stockLimit, Math.max(0, item.quantity + delta));
           if (delta > 0 && item.quantity >= stockLimit) {
-            showTempNotice(`Máximo disponible: ${stockLimit} ud(s) de "${item.name}".`);
+            showTempNotice(t('qr.errMaxStock', { count: stockLimit, name: getLocalizedName(item) }));
           }
           return { ...item, quantity: nextQty };
         })
@@ -276,7 +298,12 @@ export default function OrderingPortal() {
     }
 
     if (!isTableQr && (!formData.name.trim() || !formData.phone.trim() || !formData.time)) {
-      setSubmitError({ code: 'VALIDATION', message: 'Por favor completa nombre, teléfono y hora de recogida.' });
+      setSubmitError({
+        code: 'VALIDATION',
+        message: isJa
+          ? 'お名前・お電話番号・お受け取り時間をすべてご入力ください。'
+          : 'Por favor completa nombre, teléfono y hora de recogida.',
+      });
       return;
     }
     if (cart.length === 0) return;
@@ -332,8 +359,11 @@ export default function OrderingPortal() {
 
   return (
     <div style={{ backgroundColor: '#0b1120', minHeight: '100vh', color: '#f8fafc', paddingBottom: '96px', fontFamily: 'var(--font-base)' }}>
-      {/* Header Estético con Identificación de Mesa QR y Filtro de Alérgenos (UE 1169/2011) */}
-      <header style={{ padding: '20px 16px 16px', textAlign: 'center', borderBottom: '1px solid rgba(255,255,255,0.1)', background: 'linear-gradient(180deg, #0f172a 0%, #0b1120 100%)' }}>
+      {/* Header Estético con Identificación de Mesa QR, Idioma ES/日本語 y Filtro de Alérgenos (UE 1169/2011) */}
+      <header style={{ position: 'relative', padding: '20px 16px 16px', textAlign: 'center', borderBottom: '1px solid rgba(255,255,255,0.1)', background: 'linear-gradient(180deg, #0f172a 0%, #0b1120 100%)' }}>
+        <div style={{ position: 'absolute', top: '14px', right: '14px', zIndex: 5 }}>
+          <LanguageToggle variant="dark" />
+        </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
           <img
             src="/bachan-header-logo.png"
@@ -341,7 +371,7 @@ export default function OrderingPortal() {
             style={{ height: '36px', width: 'auto', display: 'block' }}
           />
           <p style={{ margin: '2px 0 8px 0', color: '#94a3b8', fontSize: '0.82rem', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
-            {businessConfig?.brandSubtitle || 'Teishoku & Izakaya'}
+            {isJa ? t('qr.subtitle') : (businessConfig?.brandSubtitle || 'Teishoku & Izakaya')}
           </p>
 
           {tableHeaderLabel && (
@@ -361,7 +391,7 @@ export default function OrderingPortal() {
               }}
             >
               <MapPin size={14} />
-              <span>Pedido en Sala · {tableHeaderLabel}</span>
+              <span>{isJa ? `店内オーダー · ${tableHeaderLabel}` : `Pedido en Sala · ${tableHeaderLabel}`}</span>
             </div>
           )}
         </div>
@@ -387,14 +417,14 @@ export default function OrderingPortal() {
             <PauseCircle size={22} style={{ flexShrink: 0, marginTop: '2px', color: '#fbbf24' }} />
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 900, fontSize: '0.92rem', marginBottom: '2px', color: '#fef3c7' }}>
-                Pedidos digitales pausados temporalmente
+                {t('qr.pausedTitle')}
               </div>
               <div style={{ fontSize: '0.84rem', lineHeight: 1.45, color: '#fde68a' }}>
                 {qrPauseMessage}
               </div>
               {qrEstimatedWaitMin > 0 && (
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginTop: '6px', fontSize: '0.76rem', fontWeight: 700, color: '#fbbf24' }}>
-                  <Clock size={13} /> Tiempo estimado de espera: ~{qrEstimatedWaitMin} min
+                  <Clock size={13} /> {t('qr.estimatedWait', { min: qrEstimatedWaitMin })}
                 </div>
               )}
             </div>
@@ -408,8 +438,10 @@ export default function OrderingPortal() {
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 700 }}>
                 <ShieldAlert size={14} color="#fbbf24" />
                 {excludedAllergens.length > 0
-                  ? `Ocultando platos con ${excludedAllergens.length} alérgeno(s)`
-                  : '¿Alergias? Marca lo que deseas evitar:'}
+                  ? isJa
+                    ? `${excludedAllergens.length}件のアレルゲンを含む料理を非表示中`
+                    : `Ocultando platos con ${excludedAllergens.length} alérgeno(s)`
+                  : t('qr.allergenFilterTitle')}
               </span>
               {excludedAllergens.length > 0 && (
                 <button
@@ -426,13 +458,14 @@ export default function OrderingPortal() {
                     cursor: 'pointer',
                   }}
                 >
-                  Limpiar filtro
+                  {t('qr.clearFilters')}
                 </button>
               )}
             </div>
             <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px' }}>
               {ALLERGENS.map((al) => {
                 const selected = excludedAllergens.includes(al.id);
+                const alLabel = translateAllergen(al.id);
                 return (
                   <button
                     key={al.id}
@@ -453,10 +486,10 @@ export default function OrderingPortal() {
                       cursor: 'pointer',
                       flexShrink: 0,
                     }}
-                    title={al.description}
+                    title={isJa ? alLabel : al.description}
                   >
                     <AllergenIcon id={al.id} size={13} />
-                    <span>{al.label}</span>
+                    <span>{alLabel}</span>
                   </button>
                 );
               })}
@@ -492,12 +525,10 @@ export default function OrderingPortal() {
       {/* Grid de Platos */}
       <main style={{ maxWidth: '1000px', margin: '0 auto', padding: '20px 16px' }}>
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '60px', opacity: 0.6 }}>Cargando carta...</div>
+          <div style={{ textAlign: 'center', padding: '60px', opacity: 0.6 }}>{t('qr.loadingMenu')}</div>
         ) : visibleMenu.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '60px', opacity: 0.75 }}>
-            {excludedAllergens.length > 0
-              ? 'No hay platos disponibles sin los alérgenos seleccionados.'
-              : 'No hay platos disponibles en este momento.'}
+            {t('qr.emptyMenu')}
           </div>
         ) : (
           <div
@@ -543,7 +574,7 @@ export default function OrderingPortal() {
                       filter: soldOut ? 'grayscale(70%)' : 'none',
                     }}
                   >
-                    {!item.image_url && <div style={{ opacity: 0.25, margin: 'auto', fontSize: '0.85rem' }}>Sin foto</div>}
+                    {!item.image_url && <div style={{ opacity: 0.25, margin: 'auto', fontSize: '0.85rem' }}>{isJa ? '写真なし' : 'Sin foto'}</div>}
                     {soldOut && (
                       <span
                         style={{
@@ -559,7 +590,7 @@ export default function OrderingPortal() {
                           borderRadius: '999px',
                         }}
                       >
-                        AGOTADO
+                        {t('qr.soldOutBadge')}
                       </span>
                     )}
                     {limited && (
@@ -577,20 +608,32 @@ export default function OrderingPortal() {
                           borderRadius: '999px',
                         }}
                       >
-                        Quedan {item.daily_stock_remaining} ud(s)
+                        {t('qr.lastUnits', { count: item.daily_stock_remaining })}
                       </span>
                     )}
                   </div>
 
                   <div style={{ padding: '16px 18px 18px', flex: 1, display: 'flex', flexDirection: 'column' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                      <h3 style={{ margin: '0 0 6px 0', fontSize: '1.08rem', color: '#fff', lineHeight: 1.25 }}>{item.name}</h3>
+                      <div style={{ margin: '0 0 6px 0' }}>
+                        <h3 style={{ margin: 0, fontSize: '1.08rem', color: '#fff', lineHeight: 1.25 }}>
+                          {getLocalizedName(item)}
+                        </h3>
+                        {isJa && item.name_ja && item.name_ja !== item.name && (
+                          <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                            {item.name}
+                          </div>
+                        )}
+                      </div>
                       <span style={{ fontWeight: 900, color: '#f5e6c8', whiteSpace: 'nowrap' }}>
                         {Number(item.price || 0).toFixed(2)} €
                       </span>
                     </div>
                     <p style={{ margin: '0 0 12px 0', color: '#94a3b8', fontSize: '0.86rem', flex: 1, lineHeight: 1.45 }}>
-                      {item.description || 'Cocina casera japonesa elaborada al momento.'}
+                      {getLocalizedDescription(item) ||
+                        (isJa
+                          ? '出来立ての家庭的な日本料理をご用意しております。'
+                          : 'Cocina casera japonesa elaborada al momento.')}
                     </p>
                     {showAllergens && Array.isArray(item.allergens) && item.allergens.length > 0 && (
                       <div style={{ marginBottom: '12px' }}>
@@ -618,7 +661,7 @@ export default function OrderingPortal() {
                           <Minus size={16} />
                         </button>
                         <span style={{ fontWeight: 900, color: '#f5e6c8', fontSize: '0.95rem' }}>
-                          {inCart.quantity} en tu pedido
+                          {isJa ? `カート内: ${inCart.quantity}点` : `${inCart.quantity} en tu pedido`}
                         </span>
                         <button
                           type="button"
@@ -645,7 +688,11 @@ export default function OrderingPortal() {
                           cursor: disabledAdd ? 'not-allowed' : 'pointer',
                         }}
                       >
-                        {soldOut ? 'Agotado hoy' : qrPaused ? 'Pedidos pausados' : 'Añadir al pedido'}
+                        {soldOut
+                          ? t('qr.soldOutBadge')
+                          : qrPaused
+                            ? (isJa ? '注文一時停止中' : 'Pedidos pausados')
+                            : (isJa ? '注文に追加' : 'Añadir al pedido')}
                       </button>
                     )}
                   </div>
@@ -681,7 +728,7 @@ export default function OrderingPortal() {
             }}
           >
             <ShoppingBag size={19} />
-            Ver Pedido ({cartQty}) • {cartTotal.toFixed(2)} €
+            {t('qr.viewOrder')} ({cartQty}) • {cartTotal.toFixed(2)} €
           </button>
         </div>
       )}
@@ -728,23 +775,23 @@ export default function OrderingPortal() {
                   <CheckCircle2 size={46} />
                 </div>
                 <h2 style={{ fontFamily: 'var(--font-brand)', color: '#f5e6c8', margin: '0 0 10px' }}>
-                  {isTableQr ? '¡Comanda enviada a cocina!' : '¡Pedido recibido!'}
+                  {t('qr.successTitle')}
                 </h2>
                 <p style={{ color: '#cbd5e1', fontSize: '0.96rem', lineHeight: 1.5, margin: 0 }}>
                   {isTableQr
-                    ? `Hemos recibido tu solicitud para ${tableHeaderLabel}. Nuestro equipo la confirmará enseguida.`
-                    : 'Hemos recibido tu pedido. En breve lo confirmaremos en tu teléfono. ¡Gracias por elegir BaChan!'}
+                    ? t('qr.successTableMsg', { table: tableHeaderLabel })
+                    : t('qr.successTakeawayMsg')}
                 </p>
               </div>
             ) : (
               <>
                 <h2 style={{ marginTop: 0, marginBottom: '4px', color: '#fff', fontFamily: 'var(--font-brand)' }}>
-                  {isTableQr ? `Tu Comanda · ${tableHeaderLabel}` : 'Tu Pedido'}
+                  {isTableQr ? `${t('qr.yourOrder')} · ${tableHeaderLabel}` : t('qr.yourOrder')}
                 </h2>
                 <p style={{ margin: '0 0 18px', color: '#94a3b8', fontSize: '0.84rem' }}>
                   {isTableQr
-                    ? 'Se enviará al equipo de sala/cocina para añadirlo a tu mesa.'
-                    : 'Recogida en local. El pago se realiza al recoger.'}
+                    ? (isJa ? 'スタッフ・キッチンへ送信し、テーブルに追加します。' : 'Se enviará al equipo de sala/cocina para añadirlo a tu mesa.')
+                    : (isJa ? '店頭でのお受け取り（お会計はお受け取り時）となります。' : 'Recogida en local. El pago se realiza al recoger.')}
                 </p>
 
                 {submitError && (
@@ -781,7 +828,7 @@ export default function OrderingPortal() {
                   {cart.map((item) => (
                     <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '12px' }}>
                       <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>{item.name}</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>{getLocalizedName(item)}</div>
                         <div style={{ color: '#94a3b8', fontSize: '0.82rem' }}>
                           {Number(item.price || 0).toFixed(2)} € × {item.quantity} = {(Number(item.price || 0) * item.quantity).toFixed(2)} €
                         </div>
@@ -794,7 +841,7 @@ export default function OrderingPortal() {
                     </div>
                   ))}
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: '1.15rem', color: '#f5e6c8', marginTop: '14px' }}>
-                    <span>Total Estimado</span>
+                    <span>{isJa ? '合計金額' : 'Total Estimado'}</span>
                     <span>{cartTotal.toFixed(2)} €</span>
                   </div>
                 </div>
@@ -802,7 +849,7 @@ export default function OrderingPortal() {
                 <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div>
                     <label style={{ display: 'block', marginBottom: '6px', color: '#cbd5e1', fontSize: '0.84rem', fontWeight: 700 }}>
-                      {isTableQr ? 'Tu nombre (opcional)' : 'Nombre (obligatorio)'}
+                      {isTableQr ? (isJa ? 'お名前（任意）' : 'Tu nombre (opcional)') : t('qr.pickupName')}
                     </label>
                     <input
                       required={!isTableQr}
@@ -810,7 +857,7 @@ export default function OrderingPortal() {
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                       style={{ width: '100%', padding: '13px 14px', borderRadius: '12px', backgroundColor: '#0b1120', border: '1px solid rgba(255,255,255,0.14)', color: '#fff', fontSize: '15px', boxSizing: 'border-box' }}
-                      placeholder={isTableQr ? `Ej. ${tableHeaderLabel} / Marina` : 'Ej. Marina'}
+                      placeholder={isTableQr ? (isJa ? `例：${tableHeaderLabel} / 田中` : `Ej. ${tableHeaderLabel} / Marina`) : (isJa ? '例：山田 太郎' : 'Ej. Marina')}
                     />
                   </div>
 
@@ -818,7 +865,7 @@ export default function OrderingPortal() {
                     <>
                       <div>
                         <label style={{ display: 'block', marginBottom: '6px', color: '#cbd5e1', fontSize: '0.84rem', fontWeight: 700 }}>
-                          Teléfono (obligatorio)
+                          {t('qr.pickupPhone')} *
                         </label>
                         <input
                           required
@@ -826,12 +873,12 @@ export default function OrderingPortal() {
                           value={formData.phone}
                           onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                           style={{ width: '100%', padding: '13px 14px', borderRadius: '12px', backgroundColor: '#0b1120', border: '1px solid rgba(255,255,255,0.14)', color: '#fff', fontSize: '15px', boxSizing: 'border-box' }}
-                          placeholder="Para confirmar por WhatsApp..."
+                          placeholder={isJa ? '確認連絡用の電話番号...' : 'Para confirmar por WhatsApp...'}
                         />
                       </div>
                       <div>
                         <label style={{ display: 'block', marginBottom: '6px', color: '#cbd5e1', fontSize: '0.84rem', fontWeight: 700 }}>
-                          Hora de Recogida (obligatorio)
+                          {t('qr.pickupTime')}
                         </label>
                         <select
                           required
@@ -839,7 +886,7 @@ export default function OrderingPortal() {
                           onChange={(e) => setFormData({ ...formData, time: e.target.value })}
                           style={{ width: '100%', padding: '13px 14px', borderRadius: '12px', backgroundColor: '#0b1120', border: '1px solid rgba(255,255,255,0.14)', color: '#fff', fontSize: '15px', boxSizing: 'border-box' }}
                         >
-                          <option value="">Selecciona hora...</option>
+                          <option value="">{t('qr.selectTime')}</option>
                           {timeSlots.map((time) => (
                             <option key={time} value={time}>{time}</option>
                           ))}
@@ -850,14 +897,14 @@ export default function OrderingPortal() {
 
                   <div>
                     <label style={{ display: 'block', marginBottom: '6px', color: '#cbd5e1', fontSize: '0.84rem', fontWeight: 700 }}>
-                      Notas para cocina (opcional)
+                      {t('qr.orderNotes')}
                     </label>
                     <input
                       type="text"
                       value={formData.notes}
                       onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                       style={{ width: '100%', padding: '13px 14px', borderRadius: '12px', backgroundColor: '#0b1120', border: '1px solid rgba(255,255,255,0.14)', color: '#fff', fontSize: '15px', boxSizing: 'border-box' }}
-                      placeholder="Sin picante, alergias, todo junto..."
+                      placeholder={t('qr.orderNotesPlaceholder')}
                     />
                   </div>
 
@@ -877,7 +924,7 @@ export default function OrderingPortal() {
                       opacity: isSubmitting ? 0.7 : 1,
                     }}
                   >
-                    {isSubmitting ? 'Enviando...' : isTableQr ? 'Enviar Comanda a Cocina' : 'Confirmar Pedido'}
+                    {isSubmitting ? t('qr.submitting') : t('qr.submitOrder')}
                   </button>
                 </form>
               </>

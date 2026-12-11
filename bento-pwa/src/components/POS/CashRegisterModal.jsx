@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   X,
   LockOpen,
@@ -67,6 +68,7 @@ export default function CashRegisterModal({
   const navigate = useNavigate();
   const { businessConfig } = useAppSettings();
   const { activeStaff } = useStaffSession();
+  const { t, isJa } = useLanguage();
   const brandName = businessConfig?.brandName || 'BaChan';
 
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -342,11 +344,13 @@ export default function CashRegisterModal({
           <div className="cash-modal-title-group">
             <div className={`cash-status-dot ${openSession ? 'is-open' : 'is-closed'}`} />
             <div>
-              <h2>Control de Caja y Arqueo (Cierre Z)</h2>
+              <h2>{t('cash.title')}</h2>
               <p>
                 {openSession
-                  ? `Caja abierta desde ${fmtDt(openSession.opened_at)} · Fondo inicial ${fmtEur(openSession.opening_float)}`
-                  : 'Caja cerrada actualmente'}
+                  ? isJa
+                    ? `開局時刻 ${fmtDt(openSession.opened_at)} · 準備金 ${fmtEur(openSession.opening_float)}`
+                    : `Caja abierta desde ${fmtDt(openSession.opened_at)} · Fondo inicial ${fmtEur(openSession.opening_float)}`
+                  : t('cash.sessionClosed')}
               </p>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   X,
   FileText,
@@ -35,6 +36,7 @@ export default function FullInvoiceModal({
   onSelectForCheckout, // (fiscalData) => void
   onConverted, // (newFcOrder) => void
 }) {
+  const { t, isJa } = useLanguage();
   const [search, setSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [taxId, setTaxId] = useState('');
@@ -232,12 +234,14 @@ export default function FullInvoiceModal({
             <Building2 size={20} color="#f5e6c8" />
             <div>
               <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 900, color: '#f5e6c8' }}>
-                {mode === 'convert' ? 'Canjear a Factura Completa (Serie FC)' : 'Emitir Factura Completa (NIF/CIF)'}
+                {t('invoice.title')}
               </h3>
               <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: '#94a3b8' }}>
-                {mode === 'convert'
-                  ? `Ticket original: ${order?.ticket_number || 'FS'} · Se emitirá Rectificativa FR + Factura FC`
-                  : 'Se asignará serie correlativa FC-2026 con QR Veri*Factu y PDF A4'}
+                {isJa
+                  ? t('invoice.alwaysSpanishNote')
+                  : mode === 'convert'
+                    ? `Ticket original: ${order?.ticket_number || 'FS'} · Se emitirá Rectificativa FR + Factura FC`
+                    : 'Se asignará serie correlativa FC-2026 con QR Veri*Factu y PDF A4'}
               </p>
             </div>
           </div>

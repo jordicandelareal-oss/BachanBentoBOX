@@ -19,6 +19,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import { useLanguage } from '../../i18n/LanguageContext';
 import { useUnits } from '../../hooks/useUnits';
 import { useProviders } from '../../hooks/useProviders';
 import { useIngredientCategories } from '../../hooks/useIngredientCategories';
@@ -142,6 +143,7 @@ export default function IngredientDetailModal({
   const { providers, addProvider } = useProviders();
   const { categories } = useIngredientCategories();
   const { businessConfig } = useAppSettings();
+  const { t, isJa } = useLanguage();
   const [subcategories, setSubcategories] = useState([]);
   const [numPad, setNumPad] = useState(null);
   const [showAddProvider, setShowAddProvider] = useState(false);
@@ -156,6 +158,7 @@ export default function IngredientDetailModal({
 
   const [form, setForm] = useState({
     name: ingredient.name || '',
+    japanese_name: ingredient.japanese_name || '',
     purchase_format: ingredient.purchase_format || '',
     purchase_price: ingredient.purchase_price ?? '',
     cost_per_unit: ingredient.cost_per_unit ?? '',
@@ -331,6 +334,7 @@ export default function IngredientDetailModal({
 
     const payload = {
       name: form.name,
+      japanese_name: (form.japanese_name || '').trim() || null,
       purchase_format: format,
       ...(canViewPrices ? { purchase_price: price } : {}),
       provider_id: form.provider_id || null,
@@ -543,16 +547,39 @@ export default function IngredientDetailModal({
         <div className="modal-header border-b-0 pb-0">
           <div className="flex flex-col w-full pr-8">
             <div className="modal-title">
-              <span className="text-slate-400 whitespace-nowrap">{isNew ? 'Añadir:' : 'Editar:'}</span>
+              <span className="text-slate-400 whitespace-nowrap">
+                {isNew ? (isJa ? '新規:' : 'Añadir:') : (isJa ? '編集:' : 'Editar:')}
+              </span>
               <input
                 className="modal-title-input"
                 value={form.name}
                 onChange={(e) => set('name', e.target.value)}
-                placeholder="Nombre del insumo..."
+                placeholder={t('warehouse.detail.name')}
                 autoFocus={isNew}
               />
             </div>
-            {!isNew && <p className="text-xs text-slate-400 mt-0.5">ID: {ingredient.id.substring(0, 8)}</p>}
+            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#64748b', whiteSpace: 'nowrap' }}>
+                🇯🇵 {t('common.japaneseNameLabel')}:
+              </span>
+              <input
+                type="text"
+                value={form.japanese_name}
+                onChange={(e) => set('japanese_name', e.target.value)}
+                placeholder={t('common.japaneseNamePlaceholder')}
+                style={{
+                  flex: 1,
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid #e2e8f0',
+                  background: '#f8fafc',
+                  fontSize: '0.84rem',
+                  color: '#0f172a',
+                  outline: 'none',
+                }}
+              />
+            </div>
+            {!isNew && <p className="text-xs text-slate-400 mt-1">ID: {ingredient.id.substring(0, 8)}</p>}
           </div>
           <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Cerrar">
             <X size={20} />

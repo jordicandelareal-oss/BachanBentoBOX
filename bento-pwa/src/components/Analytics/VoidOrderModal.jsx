@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Ban, X, AlertTriangle, PackageCheck, Loader2 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 const VOID_REASONS = [
   'Error camarero',
@@ -20,6 +21,7 @@ export default function VoidOrderModal({
   onClose,
   onVoided,
 }) {
+  const { t } = useLanguage();
   const [selectedReason, setSelectedReason] = useState('Error camarero');
   const [customNote, setCustomNote] = useState('');
   const [restoreStock, setRestoreStock] = useState(false);
@@ -115,7 +117,7 @@ export default function VoidOrderModal({
             <Ban size={20} />
             <div>
               <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900 }}>
-                Anulación Trazada de Ticket
+                {t('voidOrder.title')}
               </h3>
               <p style={{ margin: '2px 0 0', fontSize: '0.78rem', opacity: 0.9 }}>
                 {order.ticket_number || `#${String(order.id).slice(-4)}`} · {fmtEur(order.total)} · {order.customer_name || 'Mostrador'}

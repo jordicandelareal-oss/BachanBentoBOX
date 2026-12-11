@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useLanguage } from '../../i18n/LanguageContext';
 import {
   X,
   ShoppingCart,
@@ -114,6 +115,7 @@ function computeOrderSuggestion(ing) {
 }
 
 export default function SupplierOrderModal({ ingredients = [], providers = [], onUpdateIngredient, onClose }) {
+  const { t, isJa, getLocalizedName } = useLanguage();
   const { businessConfig } = useAppSettings();
   const { permissions } = useStaffSession();
   const canViewCosts = Boolean(permissions?.can_view_costs);
@@ -479,9 +481,9 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
               <ShoppingCart size={22} />
             </div>
             <div>
-              <h2 className="som-title">Pedido a Proveedores</h2>
+              <h2 className="som-title">{t('warehouse.orderModal.title')}</h2>
               <p className="som-subtitle">
-                Reposición automática hasta stock máximo agrupada por proveedor y formato de compra
+                {t('warehouse.orderModal.subtitle')}
               </p>
             </div>
           </div>

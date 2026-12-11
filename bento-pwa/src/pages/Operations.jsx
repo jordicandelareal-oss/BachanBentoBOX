@@ -5,6 +5,7 @@ import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useLanguage } from '../i18n/LanguageContext';
 import IngredientDetailModal from '../components/Ingredients/IngredientDetailModal';
 import { 
   PackageSearch, ShoppingCart, FileText, Plus, Search,
@@ -149,6 +150,7 @@ function StockCard({
   uploadingPhotoId = null,
   onQuickPhoto,
 }) {
+  const { getLocalizedName } = useLanguage();
   const [minStock, setMinStock] = useState(ingredient.min_stock || 0);
   const [maxStock, setMaxStock] = useState(ingredient.max_stock || 0);
   const [stock, setStock]       = useState(ingredient.stock || 0);
@@ -222,7 +224,7 @@ function StockCard({
           {/* min-width garantizado para que el nombre nunca colapse a una letra */}
           <div className="stock-card__text">
             <div className="stock-card__name-row">
-              <p className="stock-card__name">{ingredient.name}</p>
+              <p className="stock-card__name">{getLocalizedName(ingredient)}</p>
               <FileText size={13} className="idm-trigger-icon" aria-hidden="true" />
             </div>
             <p className="stock-card__sub">

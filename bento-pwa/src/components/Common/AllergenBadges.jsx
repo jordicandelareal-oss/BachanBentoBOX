@@ -1,5 +1,6 @@
 import React from 'react';
 import { ALLERGENS, ALLERGEN_MAP, normalizeAllergenList } from '../../lib/allergens';
+import { useLanguage } from '../../i18n/LanguageContext';
 import './Allergens.css';
 
 /**
@@ -168,6 +169,7 @@ export function AllergenBadges({
   darkTheme = false,
   className = '',
 }) {
+  const { translateAllergen, isJa } = useLanguage();
   const list = normalizeAllergenList(allergens);
   if (list.length === 0) return null;
 
@@ -177,7 +179,7 @@ export function AllergenBadges({
     overflow > 0
       ? list
           .slice(maxVisible)
-          .map((id) => ALLERGEN_MAP[id]?.label || id)
+          .map((id) => translateAllergen(id) || ALLERGEN_MAP[id]?.label || id)
           .join(', ')
       : '';
 
@@ -186,11 +188,12 @@ export function AllergenBadges({
   return (
     <div
       className={`allergen-badges-row size-${size} ${showLabels ? 'with-labels' : ''} ${darkTheme ? 'dark' : ''} ${className}`.trim()}
-      aria-label={`Alérgenos: ${list.map((id) => ALLERGEN_MAP[id]?.label).join(', ')}`}
+      aria-label={`${isJa ? 'アレルゲン' : 'Alérgenos'}: ${list.map((id) => translateAllergen(id)).join(', ')}`}
     >
       {visible.map((id) => {
         const meta = ALLERGEN_MAP[id];
         if (!meta) return null;
+        const localizedLabel = translateAllergen(id) || meta.label;
         return (
           <span
             key={id}
@@ -200,17 +203,17 @@ export function AllergenBadges({
               '--al-bg': meta.bg,
               '--al-border': meta.border,
             }}
-            title={`${meta.label}: ${meta.description}`}
+            title={isJa ? localizedLabel : `${meta.label}: ${meta.description}`}
           >
             <AllergenIcon id={id} size={iconSize} />
-            {showLabels && <span className="allergen-badge-label">{meta.label}</span>}
+            {showLabels && <span className="allergen-badge-label">{localizedLabel}</span>}
           </span>
         );
       })}
       {overflow > 0 && (
         <span
           className="allergen-badge-overflow"
-          title={`También contiene: ${overflowNames}`}
+          title={`${isJa ? 'その他のアレルゲン' : 'También contiene'}: ${overflowNames}`}
         >
           +{overflow}
         </span>
@@ -229,6 +232,7 @@ export function AllergenLegend({
   title = 'Leyenda de Alérgenos (Regl. UE 1169/2011)',
   className = '',
 }) {
+  const { translateAllergen, isJa } = useLanguage();
   const ids =
     Array.isArray(allergenIds) && allergenIds.length > 0
       ? normalizeAllergenList(allergenIds)
@@ -236,13 +240,19 @@ export function AllergenLegend({
 
   if (ids.length === 0) return null;
 
+  const displayTitle =
+    isJa && title === 'Leyenda de Alérgenos (Regl. UE 1169/2011)'
+      ? 'アレルゲン一覧 (EU規則 1169/2011)'
+      : title;
+
   return (
     <div className={`allergen-legend ${compact ? 'compact' : ''} ${darkTheme ? 'dark' : ''} ${className}`.trim()}>
-      {title && <div className="allergen-legend-title">{title}</div>}
+      {displayTitle && <div className="allergen-legend-title">{displayTitle}</div>}
       <div className="allergen-legend-grid">
         {ids.map((id) => {
           const meta = ALLERGEN_MAP[id];
           if (!meta) return null;
+          const localizedLabel = translateAllergen(id) || meta.label;
           return (
             <span
               key={id}
@@ -252,12 +262,12 @@ export function AllergenLegend({
                 '--al-bg': meta.bg,
                 '--al-border': meta.border,
               }}
-              title={meta.description}
+              title={isJa ? localizedLabel : meta.description}
             >
               <span className="allergen-legend-dot">
                 <AllergenIcon id={id} size={compact ? 11 : 13} />
               </span>
-              <span className="allergen-legend-name">{meta.label}</span>
+              <span className="allergen-legend-name">{localizedLabel}</span>
             </span>
           );
         })}

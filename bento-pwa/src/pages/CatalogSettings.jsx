@@ -21,6 +21,7 @@ import { useAppSettings } from '../hooks/useAppSettings';
 import { useRestaurantTables, TABLE_ZONES } from '../hooks/useRestaurantTables';
 import { useMenuItems } from '../hooks/useMenuItems';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { useLanguage } from '../i18n/LanguageContext';
 import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
 import { TAX_CATEGORIES, validateSpanishTaxId } from '../lib/fiscalUtils';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
@@ -159,6 +160,8 @@ export default function CatalogSettings() {
   const { providers } = useProviders();
   const { menuItems, updateMenuItem } = useMenuItems();
   const { activeStaff } = useStaffSession();
+  const { t, isJa } = useLanguage();
+  const [jaDrafts, setJaDrafts] = useState({});
   const [fiscalChainStatus, setFiscalChainStatus] = useState(null);
   const [fiscalChainLoading, setFiscalChainLoading] = useState(false);
   const [issuerNifError, setIssuerNifError] = useState('');
@@ -619,11 +622,13 @@ export default function CatalogSettings() {
       <div className="page-header settings-control-header">
         <div>
           <button type="button" onClick={() => navigate(-1)} className="settings-back-btn">
-            <ArrowLeft size={16} /> Volver
+            <ArrowLeft size={16} /> {t('common.back')}
           </button>
-          <h1 className="page-title">Centro de Control</h1>
+          <h1 className="page-title">{t('settings.title')}</h1>
           <p className="page-subtitle">
-            Configuración global sincronizada en tiempo real entre TPV, iPad de cocina y ordenador
+            {isJa
+              ? 'POS・キッチンiPad・管理PC間でリアルタイム同期される店舗全体設定'
+              : 'Configuración global sincronizada en tiempo real entre TPV, iPad de cocina y ordenador'}
           </p>
         </div>
         <div className="settings-version-pill">
@@ -638,6 +643,16 @@ export default function CatalogSettings() {
           {MAIN_SECTIONS.map(sec => {
             const Icon = sec.icon;
             const active = activeSection === sec.id;
+            const secLabelMap = {
+              users_roles: t('settings.tabUsers'),
+              navigation: t('settings.tabNavigation'),
+              categories: t('settings.tabCategories'),
+              costing: t('settings.tabCosting'),
+              business: t('settings.tabBusiness'),
+              operations_ux: t('settings.tabInventory'),
+              sheets: t('settings.tabSheets'),
+            };
+            const secLabel = secLabelMap[sec.id] || sec.label;
             return (
               <button
                 key={sec.id}
@@ -648,7 +663,7 @@ export default function CatalogSettings() {
                 onClick={() => setActiveSection(sec.id)}
               >
                 <Icon size={16} />
-                <span>{sec.label}</span>
+                <span>{secLabel}</span>
               </button>
             );
           })}
@@ -1453,58 +1468,159 @@ export default function CatalogSettings() {
 
             <div className="settings-divider" />
 
-            <h3 className="settings-subhead">Clasificación Multi-IVA de la Carta (Sala vs. Take-Away)</h3>
+            <h3 className="settings-subhead">
+              {isJa
+                ? 'メニュー商品の消費税区分 (IVA) と日本語表記 (Carta QR)'
+                : 'Clasificación Multi-IVA y Traducción Japonesa de la Carta (Sala vs. Take-Away)'}
+            </h3>
             <p className="settings-section-desc" style={{ marginTop: '-6px', marginBottom: '10px' }}>
-              Regla automática española: en <strong>Local/Barra</strong> comida, refrescos y alcohol tributan al <strong>10 %</strong>; en <strong>Take-Away/Delivery</strong> bebidas azucaradas y alcohol pasan automáticamente al <strong>21 %</strong>.
+              {isJa
+                ? '店内・テイクアウト別のIVA区分および、デジタルメニューQR・日本語UI向けの商品名/説明を編集できます（空欄時は紐づくレシピの日本語名を自動継承）。'
+                : 'Regla automática española: en Local/Barra comida, refrescos y alcohol tributan al 10 %; en Take-Away/Delivery bebidas azucaradas y alcohol pasan al 21 %. También puedes editar el nombre y descripción en japonés (se hereda de la receta vinculada si está vacío).'}
             </p>
             <div style={{ marginBottom: '10px' }}>
               <input
                 type="text"
                 className="settings-input"
-                placeholder="Filtrar producto de carta por nombre..."
+                placeholder={isJa ? 'メニュー名で絞り込み...' : 'Filtrar producto de carta por nombre...'}
                 value={taxFilterText}
                 onChange={(e) => setTaxFilterText(e.target.value)}
                 style={{ maxWidth: '340px' }}
               />
             </div>
-            <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px', background: '#ffffff' }}>
+            <div style={{ maxHeight: '380px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px', background: '#ffffff' }}>
               {(menuItems || [])
-                .filter((m) => !taxFilterText.trim() || String(m.name || '').toLowerCase().includes(taxFilterText.toLowerCase()))
-                .map((m) => (
-                  <div
-                    key={m.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px',
-                      padding: '8px 12px',
-                      borderBottom: '1px solid #f1f5f9',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div style={{ minWidth: '160px', flex: 1 }}>
-                      <div style={{ fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>{m.name}</div>
-                      <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{Number(m.price || 0).toFixed(2)} €</div>
-                    </div>
-                    <select
-                      className="settings-input"
-                      style={{ width: 'auto', minWidth: '240px', padding: '6px 10px', fontSize: '0.8rem' }}
-                      value={m.tax_category || 'food_standard'}
-                      onChange={async (e) => {
-                        const nextCat = e.target.value;
-                        const nextRate = nextCat === 'general_21' ? 21 : 10;
-                        const r = await updateMenuItem(m.id, { tax_category: nextCat, tax_rate_pct: nextRate });
-                        if (r.success) showToast(`IVA actualizado en "${m.name}"`);
-                        else showToast(r.error || 'Error actualizando IVA', 'error');
+                .filter((m) => {
+                  if (!taxFilterText.trim()) return true;
+                  const q = taxFilterText.toLowerCase();
+                  return (
+                    String(m.name || '').toLowerCase().includes(q) ||
+                    String(m.name_ja || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((m) => {
+                  const draft = jaDrafts[m.id] || {
+                    name_ja: m.own_name_ja ?? '',
+                    description_ja: m.own_description_ja ?? '',
+                  };
+                  const hasJaChanges =
+                    jaDrafts[m.id] &&
+                    (draft.name_ja !== (m.own_name_ja ?? '') ||
+                      draft.description_ja !== (m.own_description_ja ?? ''));
+
+                  return (
+                    <div
+                      key={m.id}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        padding: '10px 12px',
+                        borderBottom: '1px solid #f1f5f9',
                       }}
                     >
-                      {TAX_CATEGORIES.map((tc) => (
-                        <option key={tc.id} value={tc.id}>{tc.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ minWidth: '160px', flex: 1 }}>
+                          <div style={{ fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>
+                            {m.name}
+                            {m.name_ja && (
+                              <span style={{ marginLeft: '8px', fontSize: '0.76rem', color: '#475569', fontWeight: 700 }}>
+                                🇯🇵 {m.name_ja}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{Number(m.price || 0).toFixed(2)} €</div>
+                        </div>
+                        <select
+                          className="settings-input"
+                          style={{ width: 'auto', minWidth: '240px', padding: '6px 10px', fontSize: '0.8rem' }}
+                          value={m.tax_category || 'food_standard'}
+                          onChange={async (e) => {
+                            const nextCat = e.target.value;
+                            const nextRate = nextCat === 'general_21' ? 21 : 10;
+                            const r = await updateMenuItem(m.id, { tax_category: nextCat, tax_rate_pct: nextRate });
+                            if (r.success) showToast(`IVA actualizado en "${m.name}"`);
+                            else showToast(r.error || 'Error actualizando IVA', 'error');
+                          }}
+                        >
+                          {TAX_CATEGORIES.map((tc) => (
+                            <option key={tc.id} value={tc.id}>{tc.label}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          className="settings-input"
+                          style={{ flex: '1 1 180px', padding: '5px 9px', fontSize: '0.78rem' }}
+                          value={draft.name_ja}
+                          placeholder={
+                            m.inherited_name_ja
+                              ? `🇯🇵 ${m.inherited_name_ja} (${isJa ? 'レシピ継承' : 'heredado de receta'})`
+                              : t('common.japaneseNameLabel')
+                          }
+                          onChange={(e) =>
+                            setJaDrafts((prev) => ({
+                              ...prev,
+                              [m.id]: { ...draft, name_ja: e.target.value },
+                            }))
+                          }
+                        />
+                        <input
+                          type="text"
+                          className="settings-input"
+                          style={{ flex: '2 1 220px', padding: '5px 9px', fontSize: '0.78rem' }}
+                          value={draft.description_ja}
+                          placeholder={
+                            m.inherited_description_ja
+                              ? `🇯🇵 ${m.inherited_description_ja}`
+                              : t('common.japaneseDescLabel')
+                          }
+                          onChange={(e) =>
+                            setJaDrafts((prev) => ({
+                              ...prev,
+                              [m.id]: { ...draft, description_ja: e.target.value },
+                            }))
+                          }
+                        />
+                        {hasJaChanges && (
+                          <button
+                            type="button"
+                            className="settings-btn-primary"
+                            style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                            onClick={async () => {
+                              const r = await updateMenuItem(m.id, {
+                                name_ja: draft.name_ja.trim() || null,
+                                description_ja: draft.description_ja.trim() || null,
+                              });
+                              if (r.success) {
+                                setJaDrafts((prev) => {
+                                  const next = { ...prev };
+                                  delete next[m.id];
+                                  return next;
+                                });
+                                showToast(isJa ? `「${m.name}」の日本語表記を保存しました` : `Traducción japonesa guardada en "${m.name}"`);
+                              } else {
+                                showToast(r.error || 'Error guardando traducción', 'error');
+                              }
+                            }}
+                          >
+                            <Save size={13} /> {t('common.save')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
 
             <div className="settings-divider" />

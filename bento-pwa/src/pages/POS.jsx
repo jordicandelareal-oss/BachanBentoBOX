@@ -57,6 +57,7 @@ import { useCashRegister } from '../hooks/useCashRegister';
 import { useStaffSession } from '../hooks/useStaffSession';
 import { useRestaurantTables } from '../hooks/useRestaurantTables';
 import { useReservations } from '../hooks/useReservations';
+import { useLanguage } from '../i18n/LanguageContext';
 import CashRegisterModal from '../components/POS/CashRegisterModal';
 import TableMapModal from '../components/POS/TableMapModal';
 import SplitTransferModal from '../components/POS/SplitTransferModal';
@@ -212,6 +213,23 @@ function inferDefaultCourse(product, categories = []) {
 
 export default function POS() {
   const navigate = useNavigate();
+  const { t, isJa, getLocalizedName, translateCategory, translateAllergen } = useLanguage();
+  const getCourseShort = useCallback(
+    (courseId) => {
+      if (!isJa) {
+        return (COURSE_OPTIONS.find((c) => c.id === courseId) || COURSE_OPTIONS[2]).short;
+      }
+      const map = {
+        drinks: `🍹 ${t('courses.drinks')}`,
+        starters: `🥢 ${t('courses.starters')}`,
+        mains: `🍱 ${t('courses.mains')}`,
+        desserts: `🍡 ${t('courses.desserts')}`,
+        hold: `⏸️ ${t('courses.hold')}`,
+      };
+      return map[courseId] || map.mains;
+    },
+    [isJa, t]
+  );
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const { categories } = useMenuCategories();
@@ -503,7 +521,7 @@ export default function POS() {
 
       const { data, error } = await supabase
         .from('menu_items')
-        .select('*')
+        .select('*, recipe:recipe_id(name_ja, description_ja), ingredient:ingredient_id(japanese_name)')
         .eq('active', true);
 
       if (error) throw error;
@@ -520,6 +538,8 @@ export default function POS() {
 
         return {
           ...r,
+          name_ja: r.name_ja || r.recipe?.name_ja || r.ingredient?.japanese_name || null,
+          description_ja: r.description_ja || r.recipe?.description_ja || null,
           sort_order: itemSort,
           price: r.price || 0,
           image_url: r.image_url,
@@ -1707,10 +1727,10 @@ export default function POS() {
                   )}
                   <span>
                     {!isOnline
-                      ? `Sin Internet · Contingencia (${outboxQueue.length} pend.)`
+                      ? `${t('pos.offline')} (${t('pos.pendingSync', { count: outboxQueue.length })})`
                       : outboxQueue.length > 0
-                        ? `Sincronizar (${outboxQueue.length} pend.)`
-                        : 'En línea'}
+                        ? `${isJa ? '同期' : 'Sincronizar'} (${t('pos.pendingSync', { count: outboxQueue.length })})`
+                        : t('pos.online')}
                   </span>
                 </button>
 
@@ -1719,10 +1739,10 @@ export default function POS() {
                   type="button"
                   onClick={handleSelectQuickBar}
                   className={`pos-quickbar-btn ${channel === 'bar' && !activeTableRefId ? 'active' : ''}`}
-                  title="Cobro directo en barra sin abrir mesa"
+                  title={t('pos.quickBar')}
                 >
                   <Zap size={13} />
-                  <span>Barra</span>
+                  <span>{isJa ? t('pos.channelBar') : 'Barra'}</span>
                 </button>
 
                 {/* Botón Plano de Mesas y Cuentas Abiertas */}
@@ -1730,10 +1750,10 @@ export default function POS() {
                   type="button"
                   onClick={handleOpenTableMapClick}
                   className={`pos-open-orders-btn pos-open-orders-desktop ${openOrdersList.length > 0 ? 'has-orders' : ''}`}
-                  title="Abrir Plano de Mesas y Cuentas Abiertas"
+                  title={t('tables.title')}
                 >
                   <Utensils size={16} />
-                  <span>Mesas</span>
+                  <span>{t('pos.tables')}</span>
                   {openOrdersList.length > 0 && <div className="pos-order-count-badge">{openOrdersList.length}</div>}
                 </button>
 
@@ -1743,10 +1763,10 @@ export default function POS() {
                     type="button"
                     className="pos-reprint-main"
                     onClick={handleQuickReprintLastKitchen}
-                    title="Reimprimir en 1 toque la última comanda de cocina"
+                    title={t('pos.kitchenPrintNote')}
                   >
                     <RotateCcw size={14} />
-                    <span>Reimprimir</span>
+                    <span>{t('pos.reprint')}</span>
                   </button>
                   <button
                     type="button"
@@ -1864,7 +1884,7 @@ export default function POS() {
                       title="Marcar platos agotados (86) o fijar tirada diaria en 1 toque"
                     >
                       <Ban size={13} />
-                      <span>{is86Mode ? 'Salir 86' : '86'}</span>
+                      <span>{is86Mode ? (isJa ? '86終了' : 'Salir 86') : '86'}</span>
                     </button>
 
                     <button
@@ -1874,12 +1894,12 @@ export default function POS() {
                       className={`pos-qr-btn ${qrOrderingPaused ? 'is-paused' : ''}`}
                       title={
                         qrOrderingPaused
-                          ? 'Pedidos desde Carta Digital / QR pausados. Pulsa para reactivar.'
-                          : 'Pedidos desde Carta Digital / QR activos. Pulsa para pausar en pico de saturación.'
+                          ? t('pos.resumeQrBtn')
+                          : t('pos.pauseQrBtn')
                       }
                     >
                       {qrOrderingPaused ? <PauseCircle size={13} /> : <QrCode size={13} />}
-                      <span>{qrOrderingPaused ? 'QR Pausa' : 'QR'}</span>
+                      <span>{qrOrderingPaused ? t('pos.qrPaused') : 'QR'}</span>
                     </button>
                   </>
                 )}
@@ -1894,10 +1914,10 @@ export default function POS() {
                       color: cashOpenSession ? '#047857' : '#c2410c',
                       border: cashOpenSession ? '1.5px solid #a7f3d0' : '1.5px solid #fed7aa',
                     }}
-                    title={cashOpenSession ? 'Caja abierta: abrir arqueo, movimientos o Cierre Z' : 'Caja cerrada: pulsar para abrir turno'}
+                    title={t('cash.title')}
                   >
                     {cashOpenSession ? <LockOpen size={15} /> : <Lock size={15} />}
-                    <span>{cashOpenSession ? 'Arqueo Z' : 'Abrir Caja'}</span>
+                    <span>{cashOpenSession ? (isJa ? '精算Z' : 'Arqueo Z') : t('pos.openCash')}</span>
                   </button>
                 ) : (
                   <span
@@ -1908,10 +1928,10 @@ export default function POS() {
                       border: '1px solid #e2e8f0',
                       cursor: 'default',
                     }}
-                    title="Estado de caja (solo mandos pueden abrir o cerrar caja)"
+                    title={t('cash.title')}
                   >
                     {cashOpenSession ? <LockOpen size={14} /> : <Lock size={14} />}
-                    <span>{cashOpenSession ? 'Caja Abierta' : 'Caja Cerrada'}</span>
+                    <span>{cashOpenSession ? t('cash.sessionOpen') : t('cash.sessionClosed')}</span>
                   </span>
                 )}
                 <button
@@ -1923,10 +1943,10 @@ export default function POS() {
                     color: todayConfirmedCount > 0 ? '#92400e' : '#334155',
                     border: todayConfirmedCount > 0 ? '1.5px solid #fcd34d' : '1.5px solid #e2e8f0',
                   }}
-                  title="Agenda de Reservas (Sala y Terraza)"
+                  title={t('reservations.title')}
                 >
                   <Calendar size={15} />
-                  <span>Reservas</span>
+                  <span>{t('pos.reservations')}</span>
                   {todayConfirmedCount > 0 && (
                     <span className="pos-allergen-count" style={{ background: '#d97706', color: '#fff' }}>
                       {todayConfirmedCount}
@@ -1938,20 +1958,20 @@ export default function POS() {
                   type="button"
                   onClick={() => setShowAllergenPanel(prev => !prev)}
                   className={`pos-allergen-btn ${showAllergenPanel || excludedAllergens.length > 0 ? 'active' : ''}`}
-                  title="Filtrar platos por alérgenos y ver leyenda (UE 1169/2011)"
+                  title={t('pos.allergensGuide')}
                 >
                    <ShieldAlert size={16} />
-                   <span>Alérgenos</span>
+                   <span>{t('pos.allergensGuide')}</span>
                    {excludedAllergens.length > 0 && (
                      <span className="pos-allergen-count">{excludedAllergens.length}</span>
                    )}
                 </button>
-                <button onClick={() => fetchProducts()} className="pos-icon-btn" title="Refrescar carta"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/></button>
-                <button onClick={() => setShowSettings(true)} className="pos-icon-btn" title="Ajustes TPV"><Settings size={15}/></button>
+                <button onClick={() => fetchProducts()} className="pos-icon-btn" title={t('common.refresh')}><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/></button>
+                <button onClick={() => setShowSettings(true)} className="pos-icon-btn" title={t('nav.settings')}><Settings size={15}/></button>
                 {canSeeHome && (
                   <button onClick={() => navigate('/')} className="btn-dashboard">
                      <LayoutGrid size={14}/>
-                     <span>Inicio</span>
+                     <span>{t('nav.home')}</span>
                   </button>
                 )}
              </div>
@@ -1967,7 +1987,7 @@ export default function POS() {
                    }}
                    className={`pos-category-tab ${!productSearch && String(activeCategory) === String(cat.id) ? 'active' : ''}`}
                  >
-                    {cat.name}
+                    {translateCategory(cat.name)}
                  </button>
                ))}
              </div>
@@ -2060,6 +2080,7 @@ export default function POS() {
               <div className="pos-allergen-pills">
                 {ALLERGENS.map(al => {
                   const isExcluded = excludedAllergens.includes(al.id);
+                  const alLabel = translateAllergen(al.id);
                   return (
                     <button
                       key={al.id}
@@ -2071,10 +2092,10 @@ export default function POS() {
                         '--al-bg': al.bg,
                         '--al-border': al.border,
                       }}
-                      title={`Excluir platos con ${al.label}`}
+                      title={alLabel}
                     >
                       <AllergenIcon id={al.id} size={13} />
-                      <span>{al.label}</span>
+                      <span>{alLabel}</span>
                     </button>
                   );
                 })}
@@ -2130,10 +2151,10 @@ export default function POS() {
 
                                    {/* Ribbon 86 / Agotado o Tirada Diaria */}
                                    {p.is_sold_out && (
-                                     <div className="pos-card-86-ribbon">86 · AGOTADO</div>
+                                     <div className="pos-card-86-ribbon">86 · {t('pos.soldOut')}</div>
                                    )}
                                    {!p.is_sold_out && p.daily_stock_remaining !== null && p.daily_stock_remaining !== undefined && (
-                                     <div className="pos-card-stock-pill">Quedan {p.daily_stock_remaining}</div>
+                                     <div className="pos-card-stock-pill">{t('pos.remainingUnits', { count: p.daily_stock_remaining })}</div>
                                    )}
                                    {is86Mode && (
                                      <button
@@ -2167,7 +2188,7 @@ export default function POS() {
 
                                    {/* Overlay de Info */}
                                    <div className="pos-card-overlay">
-                                      <div className="pos-card-name">{p.name}</div>
+                                      <div className="pos-card-name">{getLocalizedName(p)}</div>
                                       <div className="pos-card-price">{(Number(p.price) || 0).toFixed(2)}€</div>
                                    </div>
 
@@ -2586,7 +2607,7 @@ export default function POS() {
             {cart.length === 0 ? (
               <div className="pos-cart-empty">
                  <ShoppingBag size={48} className="mb-4" />
-                 <p className="pos-label">Ticket Vacío</p>
+                 <p className="pos-label">{t('pos.emptyTicket')}</p>
               </div>
             ) : cart.map((item) => {
               const lineKey = item.line_id || item.cartId;
@@ -2594,6 +2615,8 @@ export default function POS() {
               const newQty = Math.max(0, Number(item.quantity || 0) - sentQty);
               const courseMeta = COURSE_OPTIONS.find((c) => c.id === (item.course || 'mains')) || COURSE_OPTIONS[2];
               const isHeld = item.course === 'hold';
+              const productLookup = products.find((pr) => pr.id === item.id);
+              const displayLineName = getLocalizedName(productLookup || item);
               return (
                 <div key={lineKey} className="pos-cart-item" style={isHeld ? { background: '#fffbeb', borderLeft: '3px solid #f59e0b' } : undefined}>
                    <div
@@ -2601,19 +2624,19 @@ export default function POS() {
                      role="button"
                      tabIndex={0}
                      onClick={() => setEditingLineKey(lineKey)}
-                     title="Pulsa para cambiar tiempo de salida, nota de cocina o cortesía"
+                     title={isJa ? 'クリックして提供順・メモ・サービスを設定' : 'Pulsa para cambiar tiempo de salida, nota de cocina o cortesía'}
                      style={{ cursor: 'pointer' }}
                    >
                       <div className="pos-item-name">
-                        {item.name}
+                        {displayLineName}
                         {item.is_comp && (
                           <span style={{ marginLeft: '5px', fontSize: '0.66rem', fontWeight: 900, background: '#fce7f3', color: '#be185d', padding: '1px 5px', borderRadius: '6px' }}>
-                            CORTESÍA
+                            {isJa ? 'サービス' : 'CORTESÍA'}
                           </span>
                         )}
                       </div>
                       <div className="pos-item-price" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <span>{item.is_comp ? '0,00€ (Invitación)' : `Unit: ${(Number(item.price) || 0).toFixed(2)}€`}</span>
+                        <span>{item.is_comp ? (isJa ? '0,00€ (サービス)' : '0,00€ (Invitación)') : `Unit: ${(Number(item.price) || 0).toFixed(2)}€`}</span>
                         <span
                           style={{
                             fontSize: '0.65rem',
@@ -2624,7 +2647,7 @@ export default function POS() {
                             color: courseMeta.color,
                           }}
                         >
-                          {courseMeta.short}
+                          {getCourseShort(courseMeta.id)}
                         </span>
                       </div>
                       {item.item_note && (
@@ -2634,9 +2657,9 @@ export default function POS() {
                       )}
                       {(sentQty > 0 || (activeOrderId && newQty > 0)) && (
                         <div className="pos-line-badges">
-                          {sentQty > 0 && <span className="pos-line-sent-pill">✓ Marchado ({sentQty})</span>}
-                          {newQty > 0 && !isHeld && <span className="pos-line-new-pill">+{newQty} NUEVO</span>}
-                          {isHeld && <span style={{ fontSize: '0.65rem', fontWeight: 900, background: '#fef3c7', color: '#92400e', padding: '1px 6px', borderRadius: '6px' }}>⏸️ EN ESPERA</span>}
+                          {sentQty > 0 && <span className="pos-line-sent-pill">✓ {t('pos.marched')} ({sentQty})</span>}
+                          {newQty > 0 && !isHeld && <span className="pos-line-new-pill">+{newQty} {isJa ? '新規' : 'NUEVO'}</span>}
+                          {isHeld && <span style={{ fontSize: '0.65rem', fontWeight: 900, background: '#fef3c7', color: '#92400e', padding: '1px 6px', borderRadius: '6px' }}>⏸️ {t('courses.onHold')}</span>}
                         </div>
                       )}
                    </div>
@@ -2674,7 +2697,7 @@ export default function POS() {
                 className={`pos-discount-btn ${discountValue > 0 ? 'active' : ''}`}
               >
                  <Sparkles size={16}/>
-                 <span>{discountValue > 0 ? `Descuento: ${discountValue}${discountType === 'percent' ? '%' : '€'}` : 'Aplicar Descuento'}</span>
+                 <span>{discountValue > 0 ? `${isJa ? '割引' : 'Descuento'}: ${discountValue}${discountType === 'percent' ? '%' : '€'}` : t('pos.applyDiscount')}</span>
               </button>
             ) : discountValue > 0 ? (
               <div
@@ -2683,11 +2706,11 @@ export default function POS() {
                 title="Descuento automático aplicado desde la ficha del cliente"
               >
                 <Sparkles size={16} />
-                <span>Dto. ficha cliente: {discountValue}{discountType === 'percent' ? '%' : '€'}</span>
+                <span>{isJa ? '顧客自動割引' : 'Dto. ficha cliente'}: {discountValue}{discountType === 'percent' ? '%' : '€'}</span>
               </div>
             ) : null}
 
-            <div className="pos-summary-row"><span>Subtotal</span><span>{(subtotal).toFixed(2)}€</span></div>
+            <div className="pos-summary-row"><span>{t('common.subtotal')}</span><span>{(subtotal).toFixed(2)}€</span></div>
             
             {discountValue > 0 && (
                <div className="pos-discount-summary">
@@ -2750,7 +2773,7 @@ export default function POS() {
               </div>
             )}
             <div className="pos-summary-total">
-               <span className="pos-total-label">TOTAL</span>
+               <span className="pos-total-label">{t('common.total')}</span>
                <span className="pos-total-amount">{cartTotal.toFixed(2)}€</span>
             </div>
             
@@ -2777,7 +2800,11 @@ export default function POS() {
                 }}
               >
                 <Flame size={16} />
-                <span>Marchar en espera ({holdUnitsCount} {holdUnitsCount === 1 ? 'plato' : 'platos'})</span>
+                <span>
+                  {isJa
+                    ? `待機中を調理開始 (${holdUnitsCount}点)`
+                    : `Marchar en espera (${holdUnitsCount} ${holdUnitsCount === 1 ? 'plato' : 'platos'})`}
+                </span>
               </button>
             )}
 
@@ -2786,7 +2813,7 @@ export default function POS() {
                  disabled={cart.length === 0 || (unsentUnitsCount === 0 && holdUnitsCount === 0) || isProcessing}
                  onClick={() => handleSaveOrder('march')}
                  className="pos-btn pos-btn-marchar"
-                 title={unsentUnitsCount > 0 ? `Marchar ${unsentUnitsCount} unidad(es) nuevas a cocina` : holdUnitsCount > 0 ? 'Guardar cuenta con platos en espera' : 'Todo ya marchado a cocina'}
+                 title={t('pos.kitchenPrintNote')}
                >
                  {isProcessing ? (
                    <RefreshCw className="animate-spin" size={16}/>
@@ -2795,10 +2822,10 @@ export default function POS() {
                      <ChefHat size={16}/>
                      <span>
                        {unsentUnitsCount > 0
-                         ? `Marchar (+${unsentUnitsCount})`
+                         ? `${t('pos.marchKitchen')} (+${unsentUnitsCount})`
                          : holdUnitsCount > 0
-                           ? `Guardar (${holdUnitsCount} esp.)`
-                           : 'Marchado ✓'}
+                           ? `${t('common.save')} (${holdUnitsCount})`
+                           : `${t('pos.marched')} ✓`}
                      </span>
                    </>
                  )}
@@ -2816,7 +2843,7 @@ export default function POS() {
                  }}
                  className="pos-btn pos-btn-cobrar"
                >
-                 {isProcessing ? <RefreshCw className="animate-spin" size={16}/> : <><CreditCard size={16}/><span>Cobrar</span></>}
+                 {isProcessing ? <RefreshCw className="animate-spin" size={16}/> : <><CreditCard size={16}/><span>{t('pos.charge')}</span></>}
                </button>
             </div>
          </footer>
@@ -3281,7 +3308,7 @@ export default function POS() {
                 {/* Selector de Tiempo de Pase */}
                 <div style={{ marginBottom: '14px' }}>
                   <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '6px' }}>
-                    Tiempo de salida
+                    {t('pos.courseLabel')}
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
                     {COURSE_OPTIONS.map((c) => {
@@ -3307,7 +3334,7 @@ export default function POS() {
                             cursor: 'pointer',
                           }}
                         >
-                          {c.short}
+                          {getCourseShort(c.id)}
                         </button>
                       );
                     })}
