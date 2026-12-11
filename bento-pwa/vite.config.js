@@ -4,6 +4,29 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react-dom') || id.includes('react-router') || /\/react\//.test(id)) {
+              return 'vendor-react';
+            }
+            if (id.includes('@supabase/')) {
+              return 'vendor-supabase';
+            }
+            if (id.includes('lucide-react') || id.includes('@dnd-kit/')) {
+              return 'vendor-ui';
+            }
+            if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('html-to-image')) {
+              return 'vendor-export';
+            }
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -16,11 +39,22 @@ export default defineConfig({
         // Cambiar este prefijo fuerza a TODOS los Service Workers instalados
         // a invalidar sus cachés y descargar la versión más reciente.
         // Imprescindible cuando el SW antiguo sigue sirviendo código roto.
-        cacheId: 'BACHAN_CACHE_FINAL_V61',
+        cacheId: 'BACHAN_CACHE_FINAL_V62',
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globIgnores: ['**/dishes/**'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api/, /\/supabase\//],
         runtimeCaching: [
+          {
+            // Ilustraciones de Flyers: cacheadas bajo demanda sin engordar el precache inicial
+            urlPattern: /\/dishes\/.*\.(?:png|jpg|jpeg|webp)$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'bachan-dishes-v1',
+              expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              cacheableResponse: { statuses: [0, 200] }
+            }
+          },
           {
             // ESTRATEGIA DE CHOQUE: Siempre preguntar al servidor por cambios (HTML/JS/CSS)
             urlPattern: /\.(?:html|js|css)$/,

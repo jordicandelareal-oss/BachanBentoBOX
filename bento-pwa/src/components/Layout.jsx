@@ -3,9 +3,8 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { useStaffSession } from '../hooks/useStaffSession'
-import { useIngredients } from '../hooks/useIngredients'
-import { useRecipes } from '../hooks/useRecipes'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
+import { supabase } from '../lib/supabaseClient'
 import { processCommand } from '../lib/geminiClient'
 import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight, Bell, X, Clock } from 'lucide-react'
 import pkg from '../../package.json'
@@ -52,9 +51,6 @@ export default function Layout() {
   const [initialVisionMode, setInitialVisionMode] = useState(false)
   const [nanaState, setNanaState] = useState('IDLE')
   const [aiResponse, setAiResponse] = useState('')
-  
-  const { ingredients } = useIngredients()
-  const { recipes } = useRecipes()
 
   const allowLegacyMasterKey = securityConfig?.allowLegacyMasterKey !== false
   const hasMasterToken = localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure'
@@ -293,9 +289,14 @@ export default function Layout() {
     setAiResponse('')
     
     try {
+      // Carga bajo demanda para Nana AI (evita 4 canales Realtime globales y recargas en /pos)
+      const [ingRes, recRes] = await Promise.all([
+        supabase.from('ingredients').select('id, name, stock, unit_id, net_cost_per_unit').order('name'),
+        supabase.from('recipes').select('id, name, recipe_type, cost_per_portion, sale_price').order('name'),
+      ])
       const result = await processCommand(text, { 
-        ingredients: ingredients,
-        recipes: recipes 
+        ingredients: ingRes.data || [],
+        recipes: recRes.data || [] 
       }, imageBase64)
       setAiResponse(result.message)
       setNanaState('IDLE')

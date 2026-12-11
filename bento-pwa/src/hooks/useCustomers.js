@@ -1,18 +1,30 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { 
-  getCustomers, 
-  createCustomer, 
-  updateCustomer, 
+import {
+  getCustomers,
+  createCustomer,
+  updateCustomer,
   deleteCustomer,
-  getCustomerConsumptionStats,
   checkBirthdayStatus,
-  syncCustomersFromOrders
+  syncCustomersFromOrders,
 } from '../lib/customerService';
 import { supabase } from '../lib/supabaseClient';
 
+const EMPTY_STATS = {
+  ordersCount: 0,
+  totalSpent: 0,
+  averageTicket: 0,
+  lastOrderDate: null,
+  topDishes: [],
+  calculatedFavorite: null,
+  favoriteDish: null,
+  orders: [],
+};
+
 export function useCustomers() {
   const [customers, setCustomers] = useState([]);
-  const [orders, setOrders] = useState([]);
+  const [statsByCustomerId, setStatsByCustomerId] = useState({});
+  const [totalOrdersRevenue, setTotalOrdersRevenue] = useState(0);
+  const [totalOrdersCount, setTotalOrdersCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -20,22 +32,20 @@ export function useCustomers() {
     setLoading(true);
     setError(null);
     try {
-      // Fetch customers and orders in parallel
-      const [custRes, ordersRes] = await Promise.all([
+      // Agregación server-side en PostgreSQL (sin descargar SELECT * FROM orders ni tope de 1.000 filas)
+      const [custRes, statsRes] = await Promise.all([
         getCustomers(),
-        supabase
-          .from('orders')
-          .select('*')
-          .in('status', ['completed', 'paid', 'delivered', 'finalizado'])
-          .order('created_at', { ascending: false })
+        supabase.rpc('get_customers_with_stats'),
       ]);
 
       if (custRes.data) {
         setCustomers(custRes.data);
       }
 
-      if (!ordersRes.error && ordersRes.data) {
-        setOrders(ordersRes.data);
+      if (!statsRes.error && statsRes.data?.ok) {
+        setStatsByCustomerId(statsRes.data.statsByCustomerId || {});
+        setTotalOrdersRevenue(Number(statsRes.data.totalOrdersRevenue || 0));
+        setTotalOrdersCount(Number(statsRes.data.totalOrdersCount || 0));
       }
     } catch (err) {
       console.error('Error in useCustomers loadData:', err);
@@ -73,29 +83,44 @@ export function useCustomers() {
     return res;
   };
 
-  // Enriched customers with consumption stats & birthday status
+  // Enriched customers with server-aggregated consumption stats & birthday status
   const enrichedCustomers = useMemo(() => {
-    return customers.map(cust => {
-      const stats = getCustomerConsumptionStats(cust, orders);
+    return customers.map((cust) => {
+      const serverStats = statsByCustomerId[cust.id];
+      const stats = serverStats
+        ? {
+            ...EMPTY_STATS,
+            ...serverStats,
+            ordersCount: Number(serverStats.ordersCount || 0),
+            totalSpent: Number(serverStats.totalSpent || 0),
+            averageTicket: Number(serverStats.averageTicket || 0),
+            topDishes: Array.isArray(serverStats.topDishes) ? serverStats.topDishes : [],
+            orders: [],
+          }
+        : EMPTY_STATS;
       const birthdayStatus = checkBirthdayStatus(cust.birthday);
       return {
         ...cust,
         stats,
-        birthdayStatus
+        birthdayStatus,
       };
     });
-  }, [customers, orders]);
+  }, [customers, statsByCustomerId]);
 
   // General summary statistics
   const summary = useMemo(() => {
     const totalCustomers = enrichedCustomers.length;
-    const vipCount = enrichedCustomers.filter(c => c.loyalty_tier === 'vip' || c.loyalty_tier === 'gold').length;
-    const birthdaysSoon = enrichedCustomers.filter(c => c.birthdayStatus.isToday || c.birthdayStatus.isUpcoming).length;
-    const birthdaysToday = enrichedCustomers.filter(c => c.birthdayStatus.isToday).length;
-    
-    // Total revenue from all real sales (exactly matching Business Analytics)
-    const totalOrdersRevenue = orders.reduce((acc, o) => acc + Number(o.total || 0), 0);
-    const totalRevenueFromCustomers = enrichedCustomers.reduce((acc, c) => acc + (c.stats?.totalSpent || 0), 0);
+    const vipCount = enrichedCustomers.filter(
+      (c) => c.loyalty_tier === 'vip' || c.loyalty_tier === 'gold'
+    ).length;
+    const birthdaysSoon = enrichedCustomers.filter(
+      (c) => c.birthdayStatus.isToday || c.birthdayStatus.isUpcoming
+    ).length;
+    const birthdaysToday = enrichedCustomers.filter((c) => c.birthdayStatus.isToday).length;
+    const totalRevenueFromCustomers = enrichedCustomers.reduce(
+      (acc, c) => acc + (c.stats?.totalSpent || 0),
+      0
+    );
 
     return {
       totalCustomers,
@@ -103,12 +128,20 @@ export function useCustomers() {
       birthdaysSoon,
       birthdaysToday,
       totalOrdersRevenue,
-      totalRevenueFromCustomers
+      totalOrdersCount,
+      totalRevenueFromCustomers,
     };
-  }, [enrichedCustomers, orders]);
+  }, [enrichedCustomers, totalOrdersRevenue, totalOrdersCount]);
 
+  // Carga bajo demanda de los últimos 500 tickets solo cuando el usuario pulsa "Sincronizar"
   const syncFromOrders = async () => {
-    const res = await syncCustomersFromOrders(orders);
+    const { data: recentOrders } = await supabase
+      .from('orders')
+      .select('id, customer_id, customer_name, customer_phone, total, items, created_at, sold_at')
+      .in('status', ['completed', 'paid', 'delivered', 'finalizado'])
+      .order('created_at', { ascending: false })
+      .limit(500);
+    const res = await syncCustomersFromOrders(recentOrders || []);
     await loadData();
     return res;
   };
@@ -116,7 +149,7 @@ export function useCustomers() {
   return {
     customers: enrichedCustomers,
     rawCustomers: customers,
-    orders,
+    orders: { length: totalOrdersCount },
     loading,
     error,
     summary,
@@ -124,6 +157,6 @@ export function useCustomers() {
     syncFromOrders,
     addCustomer,
     editCustomer,
-    removeCustomer
+    removeCustomer,
   };
 }

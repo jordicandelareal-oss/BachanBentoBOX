@@ -67,6 +67,7 @@ export default function BusinessAnalytics() {
   };
 
   const [orders, setOrders] = useState([]);
+  const [loadedFullHistory, setLoadedFullHistory] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeMainTab, setActiveMainTab] = useState(() => resolveAllowedMainTab(searchParams.get('tab')));
   const [period, setPeriod] = useState('today'); // today, 7d, 30d, all
@@ -111,20 +112,52 @@ export default function BusinessAnalytics() {
     setExpanded(prev => ({ ...prev, [section]: !prev[section] }));
   };
 
-  // ── Data Fetching ──────────────────────────────
+  // ── Data Fetching (acotado a 35 días por defecto; paginado por bloques de 1.000 si se solicita histórico completo) ──
+  const fetchOrdersWindow = async (loadAll = false) => {
+    const statuses = ['completed', 'paid', 'delivered', 'finalizado'];
+    const PAGE_SIZE = 1000;
+    const MAX_ROWS = loadAll ? 5000 : 2000;
+    const sinceIso = loadAll
+      ? null
+      : new Date(Date.now() - 35 * 24 * 60 * 60 * 1000).toISOString();
+
+    const collected = [];
+    for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
+      let q = supabase
+        .from('orders')
+        .select('*')
+        .in('status', statuses)
+        .order('created_at', { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1);
+
+      if (sinceIso) {
+        q = q.gte('created_at', sinceIso);
+      }
+
+      const { data, error } = await q;
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      collected.push(...data);
+      if (data.length < PAGE_SIZE) break;
+    }
+    return collected;
+  };
+
   useEffect(() => {
-    fetchData();
+    fetchData(false);
   }, []);
 
-  async function fetchData() {
+  useEffect(() => {
+    if (period === 'all' && !loadedFullHistory) {
+      fetchData(true);
+    }
+  }, [period, loadedFullHistory]);
+
+  async function fetchData(loadAll = loadedFullHistory) {
     setLoading(true);
     try {
-      const [ordersRes, menuRes, custRes] = await Promise.all([
-        supabase
-          .from('orders')
-          .select('*')
-          .in('status', ['completed', 'paid', 'delivered', 'finalizado'])
-          .order('created_at', { ascending: false }),
+      const [ordersData, menuRes, custRes] = await Promise.all([
+        fetchOrdersWindow(loadAll),
         supabase
           .from('menu_items')
           .select('*')
@@ -132,11 +165,11 @@ export default function BusinessAnalytics() {
         getCustomers()
       ]);
 
-      if (ordersRes.error) throw ordersRes.error;
       if (menuRes.error) throw menuRes.error;
 
-      console.log('📊 [Analytics] Órdenes recuperadas:', ordersRes.data?.length || 0);
-      setOrders(ordersRes.data || []);
+      console.log(`📊 [Analytics] Órdenes recuperadas (${loadAll ? 'histórico paginado' : 'últimos 35d'}):`, ordersData.length);
+      setOrders(ordersData);
+      if (loadAll) setLoadedFullHistory(true);
       setMenuItems(menuRes.data || []);
       if (custRes?.data) setCustomerList(custRes.data);
     } catch (err) {

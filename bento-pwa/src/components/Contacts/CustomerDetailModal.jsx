@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CUSTOMER_LANGUAGES } from '../../lib/customerService';
 import { validateSpanishTaxId } from '../../lib/fiscalUtils';
+import { supabase } from '../../lib/supabaseClient';
 import './CustomerDetailModal.css';
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
@@ -100,6 +101,34 @@ export default function CustomerDetailModal({
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
   const [nifError, setNifError] = useState('');
+  const [recentOrders, setRecentOrders] = useState([]);
+
+  // Carga bajo demanda de los últimos 30 tickets de este cliente
+  useEffect(() => {
+    if (!customer?.id) {
+      setRecentOrders([]);
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .rpc('get_customer_recent_orders', {
+        p_customer_id: customer.id,
+        p_name: customer.name || null,
+        p_phone: customer.phone || null,
+        p_limit: 30,
+      })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (!error && Array.isArray(data)) {
+          setRecentOrders(data);
+        } else {
+          setRecentOrders(Array.isArray(customer.stats?.orders) ? customer.stats.orders : []);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [customer?.id, customer?.name, customer?.phone]);
 
   useEffect(() => {
     if (!customer) return;
@@ -137,9 +166,9 @@ export default function CustomerDetailModal({
   if (!customer) return null;
 
   const stats = customer.stats || {};
-  const ordersList = Array.isArray(stats.orders) ? stats.orders : [];
+  const ordersList = recentOrders.length > 0 ? recentOrders : (Array.isArray(stats.orders) ? stats.orders : []);
   const totalSpent = Number(stats.totalSpent || 0);
-  const ordersCount = Number(stats.ordersCount || 0);
+  const ordersCount = Number(stats.ordersCount || ordersList.length || 0);
   const averageTicket = Number(stats.averageTicket || 0);
   const lastOrderDate = stats.lastOrderDate || null;
 
