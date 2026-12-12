@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
-import { Package, Plus, Save, ChevronRight, ChevronDown, LayoutGrid, Trash2, TrendingUp, TrendingDown, DollarSign, Target, Info, Carrot, CookingPot, CheckCircle2, Loader2, Clock, Calculator, BookOpen, Copy } from 'lucide-react';
+import { Package, Plus, Save, ChevronRight, ChevronDown, LayoutGrid, Trash2, TrendingUp, TrendingDown, DollarSign, Target, Info, Carrot, CookingPot, CheckCircle2, Loader2, Clock, Calculator, BookOpen, Copy, Sparkles } from 'lucide-react';
+import { translateRecipeToJapanese } from '../../lib/geminiClient';
+import { canUseNana } from '../../lib/staffPermissions';
 import PhotoSelector from '../Common/PhotoSelector';
 import SequentialSelector from '../Common/SequentialSelector';
 import NumPad from '../Common/NumPad';
@@ -38,10 +40,30 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
   } = useBentoMaker(recipe, 'bento');
   
   const { categories: prepCats } = usePrepCategories();
-  const { permissions } = useStaffSession();
+  const { activeStaff, permissions } = useStaffSession();
   const { t, isJa, getLocalizedName } = useLanguage();
   const canViewCosts = Boolean(permissions?.can_view_costs);
   const canEditRecipes = Boolean(permissions?.can_edit_recipes);
+  const nanaAllowed = canUseNana(activeStaff);
+  const [translatingJa, setTranslatingJa] = useState(false);
+
+  const handleTranslateWithNana = async () => {
+    if (!nanaAllowed || !bentoName?.trim() || translatingJa) return;
+    setTranslatingJa(true);
+    try {
+      const res = await translateRecipeToJapanese({
+        staffId: activeStaff?.id,
+        name: bentoName,
+        notes,
+      });
+      if (res?.name_ja) setNameJa(res.name_ja);
+      if (res?.description_ja && !descriptionJa) setDescriptionJa(res.description_ja);
+    } catch (err) {
+      alert(err.message || 'Error al traducir con Nana');
+    } finally {
+      setTranslatingJa(false);
+    }
+  };
   const bentoFamilyCats = useMemo(() => {
     const order = ['bentos', 'e-bentos', 'teishoku'];
     return (prepCats || [])
@@ -432,7 +454,32 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
             </div>
 
             <div>
-              <label className="form-label">🇯🇵 {t('common.japaneseNameLabel')} <span className="text-slate-400 font-normal">({t('common.optional')})</span></label>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <label className="form-label" style={{ marginBottom: 0 }}>🇯🇵 {t('common.japaneseNameLabel')} <span className="text-slate-400 font-normal">({t('common.optional')})</span></label>
+                {nanaAllowed && canEditRecipes && (
+                  <button
+                    type="button"
+                    onClick={handleTranslateWithNana}
+                    disabled={translatingJa || !bentoName?.trim()}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      border: '1px solid #38bdf8',
+                      background: '#f0f9ff',
+                      color: '#0369a1',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      cursor: translatingJa ? 'wait' : 'pointer',
+                    }}
+                  >
+                    {translatingJa ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                    <span>{t('nana.translateWithNana')}</span>
+                  </button>
+                )}
+              </div>
               <input
                 type="text"
                 value={nameJa}

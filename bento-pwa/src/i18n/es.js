@@ -214,6 +214,13 @@ const es = {
     cancelAction: 'Cancelar',
     actionSaved: 'Guardado correctamente y sincronizado.',
     scanDeliveryNote: 'Escanear Albarán',
+    quickBriefing: '☀️ Briefing de Hoy',
+    quickBriefingPrompt: 'Dame el briefing de apertura de hoy: reservas, alergias, stock bajo mínimo y platos en 86.',
+    quickPriceImpact: '📈 Impacto Subidas',
+    quickPriceImpactPrompt: 'Analiza las últimas subidas de precios de insumos y qué platos pierden margen.',
+    quickAuditCash: '⚖️ Auditar Cierres Z',
+    quickAuditCashPrompt: 'Audita los últimos cierres de caja Z (descuadres) y tickets anulados recientes.',
+    translateWithNana: 'Traducir con Nana',
   },
 
   courses: {

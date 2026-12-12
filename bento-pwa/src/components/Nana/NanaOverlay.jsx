@@ -138,6 +138,17 @@ export default function NanaOverlay({
         </>
       );
     }
+    if (act.type === 'log_waste') {
+      return (
+        <>
+          <div className="nana-action-title">🗑️ Registrar Merma: {act.ingredient_name}</div>
+          <div className="nana-action-detail">
+            Descontar: -{act.quantity} {act.unit} (Stock actual: {act.current_stock} {act.unit})
+          </div>
+          {act.reason && <div className="nana-action-reason">{act.reason}</div>}
+        </>
+      );
+    }
     return <div className="nana-action-title">{act.type}</div>;
   };
 
@@ -242,6 +253,32 @@ export default function NanaOverlay({
         </div>
 
         <div className="input-group">
+          {!isVisionActive && !isListening && !isThinking && (
+            <div className="nana-quick-chips">
+              <button
+                type="button"
+                className="nana-quick-chip"
+                onClick={() => handleSend(t('nana.quickBriefingPrompt'))}
+              >
+                {t('nana.quickBriefing')}
+              </button>
+              <button
+                type="button"
+                className="nana-quick-chip"
+                onClick={() => handleSend(t('nana.quickPriceImpactPrompt'))}
+              >
+                {t('nana.quickPriceImpact')}
+              </button>
+              <button
+                type="button"
+                className="nana-quick-chip"
+                onClick={() => handleSend(t('nana.quickAuditCashPrompt'))}
+              >
+                {t('nana.quickAuditCash')}
+              </button>
+            </div>
+          )}
+
           {!isListening && !isThinking && (
             <div className="text-input-container">
               <button

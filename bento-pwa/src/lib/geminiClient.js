@@ -87,3 +87,15 @@ export async function executeNanaAction({ staffId, action }) {
     action,
   });
 }
+
+/**
+ * Traduce nombre y notas de una receta/plato al japonés culinario real.
+ */
+export async function translateRecipeToJapanese({ staffId, name, notes = '' }) {
+  return await invokeNana({
+    mode: 'translate_recipe_ja',
+    staffId,
+    name,
+    notes,
+  });
+}

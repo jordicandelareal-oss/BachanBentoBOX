@@ -213,6 +213,13 @@ const ja = {
     cancelAction: 'キャンセル',
     actionSaved: '保存して同期しました。',
     scanDeliveryNote: '納品書スキャン',
+    quickBriefing: '☀️ 本日のブリーフィング',
+    quickBriefingPrompt: '本日の予約状況（人数・アレルギー）、在庫不足、86メニューをまとめて教えてください。',
+    quickPriceImpact: '📈 値上げ影響分析',
+    quickPriceImpactPrompt: '最近の仕入単価上昇と、原価率・利益への影響があるメニューを分析してください。',
+    quickAuditCash: '⚖️ レジ精査 (Z精算)',
+    quickAuditCashPrompt: '直近のレジ締め(Z精算)の過不足や取消伝票を確認してください。',
+    translateWithNana: 'Nanaで日本語翻訳',
   },
 
   courses: {

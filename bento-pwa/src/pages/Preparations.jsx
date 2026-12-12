@@ -8,7 +8,9 @@ import { useMenuCategories } from '../hooks/useMenuCategories';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
 import { useLanguage } from '../i18n/LanguageContext';
-import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, ChevronDown, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen, Copy } from 'lucide-react';
+import { Utensils, Package, Plus, X, Save, ArrowLeft, ChevronRight, ChevronDown, LayoutGrid, List, Scale, Trash2, Search, AlertCircle, ChefHat, CheckCircle2, Camera, CookingPot, Loader2, Store, TrendingUp, TrendingDown, Tag, Eye, EyeOff, ArrowUpDown, Maximize2, Clock, Flame, Wrench, BookOpen, Copy, Sparkles } from 'lucide-react';
+import { translateRecipeToJapanese } from '../lib/geminiClient';
+import { canUseNana } from '../lib/staffPermissions';
 import SequentialSelector from '../components/Common/SequentialSelector';
 import PhotoSelector from '../components/Common/PhotoSelector';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
@@ -170,7 +172,27 @@ export function Preparations({ mode = 'elaboraciones' }) {
   const { categories: prepCats, reorderCategories: reorderPrepCategories } = usePrepCategories();
   const { categories: menuCats } = useMenuCategories();
   const { operationsUxConfig } = useAppSettings();
-  const { permissions } = useStaffSession();
+  const { activeStaff, permissions } = useStaffSession();
+  const nanaAllowed = canUseNana(activeStaff);
+  const [translatingJa, setTranslatingJa] = useState(false);
+
+  const handleTranslateWithNana = async () => {
+    if (!nanaAllowed || !bentoName?.trim() || translatingJa) return;
+    setTranslatingJa(true);
+    try {
+      const res = await translateRecipeToJapanese({
+        staffId: activeStaff?.id,
+        name: bentoName,
+        notes,
+      });
+      if (res?.name_ja) setNameJa(res.name_ja);
+      if (res?.description_ja && !descriptionJa) setDescriptionJa(res.description_ja);
+    } catch (err) {
+      alert(err.message || 'Error al traducir con Nana');
+    } finally {
+      setTranslatingJa(false);
+    }
+  };
   const { t, isJa, getLocalizedName, translateCategory } = useLanguage();
   const canViewCosts = Boolean(permissions?.can_view_costs);
   const canEditRecipes = Boolean(permissions?.can_edit_recipes);
@@ -990,7 +1012,27 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
   
   const initialCost = recipe?.cost_per_portion || 0;
   const { costingConfig, businessConfig } = useAppSettings();
-  const { permissions } = useStaffSession();
+  const { activeStaff, permissions } = useStaffSession();
+  const nanaAllowed = canUseNana(activeStaff);
+  const [translatingJa, setTranslatingJa] = useState(false);
+
+  const handleTranslateWithNana = async () => {
+    if (!nanaAllowed || !bentoName?.trim() || translatingJa) return;
+    setTranslatingJa(true);
+    try {
+      const res = await translateRecipeToJapanese({
+        staffId: activeStaff?.id,
+        name: bentoName,
+        notes,
+      });
+      if (res?.name_ja) setNameJa(res.name_ja);
+      if (res?.description_ja && !descriptionJa) setDescriptionJa(res.description_ja);
+    } catch (err) {
+      alert(err.message || 'Error al traducir con Nana');
+    } finally {
+      setTranslatingJa(false);
+    }
+  };
   const canViewCosts = Boolean(permissions?.can_view_costs);
   const canEditRecipes = Boolean(permissions?.can_edit_recipes);
   const targetMarginPct = Number(costingConfig?.targetMarginPct ?? 70);
@@ -1430,9 +1472,34 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
             </div>
 
             <div className="form-group mb-4">
-              <label className="form-label">
-                🇯🇵 {t('common.japaneseNameLabel')} <span className="text-slate-400 font-normal">({t('common.optional')})</span>
-              </label>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
+                <label className="form-label" style={{ marginBottom: 0 }}>
+                  🇯🇵 {t('common.japaneseNameLabel')} <span className="text-slate-400 font-normal">({t('common.optional')})</span>
+                </label>
+                {nanaAllowed && canEditRecipes && (
+                  <button
+                    type="button"
+                    onClick={handleTranslateWithNana}
+                    disabled={translatingJa || !bentoName?.trim()}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      border: '1px solid #38bdf8',
+                      background: '#f0f9ff',
+                      color: '#0369a1',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      cursor: translatingJa ? 'wait' : 'pointer',
+                    }}
+                  >
+                    {translatingJa ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                    <span>{t('nana.translateWithNana')}</span>
+                  </button>
+                )}
+              </div>
               <input
                 type="text"
                 value={nameJa}
