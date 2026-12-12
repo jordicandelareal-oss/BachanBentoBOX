@@ -1,0 +1,906 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Plus,
+  FileText,
+  Upload,
+  Sparkles,
+  Loader2,
+  X,
+  CheckCircle2,
+  Trash2,
+  Edit3,
+  ExternalLink,
+  Layers,
+  AlertCircle,
+} from 'lucide-react';
+import { supabase } from '../../lib/supabaseClient';
+import { useStaffSession } from '../../hooks/useStaffSession';
+import { useLanguage } from '../../i18n/LanguageContext';
+import { canUseNana } from '../../lib/staffPermissions';
+import { scanSupplierInvoiceWithNana } from '../../lib/geminiClient';
+import { compressImage, blobToBase64 } from '../../lib/imageUtils';
+
+const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
+
+const EMPTY_FORM = {
+  id: null,
+  document_type: 'factura',
+  supplier_id: '',
+  supplier_name: '',
+  invoice_number: '',
+  issue_date: new Date().toISOString().slice(0, 10),
+  due_date: '',
+  base_amount: '',
+  vat_rate: '10',
+  vat_amount: '',
+  total_amount: '',
+  status: 'pendiente',
+  payment_method: 'transferencia',
+  attachment_url: '',
+  attachment_name: '',
+  notes: '',
+};
+
+export default function SupplierInvoicesTab({ providers = [] }) {
+  const { activeStaff, permissions } = useStaffSession();
+  const { t } = useLanguage();
+  const canViewPrices = Boolean(permissions?.can_view_costs);
+  const nanaAllowed = canUseNana(activeStaff);
+
+  const [invoices, setInvoices] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Filtros
+  const [filterProvider, setFilterProvider] = useState('ALL');
+  const [filterType, setFilterType] = useState('ALL');
+  const [filterStatus, setFilterStatus] = useState('ALL');
+  const [filterMonth, setFilterMonth] = useState('');
+
+  // Selección para agrupar albaranes
+  const [selectedDeliveryIds, setSelectedDeliveryIds] = useState(() => new Set());
+  const [consolidatingIds, setConsolidatingIds] = useState([]);
+
+  // Modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [localFileData, setLocalFileData] = useState(null); // { base64, mimeType }
+  const [scanningAi, setScanningAi] = useState(false);
+
+  const fetchInvoices = async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from('supplier_invoices')
+      .select('*')
+      .order('issue_date', { ascending: false })
+      .order('created_at', { ascending: false });
+    if (!error) setInvoices(data || []);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchInvoices();
+  }, []);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const currentMonth = todayIso.slice(0, 7);
+
+  // KPIs contables (excluye albaranes ya agrupados en factura mensual para no duplicar gasto)
+  const kpis = useMemo(() => {
+    let monthTotal = 0;
+    let pendingTotal = 0;
+    let overdueTotal = 0;
+    let unbilledDeliveries = 0;
+
+    for (const inv of invoices) {
+      const isGroupedChild = inv.document_type === 'albaran' && Boolean(inv.parent_invoice_id);
+      if (inv.document_type === 'albaran' && !inv.parent_invoice_id) {
+        unbilledDeliveries += 1;
+      }
+      if (isGroupedChild) continue;
+
+      const amt = Number(inv.total_amount || 0);
+      if (String(inv.issue_date || '').startsWith(currentMonth)) {
+        monthTotal += amt;
+      }
+      const isOverdue =
+        inv.status === 'vencida' ||
+        (inv.status === 'pendiente' && inv.due_date && inv.due_date < todayIso);
+      if (isOverdue) {
+        overdueTotal += amt;
+      } else if (inv.status === 'pendiente') {
+        pendingTotal += amt;
+      }
+    }
+    return { monthTotal, pendingTotal, overdueTotal, unbilledDeliveries };
+  }, [invoices, currentMonth, todayIso]);
+
+  const filtered = useMemo(() => {
+    return invoices.filter((inv) => {
+      if (filterProvider !== 'ALL' && inv.supplier_id !== filterProvider && inv.supplier_name !== filterProvider) return false;
+      if (filterType !== 'ALL' && inv.document_type !== filterType) return false;
+      const effectiveStatus =
+        inv.status === 'pendiente' && inv.due_date && inv.due_date < todayIso ? 'vencida' : inv.status;
+      if (filterStatus !== 'ALL' && effectiveStatus !== filterStatus) return false;
+      if (filterMonth && !String(inv.issue_date || '').startsWith(filterMonth)) return false;
+      return true;
+    });
+  }, [invoices, filterProvider, filterType, filterStatus, filterMonth, todayIso]);
+
+  // Albaranes seleccionados para consolidar
+  const selectedDeliveries = useMemo(
+    () => invoices.filter((i) => selectedDeliveryIds.has(i.id)),
+    [invoices, selectedDeliveryIds]
+  );
+
+  const canConsolidate = useMemo(() => {
+    if (selectedDeliveries.length === 0) return false;
+    const keys = new Set(selectedDeliveries.map((d) => d.supplier_id || d.supplier_name));
+    return keys.size === 1;
+  }, [selectedDeliveries]);
+
+  const openNewModal = () => {
+    setConsolidatingIds([]);
+    setLocalFileData(null);
+    setForm({ ...EMPTY_FORM, issue_date: todayIso });
+    setModalOpen(true);
+  };
+
+  const openEditModal = (inv) => {
+    setConsolidatingIds([]);
+    setLocalFileData(null);
+    setForm({
+      id: inv.id,
+      document_type: inv.document_type || 'factura',
+      supplier_id: inv.supplier_id || '',
+      supplier_name: inv.supplier_name || '',
+      invoice_number: inv.invoice_number || '',
+      issue_date: inv.issue_date || todayIso,
+      due_date: inv.due_date || '',
+      base_amount: String(inv.base_amount ?? ''),
+      vat_rate: String(inv.vat_rate ?? '10'),
+      vat_amount: String(inv.vat_amount ?? ''),
+      total_amount: String(inv.total_amount ?? ''),
+      status: inv.status || 'pendiente',
+      payment_method: inv.payment_method || 'transferencia',
+      attachment_url: inv.attachment_url || '',
+      attachment_name: inv.attachment_name || '',
+      notes: inv.notes || '',
+    });
+    setModalOpen(true);
+  };
+
+  const handleConsolidateDeliveries = () => {
+    if (!canConsolidate) return;
+    const first = selectedDeliveries[0];
+    const sumBase = selectedDeliveries.reduce((s, d) => s + Number(d.base_amount || 0), 0);
+    const sumVat = selectedDeliveries.reduce((s, d) => s + Number(d.vat_amount || 0), 0);
+    const sumTotal = selectedDeliveries.reduce((s, d) => s + Number(d.total_amount || 0), 0);
+    const docsList = selectedDeliveries.map((d) => d.invoice_number).join(', ');
+
+    setConsolidatingIds(selectedDeliveries.map((d) => d.id));
+    setLocalFileData(null);
+    setForm({
+      ...EMPTY_FORM,
+      document_type: 'factura',
+      supplier_id: first.supplier_id || '',
+      supplier_name: first.supplier_name || '',
+      invoice_number: '',
+      issue_date: todayIso,
+      base_amount: sumBase.toFixed(2),
+      vat_rate: sumBase > 0 ? String(Math.round((sumVat / sumBase) * 100)) : '10',
+      vat_amount: sumVat.toFixed(2),
+      total_amount: sumTotal.toFixed(2),
+      notes: `Agrupa albaranes: ${docsList}`,
+    });
+    setModalOpen(true);
+  };
+
+  // Cálculo bidireccional Base <-> IVA <-> Total
+  const handleBaseOrRateChange = (nextBase, nextRate) => {
+    const b = parseFloat(nextBase);
+    const r = parseFloat(nextRate);
+    if (!Number.isFinite(b)) {
+      setForm((prev) => ({ ...prev, base_amount: nextBase, vat_rate: nextRate }));
+      return;
+    }
+    if (nextRate === 'mixto') {
+      const vat = parseFloat(form.vat_amount) || 0;
+      setForm((prev) => ({
+        ...prev,
+        base_amount: nextBase,
+        vat_rate: '0',
+        total_amount: (b + vat).toFixed(2),
+      }));
+      return;
+    }
+    const rateNum = Number.isFinite(r) ? r : 0;
+    const vat = b * (rateNum / 100);
+    setForm((prev) => ({
+      ...prev,
+      base_amount: nextBase,
+      vat_rate: nextRate,
+      vat_amount: vat.toFixed(2),
+      total_amount: (b + vat).toFixed(2),
+    }));
+  };
+
+  const handleTotalChange = (nextTotal) => {
+    const tot = parseFloat(nextTotal);
+    const rate = parseFloat(form.vat_rate);
+    if (!Number.isFinite(tot) || !Number.isFinite(rate)) {
+      setForm((prev) => ({ ...prev, total_amount: nextTotal }));
+      return;
+    }
+    const base = tot / (1 + rate / 100);
+    const vat = tot - base;
+    setForm((prev) => ({
+      ...prev,
+      total_amount: nextTotal,
+      base_amount: base.toFixed(2),
+      vat_amount: vat.toFixed(2),
+    }));
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingFile(true);
+    try {
+      let uploadBlob = file;
+      let mimeType = file.type || 'application/octet-stream';
+      if (mimeType.startsWith('image/')) {
+        uploadBlob = await compressImage(file);
+        mimeType = 'image/jpeg';
+      }
+      const b64 = await blobToBase64(uploadBlob);
+      setLocalFileData({ base64: b64, mimeType });
+
+      const ext = mimeType === 'application/pdf' ? 'pdf' : 'jpg';
+      const safeName = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      const { error: upErr } = await supabase.storage
+        .from('supplier-invoices')
+        .upload(safeName, uploadBlob, { contentType: mimeType, upsert: true });
+
+      if (upErr) throw upErr;
+
+      const { data: pub } = supabase.storage.from('supplier-invoices').getPublicUrl(safeName);
+      setForm((prev) => ({
+        ...prev,
+        attachment_url: pub?.publicUrl || '',
+        attachment_name: file.name,
+      }));
+    } catch (err) {
+      alert('Error subiendo archivo: ' + (err.message || err));
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  const handleNanaAutocomplete = async () => {
+    if (!nanaAllowed || !localFileData?.base64) return;
+    setScanningAi(true);
+    try {
+      const res = await scanSupplierInvoiceWithNana({
+        staffId: activeStaff?.id,
+        fileBase64: localFileData.base64,
+        mimeType: localFileData.mimeType,
+      });
+      const ext = res?.extracted || {};
+      setForm((prev) => ({
+        ...prev,
+        document_type: ext.document_type === 'albaran' ? 'albaran' : 'factura',
+        supplier_id: res.matched_provider_id || prev.supplier_id,
+        supplier_name: res.matched_provider_name || ext.supplier_name || prev.supplier_name,
+        invoice_number: ext.invoice_number || prev.invoice_number,
+        issue_date: ext.issue_date || prev.issue_date,
+        due_date: ext.due_date || prev.due_date,
+        base_amount: ext.base_amount !== undefined && ext.base_amount !== null ? Number(ext.base_amount).toFixed(2) : prev.base_amount,
+        vat_rate: ext.vat_rate !== undefined && ext.vat_rate !== null ? String(ext.vat_rate) : prev.vat_rate,
+        vat_amount: ext.vat_amount !== undefined && ext.vat_amount !== null ? Number(ext.vat_amount).toFixed(2) : prev.vat_amount,
+        total_amount: ext.total_amount !== undefined && ext.total_amount !== null ? Number(ext.total_amount).toFixed(2) : prev.total_amount,
+      }));
+    } catch (err) {
+      alert('Error leyendo documento con Nana IA: ' + (err.message || err));
+    } finally {
+      setScanningAi(false);
+    }
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    const provObj = providers.find((p) => p.id === form.supplier_id);
+    const resolvedName = (provObj?.name || form.supplier_name || '').trim();
+    if (!resolvedName || !form.invoice_number.trim()) {
+      alert('Indica proveedor y número de documento.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const payload = {
+        document_type: form.document_type,
+        supplier_id: form.supplier_id || null,
+        supplier_name: resolvedName,
+        invoice_number: form.invoice_number.trim(),
+        issue_date: form.issue_date || todayIso,
+        due_date: form.due_date || null,
+        base_amount: parseFloat(form.base_amount) || 0,
+        vat_rate: parseFloat(form.vat_rate) || 0,
+        vat_amount: parseFloat(form.vat_amount) || 0,
+        total_amount: parseFloat(form.total_amount) || 0,
+        status: form.status,
+        payment_method: form.payment_method,
+        attachment_url: form.attachment_url || null,
+        attachment_name: form.attachment_name || null,
+        notes: form.notes || null,
+        updated_at: new Date().toISOString(),
+      };
+
+      let savedId = form.id;
+      if (form.id) {
+        const { error } = await supabase.from('supplier_invoices').update(payload).eq('id', form.id);
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase.from('supplier_invoices').insert([payload]).select('id').single();
+        if (error) throw error;
+        savedId = data?.id;
+      }
+
+      if (consolidatingIds.length > 0 && savedId) {
+        await supabase
+          .from('supplier_invoices')
+          .update({ parent_invoice_id: savedId })
+          .in('id', consolidatingIds);
+        setSelectedDeliveryIds(new Set());
+        setConsolidatingIds([]);
+      }
+
+      setModalOpen(false);
+      await fetchInvoices();
+    } catch (err) {
+      alert('Error guardando documento: ' + (err.message || err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTogglePaid = async (inv) => {
+    const next = inv.status === 'pagada' ? 'pendiente' : 'pagada';
+    await supabase.from('supplier_invoices').update({ status: next, updated_at: new Date().toISOString() }).eq('id', inv.id);
+    fetchInvoices();
+  };
+
+  const handleDelete = async (inv) => {
+    if (!window.confirm(`¿Eliminar ${inv.document_type} ${inv.invoice_number}?`)) return;
+    await supabase.from('supplier_invoices').delete().eq('id', inv.id);
+    fetchInvoices();
+  };
+
+  const toggleDeliveryCheck = (id) => {
+    setSelectedDeliveryIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* KPIs superiores */}
+      {canViewPrices && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px 16px' }}>
+            <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 700 }}>{t('invoices.kpiMonth')}</div>
+            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>{fmtEur(kpis.monthTotal)}</div>
+          </div>
+          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px 16px' }}>
+            <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 700 }}>{t('invoices.kpiPending')}</div>
+            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#b45309', marginTop: '4px' }}>{fmtEur(kpis.pendingTotal)}</div>
+          </div>
+          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px 16px' }}>
+            <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 700 }}>{t('invoices.kpiOverdue')}</div>
+            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#b91c1c', marginTop: '4px' }}>{fmtEur(kpis.overdueTotal)}</div>
+          </div>
+          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px 16px' }}>
+            <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 700 }}>{t('invoices.kpiUnbilled')}</div>
+            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0369a1', marginTop: '4px' }}>{kpis.unbilledDeliveries}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Barra de filtros y acciones */}
+      <div
+        style={{
+          background: '#ffffff',
+          border: '1px solid #e2e8f0',
+          borderRadius: '16px',
+          padding: '14px 16px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '10px',
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+          <select value={filterProvider} onChange={(e) => setFilterProvider(e.target.value)} style={{ padding: '7px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.83rem' }}>
+            <option value="ALL">{t('purchases.allProviders')}</option>
+            {providers.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+
+          <select value={filterType} onChange={(e) => setFilterType(e.target.value)} style={{ padding: '7px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.83rem' }}>
+            <option value="ALL">{t('invoices.allTypes')}</option>
+            <option value="factura">{t('invoices.typeInvoice')}</option>
+            <option value="albaran">{t('invoices.typeDelivery')}</option>
+          </select>
+
+          <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ padding: '7px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.83rem' }}>
+            <option value="ALL">{t('invoices.allStatuses')}</option>
+            <option value="pendiente">{t('invoices.statusPending')}</option>
+            <option value="pagada">{t('invoices.statusPaid')}</option>
+            <option value="vencida">{t('invoices.statusOverdue')}</option>
+          </select>
+
+          <input
+            type="month"
+            value={filterMonth}
+            onChange={(e) => setFilterMonth(e.target.value)}
+            style={{ padding: '6px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '0.83rem' }}
+          />
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {selectedDeliveryIds.size > 0 && (
+            <button
+              type="button"
+              disabled={!canConsolidate}
+              onClick={handleConsolidateDeliveries}
+              title={!canConsolidate ? 'Selecciona albaranes del mismo proveedor' : ''}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 14px',
+                borderRadius: '10px',
+                border: 'none',
+                background: canConsolidate ? '#0369a1' : '#94a3b8',
+                color: '#fff',
+                fontWeight: 800,
+                fontSize: '0.82rem',
+                cursor: canConsolidate ? 'pointer' : 'not-allowed',
+              }}
+            >
+              <Layers size={15} />
+              <span>{t('invoices.consolidateBtn')} ({selectedDeliveryIds.size})</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={openNewModal}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '9px 16px',
+              borderRadius: '10px',
+              border: 'none',
+              background: '#0f172a',
+              color: '#fff',
+              fontWeight: 800,
+              fontSize: '0.84rem',
+              cursor: 'pointer',
+            }}
+          >
+            <Plus size={16} />
+            <span>{t('invoices.newBtn')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Tabla de Facturas y Albaranes */}
+      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', overflow: 'hidden' }}>
+        {loading ? (
+          <div style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>Cargando facturas y albaranes...</div>
+        ) : filtered.length === 0 ? (
+          <div style={{ padding: '36px', textAlign: 'center', color: '#64748b', fontSize: '0.9rem' }}>
+            {t('invoices.emptyState')}
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+              <thead>
+                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
+                  <th style={{ padding: '11px 12px', width: '36px' }}></th>
+                  <th style={{ padding: '11px 12px' }}>{t('invoices.colDate')}</th>
+                  <th style={{ padding: '11px 12px' }}>{t('invoices.colType')}</th>
+                  <th style={{ padding: '11px 12px' }}>{t('invoices.colProvider')}</th>
+                  <th style={{ padding: '11px 12px' }}>{t('invoices.colNumber')}</th>
+                  {canViewPrices && <th style={{ padding: '11px 12px' }}>{t('invoices.colBase')}</th>}
+                  {canViewPrices && <th style={{ padding: '11px 12px' }}>{t('invoices.colVat')}</th>}
+                  {canViewPrices && <th style={{ padding: '11px 12px' }}>{t('invoices.colTotal')}</th>}
+                  <th style={{ padding: '11px 12px' }}>{t('invoices.colDue')}</th>
+                  <th style={{ padding: '11px 12px' }}>{t('invoices.colStatus')}</th>
+                  <th style={{ padding: '11px 12px' }}>{t('invoices.colAttachment')}</th>
+                  <th style={{ padding: '11px 12px', textAlign: 'right' }}>{t('invoices.colActions')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((inv) => {
+                  const isDelivery = inv.document_type === 'albaran';
+                  const canCheck = isDelivery && !inv.parent_invoice_id;
+                  const effectiveStatus =
+                    inv.status === 'pendiente' && inv.due_date && inv.due_date < todayIso ? 'vencida' : inv.status;
+
+                  const statusColors =
+                    effectiveStatus === 'pagada'
+                      ? { bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', label: t('invoices.statusPaid') }
+                      : effectiveStatus === 'vencida'
+                      ? { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca', label: t('invoices.statusOverdue') }
+                      : { bg: '#fffbeb', color: '#b45309', border: '#fde68a', label: t('invoices.statusPending') };
+
+                  return (
+                    <tr key={inv.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '11px 12px' }}>
+                        {canCheck && (
+                          <input
+                            type="checkbox"
+                            checked={selectedDeliveryIds.has(inv.id)}
+                            onChange={() => toggleDeliveryCheck(inv.id)}
+                          />
+                        )}
+                      </td>
+                      <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>{inv.issue_date}</td>
+                      <td style={{ padding: '11px 12px' }}>
+                        <span
+                          style={{
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            fontSize: '0.74rem',
+                            fontWeight: 800,
+                            background: isDelivery ? '#eff6ff' : '#f1f5f9',
+                            color: isDelivery ? '#1d4ed8' : '#0f172a',
+                          }}
+                        >
+                          {isDelivery ? t('invoices.typeDelivery') : t('invoices.typeInvoice')}
+                        </span>
+                        {inv.parent_invoice_id && (
+                          <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '2px' }}>Agrupado</div>
+                        )}
+                      </td>
+                      <td style={{ padding: '11px 12px', fontWeight: 700, color: '#0f172a' }}>{inv.supplier_name}</td>
+                      <td style={{ padding: '11px 12px', fontFamily: 'monospace' }}>{inv.invoice_number}</td>
+                      {canViewPrices && <td style={{ padding: '11px 12px' }}>{fmtEur(inv.base_amount)}</td>}
+                      {canViewPrices && <td style={{ padding: '11px 12px', color: '#64748b' }}>{fmtEur(inv.vat_amount)} ({inv.vat_rate}%)</td>}
+                      {canViewPrices && <td style={{ padding: '11px 12px', fontWeight: 800 }}>{fmtEur(inv.total_amount)}</td>}
+                      <td style={{ padding: '11px 12px', whiteSpace: 'nowrap', color: '#64748b' }}>{inv.due_date || '—'}</td>
+                      <td style={{ padding: '11px 12px' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePaid(inv)}
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            border: `1px solid ${statusColors.border}`,
+                            background: statusColors.bg,
+                            color: statusColors.color,
+                            fontSize: '0.75rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {statusColors.label}
+                        </button>
+                      </td>
+                      <td style={{ padding: '11px 12px' }}>
+                        {inv.attachment_url ? (
+                          <a
+                            href={inv.attachment_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0284c7', fontWeight: 700, textDecoration: 'none' }}
+                          >
+                            <FileText size={15} />
+                            <ExternalLink size={12} />
+                          </a>
+                        ) : (
+                          <span style={{ color: '#cbd5e1' }}>—</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(inv)}
+                          style={{ background: 'none', border: 'none', color: '#475569', cursor: 'pointer', padding: '4px 6px' }}
+                          title="Editar"
+                        >
+                          <Edit3 size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(inv)}
+                          style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '4px 6px' }}
+                          title="Eliminar"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Modal Nueva / Editar Factura o Albarán */}
+      {modalOpen && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10200,
+            background: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={() => setModalOpen(false)}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '20px',
+              width: '100%',
+              maxWidth: '680px',
+              maxHeight: '92vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.35)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ padding: '16px 20px', background: '#0f172a', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 800, fontSize: '1rem' }}>
+                {form.id ? t('invoices.editTitle') : t('invoices.newTitle')}
+              </span>
+              <button type="button" onClick={() => setModalOpen(false)} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff', width: '32px', height: '32px', borderRadius: '8px', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {/* Tipo Documento */}
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {['factura', 'albaran'].map((dt) => (
+                  <button
+                    key={dt}
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, document_type: dt }))}
+                    style={{
+                      flex: 1,
+                      padding: '10px',
+                      borderRadius: '10px',
+                      border: `2px solid ${form.document_type === dt ? '#0f172a' : '#e2e8f0'}`,
+                      background: form.document_type === dt ? '#0f172a' : '#f8fafc',
+                      color: form.document_type === dt ? '#fff' : '#334155',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {dt === 'factura' ? `🧾 ${t('invoices.typeInvoice')}` : `📄 ${t('invoices.typeDelivery')}`}
+                  </button>
+                ))}
+              </div>
+
+              {/* Subida de PDF / Foto + Botón Nana IA */}
+              <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#f8fafc', border: '1px dashed #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: '10px', background: '#fff', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer' }}>
+                  {uploadingFile ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                  <span>{form.attachment_name || t('invoices.uploadAttachment')}</span>
+                  <input type="file" accept="application/pdf,image/*" style={{ display: 'none' }} onChange={handleFileUpload} />
+                </label>
+
+                {nanaAllowed && (
+                  <button
+                    type="button"
+                    disabled={!localFileData?.base64 || scanningAi}
+                    onClick={handleNanaAutocomplete}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      background: localFileData?.base64 ? '#0284c7' : '#cbd5e1',
+                      color: '#fff',
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      cursor: localFileData?.base64 ? 'pointer' : 'not-allowed',
+                    }}
+                  >
+                    {scanningAi ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                    <span>{t('invoices.nanaAutocomplete')}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Proveedor y Nº Documento */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colProvider')}</label>
+                  <select
+                    value={form.supplier_id}
+                    onChange={(e) => {
+                      const p = providers.find((x) => x.id === e.target.value);
+                      setForm((prev) => ({
+                        ...prev,
+                        supplier_id: e.target.value,
+                        supplier_name: p?.name || prev.supplier_name,
+                      }));
+                    }}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  >
+                    <option value="">— Seleccionar proveedor —</option>
+                    {providers.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colNumber')} *</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.invoice_number}
+                    onChange={(e) => setForm((p) => ({ ...p, invoice_number: e.target.value }))}
+                    placeholder="Ej: FAC-2026-0041"
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  />
+                </div>
+              </div>
+
+              {/* Fechas */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colDate')}</label>
+                  <input
+                    type="date"
+                    required
+                    value={form.issue_date}
+                    onChange={(e) => setForm((p) => ({ ...p, issue_date: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colDue')}</label>
+                  <input
+                    type="date"
+                    value={form.due_date}
+                    onChange={(e) => setForm((p) => ({ ...p, due_date: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  />
+                </div>
+              </div>
+
+              {/* Desglose Base + IVA + Total */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px 1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colBase')} (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.base_amount}
+                    onChange={(e) => handleBaseOrRateChange(e.target.value, form.vat_rate)}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontWeight: 700 }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>% IVA</label>
+                  <select
+                    value={form.vat_rate}
+                    onChange={(e) => handleBaseOrRateChange(form.base_amount, e.target.value)}
+                    style={{ width: '100%', padding: '9px 8px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  >
+                    <option value="10">10%</option>
+                    <option value="21">21%</option>
+                    <option value="4">4%</option>
+                    <option value="0">0% / Mixto</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Cuota IVA (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.vat_amount}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value) || 0;
+                      const b = parseFloat(form.base_amount) || 0;
+                      setForm((p) => ({ ...p, vat_amount: e.target.value, total_amount: (b + v).toFixed(2) }));
+                    }}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Total (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.total_amount}
+                    onChange={(e) => handleTotalChange(e.target.value)}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #0f172a', fontWeight: 800 }}
+                  />
+                </div>
+              </div>
+
+              {/* Estado y Método de pago */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colStatus')}</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  >
+                    <option value="pendiente">{t('invoices.statusPending')}</option>
+                    <option value="pagada">{t('invoices.statusPaid')}</option>
+                    <option value="vencida">{t('invoices.statusOverdue')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.paymentMethod')}</label>
+                  <select
+                    value={form.payment_method}
+                    onChange={(e) => setForm((p) => ({ ...p, payment_method: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  >
+                    <option value="transferencia">Transferencia</option>
+                    <option value="domiciliacion">Domiciliación</option>
+                    <option value="tarjeta">Tarjeta</option>
+                    <option value="efectivo">Efectivo</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Notas</label>
+                <input
+                  type="text"
+                  value={form.notes}
+                  onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+                  placeholder="Observaciones opcionales..."
+                  style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '8px', borderTop: '1px solid #e2e8f0' }}>
+                <button type="button" onClick={() => setModalOpen(false)} style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700 }}>
+                  {t('nana.cancelAction')}
+                </button>
+                <button type="submit" disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 18px', borderRadius: '10px', border: 'none', background: '#0f172a', color: '#fff', fontWeight: 800 }}>
+                  {saving ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+                  <span>Guardar Documento</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}

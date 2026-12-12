@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { supabase } from '../../lib/supabaseClient';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -62,6 +63,34 @@ export default function FinancialControlPanel({ orders = [], menuItems = [] }) {
   const [draft, setDraft] = useState(settings);
   const [changeNote, setChangeNote] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [supplierInvoices, setSupplierInvoices] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    supabase
+      .from('supplier_invoices')
+      .select('id, document_type, parent_invoice_id, base_amount, total_amount, issue_date')
+      .then(({ data }) => {
+        if (active && Array.isArray(data)) setSupplierInvoices(data);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const invoicedPurchases = useMemo(() => {
+    const startStr = metrics?.realPeriod?.startDate ? new Date(metrics.realPeriod.startDate).toISOString().slice(0, 10) : null;
+    const endStr = metrics?.realPeriod?.endDate ? new Date(metrics.realPeriod.endDate).toISOString().slice(0, 10) : null;
+    let baseSum = 0;
+    let count = 0;
+    for (const inv of supplierInvoices) {
+      if (inv.document_type === 'albaran' && inv.parent_invoice_id) continue;
+      const d = String(inv.issue_date || '');
+      if (startStr && d < startStr) continue;
+      if (endStr && d > endStr) continue;
+      baseSum += Number(inv.base_amount || 0);
+      count += 1;
+    }
+    return { baseSum, count };
+  }, [supplierInvoices, metrics]);
 
   // Período de análisis TPV
   const [period, setPeriod] = useState('month'); // 'today' | 'month' | '30d' | 'custom'
@@ -493,6 +522,9 @@ export default function FinancialControlPanel({ orders = [], menuItems = [] }) {
           </strong>
           <span className="fin-kpi-sub">
             Coste escandallado: {fmtEur(metrics.realPeriod.foodCost)}
+          </span>
+          <span className="fin-kpi-sub">
+            Compras facturadas (Base): {fmtEur(invoicedPurchases.baseSum)} ({invoicedPurchases.count} docs)
           </span>
           <span className="fin-kpi-ref">
             Objetivo teórico: {fmtPct(draft.target_food_cost_pct)}

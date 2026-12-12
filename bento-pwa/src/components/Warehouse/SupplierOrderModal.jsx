@@ -114,7 +114,7 @@ function computeOrderSuggestion(ing) {
   };
 }
 
-export default function SupplierOrderModal({ ingredients = [], providers = [], onUpdateIngredient, onClose }) {
+export default function SupplierOrderModal({ ingredients = [], providers = [], initialPackOverrides = null, onUpdateIngredient, onClose }) {
   const { t, isJa, getLocalizedName } = useLanguage();
   const { businessConfig } = useAppSettings();
   const { permissions } = useStaffSession();
@@ -122,8 +122,10 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], o
   const brandName = businessConfig?.brandName || 'BaChan';
 
   const [scope, setScope] = useState('low'); // 'low' | 'below_max'
-  const [quantities, setQuantities] = useState({});
-  const [extraItemIds, setExtraItemIds] = useState([]); // Insumos añadidos por rotación de ventas
+  const [quantities, setQuantities] = useState(() => initialPackOverrides || {});
+  const [extraItemIds, setExtraItemIds] = useState(() =>
+    initialPackOverrides ? Object.keys(initialPackOverrides) : []
+  ); // Insumos añadidos por rotación de ventas o sugerencias de compra
   const [copiedProviderKey, setCopiedProviderKey] = useState(null);
   const [selectedIngredientId, setSelectedIngredientId] = useState(null);
   const [savingDetail, setSavingDetail] = useState(false);

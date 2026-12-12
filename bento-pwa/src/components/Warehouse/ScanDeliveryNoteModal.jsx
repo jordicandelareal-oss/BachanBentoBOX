@@ -67,6 +67,9 @@ export default function ScanDeliveryNoteModal({
         staffId: activeStaff?.id,
         action: {
           type: 'confirm_delivery_note',
+          supplier_name: docMeta?.supplier_name || null,
+          document_number: docMeta?.document_number || null,
+          document_date: docMeta?.document_date || null,
           lines: valid,
         },
       });

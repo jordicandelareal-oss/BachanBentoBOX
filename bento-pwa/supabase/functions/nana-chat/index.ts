@@ -807,6 +807,31 @@ serve(async (req) => {
             .single();
           if (!updErr && upd) updatedRows.push(upd);
         }
+
+        // Registrar automáticamente el albarán en public.supplier_invoices
+        if (updatedRows.length > 0) {
+          const totalDoc = lines
+            .filter((l: Record<string, unknown>) => l.apply && l.ingredient_id)
+            .reduce((acc: number, l: Record<string, unknown>) => {
+              const lineTot = Number(l.total_price || 0);
+              if (lineTot > 0) return acc + lineTot;
+              return acc + Number(l.quantity_received || 0) * Number(l.unit_price || 0);
+            }, 0);
+
+          await supabaseAdmin.from("supplier_invoices").insert({
+            document_type: "albaran",
+            supplier_name: String(action.supplier_name || "Proveedor varios"),
+            invoice_number: String(action.document_number || `ALB-${Date.now().toString().slice(-6)}`),
+            issue_date: action.document_date || new Date().toISOString().slice(0, 10),
+            base_amount: Number(totalDoc.toFixed(2)),
+            vat_rate: 10,
+            vat_amount: Number((totalDoc * 0.1).toFixed(2)),
+            total_amount: Number((totalDoc * 1.1).toFixed(2)),
+            status: "pendiente",
+            notes: `Generado automáticamente al recepcionar albarán (${updatedRows.length} líneas)`,
+          });
+        }
+
         return jsonResponse({ ok: true, updatedCount: updatedRows.length, updated: updatedRows });
       }
 
@@ -886,6 +911,76 @@ Devuelve ÚNICAMENTE un JSON válido:
         ok: true,
         name_ja: parsed.name_ja || "",
         description_ja: parsed.description_ja || "",
+      });
+    }
+
+    // ── MODO: OCR DE FACTURA / ALBARÁN (IMAGEN O PDF) ───────────────────────
+    if (mode === "scan_supplier_invoice") {
+      const fileBase64 = String(body.fileBase64 || "").trim();
+      const mimeType = String(body.mimeType || "image/jpeg").trim();
+      if (!fileBase64) {
+        return jsonResponse({ error: "Adjunta una imagen o PDF primero." }, 400);
+      }
+
+      const invPrompt = `Analiza este documento (factura o albarán de proveedor de hostelería) y extrae los datos contables exactos.
+Devuelve ÚNICAMENTE un JSON válido con esta estructura:
+{
+  "document_type": "factura" o "albaran",
+  "supplier_name": "Nombre fiscal o comercial del proveedor",
+  "invoice_number": "Número de factura o albarán",
+  "issue_date": "YYYY-MM-DD",
+  "due_date": "YYYY-MM-DD o null",
+  "base_amount": numero_base_imponible,
+  "vat_rate": numero_porcentaje_iva_principal_ej_4_10_21_o_0,
+  "vat_amount": numero_cuota_iva,
+  "total_amount": numero_total_con_iva
+}`;
+
+      const geminiRes = await callGemini({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: invPrompt },
+              { inline_data: { mime_type: mimeType, data: fileBase64 } },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.1,
+          maxOutputTokens: 800,
+          responseMimeType: "application/json",
+        },
+      });
+
+      const rawText = geminiRes?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      let extracted: Record<string, unknown> = {};
+      try {
+        extracted = JSON.parse(rawText);
+      } catch {
+        extracted = {};
+      }
+
+      const { data: providers } = await supabaseAdmin
+        .from("providers")
+        .select("id, name");
+
+      const supName = String(extracted.supplier_name || "").trim();
+      let matchedProvider: { id: string; name: string } | null = null;
+      if (supName && Array.isArray(providers)) {
+        const best = providers
+          .map((p) => ({ p, score: similarityScore(supName, p.name) }))
+          .sort((a, b) => b.score - a.score)[0];
+        if (best && best.score >= 0.45) {
+          matchedProvider = best.p;
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        extracted,
+        matched_provider_id: matchedProvider?.id || null,
+        matched_provider_name: matchedProvider?.name || null,
       });
     }
 

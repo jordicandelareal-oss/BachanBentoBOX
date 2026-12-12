@@ -7,6 +7,8 @@ import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
 import { useLanguage } from '../i18n/LanguageContext';
 import IngredientDetailModal from '../components/Ingredients/IngredientDetailModal';
+import PurchaseSuggestionsTab from '../components/Warehouse/PurchaseSuggestionsTab';
+import SupplierInvoicesTab from '../components/Warehouse/SupplierInvoicesTab';
 import { 
   PackageSearch, ShoppingCart, FileText, Plus, Search,
   TrendingUp, PackageMinus, ChevronDown, ChevronUp, 
@@ -675,6 +677,18 @@ function StockTab() {
 // 2. Compras Tab (Motor Inteligente)
 // ─────────────────────────────────────────────────────────────────────────────
 function ComprasTab() {
+  const { ingredients, updateIngredient } = useIngredients();
+  const { providers } = useProviders();
+  return (
+    <PurchaseSuggestionsTab
+      ingredients={ingredients}
+      providers={providers}
+      onUpdateIngredient={updateIngredient}
+    />
+  );
+}
+
+function LegacyComprasTabUnused() {
   const { ingredients: liveIngredients, updateIngredient } = useIngredients();
   const [shoppingList, setShoppingList] = useState([]);
   const [pendingItemsSummary, setPendingItemsSummary] = useState([]);
@@ -1118,6 +1132,11 @@ function ProviderPurchaseCard({ provider, items, onOpenIngredient }) {
 // 3. Facturas Tab
 // ─────────────────────────────────────────────────────────────────────────────
 function FacturasTab() {
+  const { providers } = useProviders();
+  return <SupplierInvoicesTab providers={providers} />;
+}
+
+function LegacyFacturasTabUnused() {
   const [invoices, setInvoices] = useState([]);
   const [providers, setProviders] = useState([]);
   const [loading, setLoading] = useState(true);

@@ -99,3 +99,15 @@ export async function translateRecipeToJapanese({ staffId, name, notes = '' }) {
     notes,
   });
 }
+
+/**
+ * Lee una factura o albarán (imagen o PDF) con Gemini 2.5 Flash para autocompletar el formulario.
+ */
+export async function scanSupplierInvoiceWithNana({ staffId, fileBase64, mimeType = 'image/jpeg' }) {
+  return await invokeNana({
+    mode: 'scan_supplier_invoice',
+    staffId,
+    fileBase64,
+    mimeType,
+  });
+}
