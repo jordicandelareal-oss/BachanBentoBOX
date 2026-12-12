@@ -1,83 +1,809 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
-const GEMINI_KEY = Deno.env.get('VITE_GEMINI_KEY')
+const GEMINI_KEY = Deno.env.get("VITE_GEMINI_KEY");
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const GEMINI_MODEL = "gemini-2.5-flash";
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const EU_ALLERGENS = [
+  "Gluten",
+  "Crustáceos",
+  "Huevos",
+  "Pescado",
+  "Cacahuetes",
+  "Soja",
+  "Lácteos",
+  "Frutos de cáscara",
+  "Apio",
+  "Mostaza",
+  "Sésamo",
+  "Sulfitos",
+  "Altramuces",
+  "Moluscos",
+];
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
 }
 
-serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
+function normalizeText(str: string | null | undefined): string {
+  return String(str || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9faf\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function similarityScore(a: string, b: string): number {
+  const na = normalizeText(a);
+  const nb = normalizeText(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  if (na.includes(nb) || nb.includes(na)) return 0.85;
+  const tokensA = new Set(na.split(" ").filter((t) => t.length > 1));
+  const tokensB = new Set(nb.split(" ").filter((t) => t.length > 1));
+  if (tokensA.size === 0 || tokensB.size === 0) return 0;
+  let inter = 0;
+  for (const t of tokensA) {
+    if (tokensB.has(t)) inter++;
+  }
+  return inter / Math.max(tokensA.size, tokensB.size);
+}
+
+async function authorizeStaff(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  authHeader: string | null,
+  staffId: string | null | undefined
+) {
+  if (!authHeader) {
+    throw { status: 401, message: "Falta cabecera de autorización." };
+  }
+  if (!staffId) {
+    throw { status: 403, message: "Operario no identificado. Inicia sesión con tu PIN." };
   }
 
-  try {
-    // 1. Verify User (Optional but recommended: Verify JWT from Authorization header here)
-    // const authHeader = req.headers.get('Authorization')
-    // const supabaseClient = createClient(supabaseUrl, supabaseAnonKey, { global: { headers: { Authorization: authHeader } } })
-    // const { data: { user } } = await supabaseClient.auth.getUser()
-    // if (!user) throw new Error('Unauthorized')
+  const { data: staff, error: staffErr } = await supabaseAdmin
+    .from("staff_members")
+    .select("id, name, role_id, is_active, preferred_language, role:staff_roles(id, label, permissions)")
+    .eq("id", staffId)
+    .maybeSingle();
 
-    // 2. Extract payload
-    const body = await req.json()
-    const { prompt, contextData, tools, systemPrompt, imageBase64, imagesBase64 } = body
+  if (staffErr || !staff) {
+    throw { status: 403, message: "Operario no encontrado." };
+  }
+  if (!staff.is_active) {
+    throw { status: 403, message: "Operario inactivo." };
+  }
 
-    if (!GEMINI_KEY) throw new Error("VITE_GEMINI_KEY not configured in Edge Function")
+  const roleObj = Array.isArray(staff.role) ? staff.role[0] : staff.role;
+  const perms = (roleObj?.permissions ?? {}) as Record<string, unknown>;
+  const hasPermission =
+    staff.role_id === "admin"
+      ? perms.can_use_nana !== false
+      : perms.can_use_nana !== undefined
+      ? Boolean(perms.can_use_nana)
+      : staff.role_id === "head_chef";
 
-    const modifiedPrompt = `${systemPrompt}
+  if (!hasPermission) {
+    throw {
+      status: 403,
+      message: "Acceso denegado: Nana IA está restringida a Administrador y Jefe de Cocina.",
+    };
+  }
 
-CONTEXTO ACTUAL EN TIEMPO REAL:
-${JSON.stringify(contextData)}
-`
+  return staff;
+}
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_KEY}`
-    
-    // Construct parts array for multimodal support
-    const userParts: any[] = [{ text: prompt }]
-    
-    // Support single image for backward compatibility
-    if (imageBase64) {
-      userParts.push({
-        inline_data: {
-          mime_type: "image/jpeg",
-          data: imageBase64
+async function callGemini(payload: Record<string, unknown>) {
+  if (!GEMINI_KEY) {
+    throw new Error("VITE_GEMINI_KEY no configurada en Supabase Secrets.");
+  }
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_KEY}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json();
+  if (!res.ok || json.error) {
+    const errMsg = json?.error?.message || `Error HTTP ${res.status} de Gemini`;
+    throw new Error(errMsg);
+  }
+  return json;
+}
+
+const CHAT_TOOLS = [
+  {
+    functionDeclarations: [
+      {
+        name: "search_ingredients",
+        description:
+          "Busca insumos en el almacén por nombre (español o japonés), código o ubicación. Devuelve stock, coste neto, historial de variación de precio y recetas donde participa.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            query: { type: "STRING", description: "Texto de búsqueda (ej. 'salmón', 'arroz', 'soja'). Vacío para listar resumen." },
+          },
+          required: ["query"],
+        },
+      },
+      {
+        name: "get_low_stock_alerts",
+        description: "Obtiene la lista de insumos actualmente bajo stock mínimo (min_stock > 0 y stock <= min_stock).",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            limit: { type: "NUMBER", description: "Máximo de resultados (por defecto 20)." },
+          },
+        },
+      },
+      {
+        name: "get_recipe_margins",
+        description: "Consulta escandallos, coste por ración, gramaje (serving_weight_g), PVP y margen % real de platos o elaboraciones.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            query: { type: "STRING", description: "Nombre del plato o elaboración, o vacío para top platos." },
+          },
+        },
+      },
+      {
+        name: "get_sales_summary",
+        description: "Obtiene resumen de ventas reales del TPV (facturación, tickets, canales y últimos cierres Z) para los últimos N días.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            days: { type: "NUMBER", description: "Número de días hacia atrás (1 = hoy, 7 = última semana, 30 = último mes)." },
+          },
+        },
+      },
+      {
+        name: "propose_ingredient_update",
+        description:
+          "Propone actualizar precio de compra, stock o ubicación de un insumo existente. NO escribe directamente: genera una tarjeta de confirmación para el usuario.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            ingredient_name: { type: "STRING", description: "Nombre exacto o aproximado del insumo." },
+            new_purchase_price: { type: "NUMBER", description: "Nuevo precio de compra (€), opcional." },
+            new_stock: { type: "NUMBER", description: "Nuevo stock total, opcional." },
+            new_storage_location: { type: "STRING", description: "Nueva ubicación en almacén, opcional." },
+            reason: { type: "STRING", description: "Motivo breve del cambio." },
+          },
+          required: ["ingredient_name"],
+        },
+      },
+      {
+        name: "propose_supplier_order_draft",
+        description:
+          "Prepara una propuesta de borrador de pedido a proveedor basada en insumos bajo mínimo o un proveedor concreto. Requiere confirmación.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            provider_name: { type: "STRING", description: "Nombre del proveedor (opcional)." },
+          },
+        },
+      },
+      {
+        name: "propose_recipe_draft",
+        description:
+          "Propone crear un borrador de ficha de elaboración (siempre oculta en TPV con is_published=false) tras confirmación del usuario.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            name: { type: "STRING", description: "Nombre de la elaboración en español." },
+            name_ja: { type: "STRING", description: "Nombre en japonés (opcional)." },
+            recipe_type: { type: "STRING", description: "Tipo: 'elaboracion' o 'bento' (por defecto 'elaboracion')." },
+            category: { type: "STRING", description: "Categoría sugerida (ej. 'Salsas', 'Entrantes')." },
+            notes: { type: "STRING", description: "Pasos o notas técnicas breves." },
+          },
+          required: ["name"],
+        },
+      },
+    ],
+  },
+];
+
+async function runReadTool(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  name: string,
+  args: Record<string, unknown>
+) {
+  if (name === "search_ingredients") {
+    const q = String(args.query || "").trim();
+    const { data: ings } = await supabaseAdmin
+      .from("ingredients")
+      .select(
+        "id, name, japanese_name, stock, min_stock, max_stock, purchase_format, purchase_price, previous_purchase_price, price_changed_at, net_cost_per_unit, calculation_type, storage_location, supplier_sku, provider, allergens"
+      )
+      .order("name")
+      .limit(200);
+
+    const list = (ings || []).filter((i) => {
+      if (!q) return true;
+      return (
+        similarityScore(q, i.name) >= 0.35 ||
+        similarityScore(q, i.japanese_name || "") >= 0.35 ||
+        normalizeText(i.storage_location).includes(normalizeText(q)) ||
+        normalizeText(i.provider).includes(normalizeText(q))
+      );
+    }).slice(0, 15);
+
+    const ids = list.map((i) => i.id);
+    let recipeLinks: Record<string, string[]> = {};
+    if (ids.length > 0) {
+      const { data: ri } = await supabaseAdmin
+        .from("recipe_ingredients")
+        .select("ingredient_id, recipe:recipes!recipe_ingredients_recipe_id_fkey(name, name_ja)")
+        .in("ingredient_id", ids);
+      for (const row of ri || []) {
+        const r = Array.isArray(row.recipe) ? row.recipe[0] : row.recipe;
+        if (!r?.name) continue;
+        recipeLinks[row.ingredient_id] = recipeLinks[row.ingredient_id] || [];
+        if (!recipeLinks[row.ingredient_id].includes(r.name)) {
+          recipeLinks[row.ingredient_id].push(r.name);
         }
-      })
-    }
-
-    // Support multiple images
-    if (imagesBase64 && Array.isArray(imagesBase64)) {
-      imagesBase64.forEach((img: string) => {
-        userParts.push({
-          inline_data: {
-            mime_type: "image/jpeg",
-            data: img
-          }
-        })
-      })
-    }
-
-    const payload = {
-      system_instruction: { parts: [{ text: modifiedPrompt }] },
-      contents: [{ role: "user", parts: userParts }],
-      tools: tools,
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 1000,
       }
     }
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    })
-
-    const json = await response.json()
-    return new Response(JSON.stringify(json), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-
-  } catch (error) {
-    return new Response(JSON.stringify({ error: (error as Error).message }), { status: 400, headers: corsHeaders })
+    return {
+      count: list.length,
+      items: list.map((i) => ({
+        ...i,
+        used_in_recipes: recipeLinks[i.id] || [],
+      })),
+    };
   }
-})
+
+  if (name === "get_low_stock_alerts") {
+    const limit = Math.min(Number(args.limit) || 20, 50);
+    const { data } = await supabaseAdmin
+      .from("ingredients")
+      .select("id, name, japanese_name, stock, min_stock, max_stock, purchase_format, calculation_type, provider, storage_location")
+      .gt("min_stock", 0)
+      .order("name");
+    const low = (data || []).filter((i) => Number(i.stock || 0) <= Number(i.min_stock || 0)).slice(0, limit);
+    return { low_stock_count: low.length, items: low };
+  }
+
+  if (name === "get_recipe_margins") {
+    const q = String(args.query || "").trim();
+    const { data } = await supabaseAdmin
+      .from("recipes")
+      .select("id, name, name_ja, recipe_type, category, cost_per_portion, sale_price, serving_weight_g, is_published, allergens")
+      .order("name")
+      .limit(150);
+
+    const filtered = (data || [])
+      .filter((r) => !q || similarityScore(q, r.name) >= 0.35 || similarityScore(q, r.name_ja || "") >= 0.35)
+      .slice(0, 20)
+      .map((r) => {
+        const pvp = Number(r.sale_price || 0);
+        const cost = Number(r.cost_per_portion || 0);
+        const marginPct = pvp > 0 ? Number((((pvp - cost) / pvp) * 100).toFixed(1)) : null;
+        return { ...r, margin_pct: marginPct };
+      });
+    return { count: filtered.length, recipes: filtered };
+  }
+
+  if (name === "get_sales_summary") {
+    const days = Math.max(1, Math.min(Number(args.days) || 7, 90));
+    const since = new Date(Date.now() - days * 86400_000).toISOString();
+    const { data: orders } = await supabaseAdmin
+      .from("orders")
+      .select("id, total, payment_method, channel, status, created_at")
+      .gte("created_at", since)
+      .neq("status", "voided");
+
+    let totalRevenue = 0;
+    const byChannel: Record<string, number> = {};
+    const byMethod: Record<string, number> = {};
+    for (const o of orders || []) {
+      const amt = Number(o.total || 0);
+      totalRevenue += amt;
+      const ch = o.channel || "local";
+      const pm = o.payment_method || "cash";
+      byChannel[ch] = Number(((byChannel[ch] || 0) + amt).toFixed(2));
+      byMethod[pm] = Number(((byMethod[pm] || 0) + amt).toFixed(2));
+    }
+
+    const { data: zSessions } = await supabaseAdmin
+      .from("cash_register_sessions")
+      .select("id, opened_at, closed_at, status, opening_float, closing_counted_cash, expected_cash")
+      .order("opened_at", { ascending: false })
+      .limit(3);
+
+    return {
+      days,
+      ticket_count: (orders || []).length,
+      total_revenue_eur: Number(totalRevenue.toFixed(2)),
+      by_channel: byChannel,
+      by_payment_method: byMethod,
+      recent_cash_sessions: zSessions || [],
+    };
+  }
+
+  return { error: `Herramienta desconocida: ${name}` };
+}
+
+async function buildPendingAction(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  name: string,
+  args: Record<string, unknown>
+) {
+  if (name === "propose_ingredient_update") {
+    const targetName = String(args.ingredient_name || "").trim();
+    const { data: all } = await supabaseAdmin
+      .from("ingredients")
+      .select("id, name, japanese_name, purchase_price, stock, storage_location, purchase_format, calculation_type");
+    const best = (all || [])
+      .map((i) => ({ item: i, score: similarityScore(targetName, i.name) }))
+      .sort((a, b) => b.score - a.score)[0];
+
+    if (!best || best.score < 0.4) {
+      return { error: `No encontré ningún insumo coincidente con "${targetName}".`, proposal: null };
+    }
+
+    const ing = best.item;
+    const proposed: Record<string, unknown> = {};
+    if (args.new_purchase_price !== undefined && args.new_purchase_price !== null) {
+      proposed.purchase_price = Number(args.new_purchase_price);
+    }
+    if (args.new_stock !== undefined && args.new_stock !== null) {
+      proposed.stock = Number(args.new_stock);
+    }
+    if (args.new_storage_location !== undefined && args.new_storage_location !== null) {
+      proposed.storage_location = String(args.new_storage_location).trim();
+    }
+
+    return {
+      status: "proposal_ready_for_user_confirmation",
+      proposal: {
+        id: crypto.randomUUID(),
+        type: "update_ingredient",
+        ingredient_id: ing.id,
+        ingredient_name: ing.name,
+        japanese_name: ing.japanese_name,
+        current: {
+          purchase_price: ing.purchase_price,
+          stock: ing.stock,
+          storage_location: ing.storage_location,
+        },
+        proposed,
+        reason: String(args.reason || ""),
+      },
+    };
+  }
+
+  if (name === "propose_supplier_order_draft") {
+    const provFilter = String(args.provider_name || "").trim();
+    const { data: ings } = await supabaseAdmin
+      .from("ingredients")
+      .select("id, name, stock, min_stock, max_stock, purchase_format, purchase_price, provider")
+      .gt("min_stock", 0)
+      .order("name");
+    const low = (ings || []).filter((i) => {
+      const isLow = Number(i.stock || 0) <= Number(i.min_stock || 0);
+      if (!isLow) return false;
+      if (!provFilter) return true;
+      return similarityScore(provFilter, i.provider || "") >= 0.4;
+    });
+
+    const items = low.slice(0, 25).map((i) => {
+      const target = Number(i.max_stock || i.min_stock || 0);
+      const needed = Math.max(0, target - Number(i.stock || 0));
+      return {
+        ingredient_id: i.id,
+        name: i.name,
+        provider: i.provider || "Sin proveedor",
+        current_stock: i.stock,
+        min_stock: i.min_stock,
+        suggested_qty: Number(needed.toFixed(2)),
+        purchase_price: i.purchase_price,
+      };
+    });
+
+    return {
+      status: "proposal_ready_for_user_confirmation",
+      proposal: {
+        id: crypto.randomUUID(),
+        type: "supplier_order_draft",
+        provider_name: provFilter || "Varios proveedores",
+        items,
+      },
+    };
+  }
+
+  if (name === "propose_recipe_draft") {
+    return {
+      status: "proposal_ready_for_user_confirmation",
+      proposal: {
+        id: crypto.randomUUID(),
+        type: "create_recipe_draft",
+        name: String(args.name || "").trim(),
+        name_ja: args.name_ja ? String(args.name_ja).trim() : null,
+        recipe_type: args.recipe_type === "bento" ? "bento" : "elaboracion",
+        category: String(args.category || "Salsas"),
+        notes: String(args.notes || ""),
+        is_published: false,
+      },
+    };
+  }
+
+  return { error: "Propuesta no soportada", proposal: null };
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  try {
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      return jsonResponse({ error: "Configuración de Supabase incompleta en servidor." }, 500);
+    }
+
+    const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const body = await req.json();
+    const {
+      mode = "chat",
+      staffId,
+      lang = "es",
+      prompt = "",
+      imagesBase64 = null,
+      imageBase64 = null,
+      action = null,
+    } = body;
+
+    const staff = await authorizeStaff(supabaseAdmin, req.headers.get("Authorization"), staffId);
+    const activeLang = lang === "ja" ? "ja" : "es";
+
+    // ── MODO: EJECUCIÓN CONFIRMADA POR EL USUARIO ────────────────────────────
+    if (mode === "execute_action") {
+      if (!action || !action.type) {
+        return jsonResponse({ error: "Acción inválida." }, 400);
+      }
+
+      if (action.type === "update_ingredient") {
+        const updatePayload: Record<string, unknown> = { last_updated: new Date().toISOString() };
+        if (action.proposed?.purchase_price !== undefined) {
+          updatePayload.purchase_price = Number(action.proposed.purchase_price);
+        }
+        if (action.proposed?.stock !== undefined) {
+          updatePayload.stock = Number(action.proposed.stock);
+        }
+        if (action.proposed?.storage_location !== undefined) {
+          updatePayload.storage_location = action.proposed.storage_location || null;
+        }
+        const { data, error } = await supabaseAdmin
+          .from("ingredients")
+          .update(updatePayload)
+          .eq("id", action.ingredient_id)
+          .select("id, name, stock, purchase_price, net_cost_per_unit, storage_location")
+          .single();
+        if (error) return jsonResponse({ error: error.message }, 400);
+        return jsonResponse({ ok: true, updated: data });
+      }
+
+      if (action.type === "create_recipe_draft") {
+        const { data, error } = await supabaseAdmin
+          .from("recipes")
+          .insert({
+            name: action.name,
+            name_ja: action.name_ja || null,
+            recipe_type: action.recipe_type || "elaboracion",
+            category: action.category || "Salsas",
+            notes: action.notes || "",
+            is_published: false,
+            portions: 1,
+          })
+          .select("id, name, name_ja, recipe_type, is_published")
+          .single();
+        if (error) return jsonResponse({ error: error.message }, 400);
+        return jsonResponse({ ok: true, created: data });
+      }
+
+      if (action.type === "confirm_delivery_note") {
+        const lines = Array.isArray(action.lines) ? action.lines : [];
+        const updatedRows = [];
+        for (const line of lines) {
+          if (!line.ingredient_id || !line.apply) continue;
+          const { data: current } = await supabaseAdmin
+            .from("ingredients")
+            .select("id, stock, purchase_price")
+            .eq("id", line.ingredient_id)
+            .maybeSingle();
+          if (!current) continue;
+          const nextStock = Number(current.stock || 0) + Number(line.quantity_received || 0);
+          const patch: Record<string, unknown> = {
+            stock: Number(nextStock.toFixed(3)),
+            last_updated: new Date().toISOString(),
+          };
+          if (line.unit_price !== null && line.unit_price !== undefined && Number(line.unit_price) > 0) {
+            patch.purchase_price = Number(line.unit_price);
+          }
+          const { data: upd, error: updErr } = await supabaseAdmin
+            .from("ingredients")
+            .update(patch)
+            .eq("id", line.ingredient_id)
+            .select("id, name, stock, purchase_price, net_cost_per_unit")
+            .single();
+          if (!updErr && upd) updatedRows.push(upd);
+        }
+        return jsonResponse({ ok: true, updatedCount: updatedRows.length, updated: updatedRows });
+      }
+
+      return jsonResponse({ error: `Tipo de acción no soportado: ${action.type}` }, 400);
+    }
+
+    // ── RECOPILAR IMÁGENES ───────────────────────────────────────────────────
+    const imgList: string[] = [];
+    if (typeof imageBase64 === "string" && imageBase64.trim()) imgList.push(imageBase64.trim());
+    if (Array.isArray(imagesBase64)) {
+      for (const img of imagesBase64) {
+        if (typeof img === "string" && img.trim()) imgList.push(img.trim());
+      }
+    }
+
+    // ── MODO: NANA SCAN V2 (PRODUCTO BILINGÜE + DETECCIÓN DUPLICADOS) ────────
+    if (mode === "scan_product") {
+      if (imgList.length === 0) {
+        return jsonResponse({ error: "Se requiere al menos 1 imagen para escanear." }, 400);
+      }
+
+      const scanPrompt = `Analiza estas ${imgList.length} foto(s) de un producto/ingrediente para un restaurante japonés (BaChan Teishoku & Izakaya).
+Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta:
+{
+  "name": "Nombre claro en español del ingrediente",
+  "japanese_name": "Nombre en japonés (kanji/katakana/hiragana). Tradúcelo si la etiqueta está en español",
+  "brand": "Marca o null",
+  "barcode": "Código EAN numérico o null",
+  "purchase_format": numero_decimal_o_null,
+  "calculation_type": "peso" o "unidad",
+  "unit_name": "kg" o "L" o "ud",
+  "category_name": "Categoría sugerida (ej. Proteínas, Verduras, Despensa, Salsas, Bebidas, Packaging)",
+  "storage_location": "Cámara Frío" | "Congelador" | "Secos" | "Despensa Asiática" | "Barra",
+  "allergens": ["solo valores exactos de esta lista: ${EU_ALLERGENS.join(", ")}"],
+  "confidence_notes": "Nota breve en ${activeLang === "ja" ? "japonés" : "español"}"
+}
+Reglas para purchase_format: si es 500 g -> 0.5 y unit_name="kg", calculation_type="peso"; si es 1 L -> 1 y unit_name="L", calculation_type="peso"; si son 20 uds -> 20 y unit_name="ud", calculation_type="unidad".`;
+
+      const parts: unknown[] = [{ text: scanPrompt }];
+      for (const b64 of imgList.slice(0, 3)) {
+        parts.push({ inline_data: { mime_type: "image/jpeg", data: b64 } });
+      }
+
+      const geminiRes = await callGemini({
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 900,
+          responseMimeType: "application/json",
+        },
+      });
+
+      const rawText = geminiRes?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      let extracted: Record<string, unknown> = {};
+      try {
+        extracted = JSON.parse(rawText);
+      } catch {
+        extracted = {};
+      }
+
+      // Detección previa de duplicados contra public.ingredients
+      const { data: existingIngs } = await supabaseAdmin
+        .from("ingredients")
+        .select("id, name, japanese_name, barcode, supplier_sku, provider_product_code, purchase_price, purchase_format, stock, storage_location");
+
+      let duplicateMatch: Record<string, unknown> | null = null;
+      const ean = String(extracted.barcode || "").trim();
+      const candName = String(extracted.name || "").trim();
+      const candJa = String(extracted.japanese_name || "").trim();
+
+      if (ean) {
+        const byEan = (existingIngs || []).find(
+          (i) => i.barcode === ean || i.supplier_sku === ean || i.provider_product_code === ean
+        );
+        if (byEan) duplicateMatch = { ...byEan, match_reason: "barcode" };
+      }
+      if (!duplicateMatch && (candName || candJa)) {
+        const scored = (existingIngs || [])
+          .map((i) => ({
+            item: i,
+            score: Math.max(similarityScore(candName, i.name), similarityScore(candJa, i.japanese_name || "")),
+          }))
+          .sort((a, b) => b.score - a.score)[0];
+        if (scored && scored.score >= 0.72) {
+          duplicateMatch = { ...scored.item, match_reason: "name", score: Number(scored.score.toFixed(2)) };
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        extracted,
+        duplicateMatch,
+      });
+    }
+
+    // ── MODO: ESCÁNER DE ALBARÁN MULTI-LÍNEA ─────────────────────────────────
+    if (mode === "scan_delivery_note") {
+      if (imgList.length === 0) {
+        return jsonResponse({ error: "Sube o fotografía un albarán primero." }, 400);
+      }
+
+      const notePrompt = `Eres un experto administrativo de restaurante japonés. Lee este albarán de proveedor y extrae todas las líneas de productos recibidos.
+Devuelve ÚNICAMENTE un JSON válido con esta estructura:
+{
+  "supplier_name": "Nombre del proveedor o null",
+  "document_date": "YYYY-MM-DD o null",
+  "document_number": "Número de albarán o null",
+  "lines": [
+    {
+      "raw_name": "Descripción del artículo en el albarán",
+      "supplier_sku": "Código/referencia si aparece o null",
+      "quantity_received": numero_cantidad_recibida,
+      "unit_hint": "kg | L | ud | caja",
+      "unit_price": numero_precio_unitario_sin_iva_o_null,
+      "total_price": numero_importe_linea_o_null
+    }
+  ]
+}`;
+
+      const parts: unknown[] = [{ text: notePrompt }];
+      for (const b64 of imgList.slice(0, 3)) {
+        parts.push({ inline_data: { mime_type: "image/jpeg", data: b64 } });
+      }
+
+      const geminiRes = await callGemini({
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          temperature: 0.15,
+          maxOutputTokens: 2048,
+          responseMimeType: "application/json",
+        },
+      });
+
+      const rawText = geminiRes?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = { lines: [] };
+      }
+
+      const { data: existingIngs } = await supabaseAdmin
+        .from("ingredients")
+        .select("id, name, japanese_name, supplier_sku, provider_product_code, stock, purchase_price, purchase_format, calculation_type, provider");
+
+      const rawLines = Array.isArray(parsed.lines) ? parsed.lines : [];
+      const matchedLines = rawLines.map((line: Record<string, unknown>) => {
+        const sku = String(line.supplier_sku || "").trim();
+        const rName = String(line.raw_name || "").trim();
+        let match = null;
+        if (sku) {
+          match = (existingIngs || []).find((i) => i.supplier_sku === sku || i.provider_product_code === sku) || null;
+        }
+        if (!match && rName) {
+          const scored = (existingIngs || [])
+            .map((i) => ({ item: i, score: similarityScore(rName, i.name) }))
+            .sort((a, b) => b.score - a.score)[0];
+          if (scored && scored.score >= 0.45) match = scored.item;
+        }
+        return {
+          ...line,
+          ingredient_id: match?.id || null,
+          ingredient_name: match?.name || null,
+          current_stock: match?.stock ?? null,
+          current_purchase_price: match?.purchase_price ?? null,
+          apply: Boolean(match?.id),
+        };
+      });
+
+      return jsonResponse({
+        ok: true,
+        supplier_name: parsed.supplier_name || null,
+        document_date: parsed.document_date || null,
+        document_number: parsed.document_number || null,
+        lines: matchedLines,
+      });
+    }
+
+    // ── MODO: NANA CHAT & VISION CON TOOL CALLING EN SERVIDOR ────────────────
+    const systemText =
+      activeLang === "ja"
+        ? `あなたは「BaChan Teishoku & Izakaya」の業務AIアシスタント「NANA」です。
+現在の操作担当者は ${staff.name}（権限: ${staff.role_id}）です。
+飲食・厨房・原価管理に自然な日本語で、簡潔かつ的確に回答してください。
+データベースの情報を確認する場合は必ずツール（search_ingredients, get_low_stock_alerts, get_recipe_margins, get_sales_summary）を使用してください。
+価格や在庫更新・発注下書き・レシピ下書きを行う場合は、必ず propose_* ツールを使い、ユーザーの事前確認カードを提示してください。`
+        : `Eres NANA, el asistente operativo inteligente de "BaChan Teishoku & Izakaya".
+El operario activo es ${staff.name} (rol: ${staff.role_id}).
+Responde en español profesional, directo y útil para gestión de cocina, escandallos, almacén y TPV.
+Usa siempre las herramientas de lectura (search_ingredients, get_low_stock_alerts, get_recipe_margins, get_sales_summary) para consultar datos reales en vivo.
+Para cualquier cambio en BD (precio, stock, ubicación, pedido o borrador de receta), usa obligatoriamente las herramientas propose_* para mostrar una tarjeta de confirmación previa al usuario.`;
+
+    const userParts: unknown[] = [{ text: prompt || (imgList.length > 0 ? "Analiza esta imagen." : "Hola") }];
+    for (const b64 of imgList.slice(0, 3)) {
+      userParts.push({ inline_data: { mime_type: "image/jpeg", data: b64 } });
+    }
+
+    const contents: unknown[] = [{ role: "user", parts: userParts }];
+    const pendingActions: unknown[] = [];
+    let finalMessage = "";
+
+    for (let turn = 0; turn < 4; turn++) {
+      const geminiRes = await callGemini({
+        system_instruction: { parts: [{ text: systemText }] },
+        contents,
+        tools: CHAT_TOOLS,
+        generationConfig: {
+          temperature: 0.35,
+          maxOutputTokens: 1200,
+        },
+      });
+
+      const candidate = geminiRes?.candidates?.[0];
+      const parts = candidate?.content?.parts || [];
+      contents.push({ role: "model", parts });
+
+      const functionCalls = parts.filter((p: Record<string, unknown>) => Boolean(p.functionCall));
+      const textParts = parts.filter((p: Record<string, unknown>) => typeof p.text === "string").map((p: Record<string, unknown>) => p.text);
+
+      if (functionCalls.length === 0) {
+        finalMessage = textParts.join("\n").trim();
+        break;
+      }
+
+      const functionResponses: unknown[] = [];
+      for (const fcPart of functionCalls) {
+        const fc = fcPart.functionCall as { name: string; args?: Record<string, unknown> };
+        const args = fc.args || {};
+        let result: unknown;
+        if (fc.name.startsWith("propose_")) {
+          const built = await buildPendingAction(supabaseAdmin, fc.name, args);
+          if (built.proposal) pendingActions.push(built.proposal);
+          result = built;
+        } else {
+          result = await runReadTool(supabaseAdmin, fc.name, args);
+        }
+        functionResponses.push({
+          functionResponse: {
+            name: fc.name,
+            response: { result },
+          },
+        });
+      }
+
+      contents.push({ role: "user", parts: functionResponses });
+    }
+
+    if (!finalMessage && pendingActions.length > 0) {
+      finalMessage =
+        activeLang === "ja"
+          ? "変更内容のプレビューを作成しました。下のカードから「確定して保存」を押してください。"
+          : "He preparado la vista previa del cambio. Revísala y pulsa «Confirmar y Guardar».";
+    }
+
+    return jsonResponse({
+      ok: true,
+      message: finalMessage || (activeLang === "ja" ? "処理が完了しました。" : "Listo."),
+      pendingActions,
+      model: GEMINI_MODEL,
+    });
+  } catch (err: unknown) {
+    const e = err as { status?: number; message?: string };
+    return jsonResponse({ error: e?.message || "Error interno en nana-chat" }, e?.status || 500);
+  }
+});

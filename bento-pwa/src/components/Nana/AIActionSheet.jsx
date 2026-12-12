@@ -1,5 +1,6 @@
 import React from 'react';
-import { Camera, MessageSquare, X } from 'lucide-react';
+import { Camera, X } from 'lucide-react';
+import { useLanguage } from '../../i18n/LanguageContext';
 import './AIActionSheet.css';
 
 const SparkleAIIcon = () => (
@@ -10,6 +11,7 @@ const SparkleAIIcon = () => (
 );
 
 export default function AIActionSheet({ isOpen, onClose, onSelectOption }) {
+  const { t } = useLanguage();
   if (!isOpen) return null;
 
   return (
@@ -17,30 +19,30 @@ export default function AIActionSheet({ isOpen, onClose, onSelectOption }) {
       <div className={`action-sheet-container ${isOpen ? 'open' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="action-sheet-header">
           <div className="action-sheet-handle"></div>
-          <h3>CENTRO DE IA NANA</h3>
+          <h3>{t('nana.sheetTitle')}</h3>
           <button className="action-sheet-close" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
-        
+
         <div className="action-sheet-options">
           <button className="action-option" onClick={() => { onSelectOption('vision'); onClose(); }}>
             <div className="option-icon-wrapper">
               <Camera size={24} />
             </div>
             <div className="option-text">
-              <span className="option-title">Usar Cámara (Nana Vision)</span>
-              <span className="option-subtitle">Identifica ingredientes y platos al instante</span>
+              <span className="option-title">{t('nana.visionTitle')}</span>
+              <span className="option-subtitle">{t('nana.visionSubtitle')}</span>
             </div>
           </button>
-          
+
           <button className="action-option" onClick={() => { onSelectOption('chat'); onClose(); }}>
             <div className="option-icon-wrapper">
               <SparkleAIIcon />
             </div>
             <div className="option-text">
-              <span className="option-title">Consultar por Voz/Chat</span>
-              <span className="option-subtitle">Pregunta lo que necesites a Nana</span>
+              <span className="option-title">{t('nana.chatTitle')}</span>
+              <span className="option-subtitle">{t('nana.chatSubtitle')}</span>
             </div>
           </button>
         </div>

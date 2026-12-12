@@ -6,7 +6,8 @@ import { useStaffSession } from '../hooks/useStaffSession'
 import { useLanguage } from '../i18n/LanguageContext'
 import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { supabase } from '../lib/supabaseClient'
-import { processCommand } from '../lib/geminiClient'
+import { processCommand, executeNanaAction } from '../lib/geminiClient'
+import { canUseNana } from '../lib/staffPermissions'
 import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight, Bell, X, Clock } from 'lucide-react'
 import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
@@ -54,6 +55,9 @@ export default function Layout() {
   const [initialVisionMode, setInitialVisionMode] = useState(false)
   const [nanaState, setNanaState] = useState('IDLE')
   const [aiResponse, setAiResponse] = useState('')
+  const [pendingActions, setPendingActions] = useState([])
+  const [confirmingActionId, setConfirmingActionId] = useState(null)
+  const nanaAllowed = canUseNana(activeStaff)
 
   const allowLegacyMasterKey = securityConfig?.allowLegacyMasterKey !== false
   const hasMasterToken = localStorage.getItem('bachan_admin_token') === 'BachAn_Master_2026_Secure'
@@ -291,28 +295,57 @@ export default function Layout() {
   }
 
   const handleSendMessage = async (text, imageBase64 = null) => {
+    if (!nanaAllowed || !activeStaff?.id) return
     setNanaState('THINKING')
     setAiResponse('')
-    
+    setPendingActions([])
+
     try {
-      // Carga bajo demanda para Nana AI (evita 4 canales Realtime globales y recargas en /pos)
-      const [ingRes, recRes] = await Promise.all([
-        supabase.from('ingredients').select('id, name, stock, unit_id, net_cost_per_unit').order('name'),
-        supabase.from('recipes').select('id, name, recipe_type, cost_per_portion, sale_price').order('name'),
-      ])
-      const result = await processCommand(text, { 
-        ingredients: ingRes.data || [],
-        recipes: recRes.data || [] 
-      }, imageBase64)
+      const result = await processCommand({
+        message: text,
+        staffId: activeStaff.id,
+        lang,
+        imageBase64,
+      })
       setAiResponse(result.message)
-      setNanaState('IDLE')
+      setPendingActions(result.pendingActions || [])
+      setNanaState(result.error ? 'ERROR' : 'IDLE')
     } catch (error) {
       console.error('Nana error:', error)
       setNanaState('ERROR')
     }
   }
 
-  const openNana = () => {
+  const handleConfirmNanaAction = async (action) => {
+    if (!nanaAllowed || !activeStaff?.id) return
+    if (action.type === 'supplier_order_draft') {
+      setIsNanaVisible(false)
+      navigate('/almacen?tab=stock')
+      return
+    }
+    setConfirmingActionId(action.id)
+    try {
+      await executeNanaAction({ staffId: activeStaff.id, action })
+      setPendingActions((prev) => prev.filter((a) => a.id !== action.id))
+      setAiResponse((prev) => `${prev ? prev + '\n\n' : ''}✅ ${t('nana.actionSaved')}`)
+    } catch (err) {
+      setAiResponse((prev) => `${prev ? prev + '\n\n' : ''}⚠️ ${err.message}`)
+    } finally {
+      setConfirmingActionId(null)
+    }
+  }
+
+  const handleDismissNanaAction = (actionId) => {
+    setPendingActions((prev) => prev.filter((a) => a.id !== actionId))
+  }
+
+  const openNana = (visionMode) => {
+    if (!nanaAllowed) return
+    if (typeof visionMode === 'boolean') {
+      setInitialVisionMode(visionMode)
+      setIsNanaVisible(true)
+      return
+    }
     setIsActionSheetOpen(true)
   }
 
@@ -506,20 +539,28 @@ export default function Layout() {
         </div>
       </main>
       
-      <AIActionSheet 
-        isOpen={isActionSheetOpen} 
-        onClose={() => setIsActionSheetOpen(false)}
-        onSelectOption={handleAIActionSelect}
-      />
+      {nanaAllowed && (
+        <>
+          <AIActionSheet
+            isOpen={isActionSheetOpen}
+            onClose={() => setIsActionSheetOpen(false)}
+            onSelectOption={handleAIActionSelect}
+          />
 
-      <NanaOverlay 
-        isVisible={isNanaVisible}
-        onClose={() => setIsNanaVisible(false)}
-        nanaState={nanaState}
-        aiResponse={aiResponse}
-        onSendMessage={handleSendMessage}
-        initialVisionMode={initialVisionMode}
-      />
+          <NanaOverlay
+            isVisible={isNanaVisible}
+            onClose={() => setIsNanaVisible(false)}
+            nanaState={nanaState}
+            aiResponse={aiResponse}
+            pendingActions={pendingActions}
+            onConfirmAction={handleConfirmNanaAction}
+            onDismissAction={handleDismissNanaAction}
+            confirmingActionId={confirmingActionId}
+            onSendMessage={handleSendMessage}
+            initialVisionMode={initialVisionMode}
+          />
+        </>
+      )}
 
       {isSwitcherOpen && (
         <StaffLockScreen isModal onClose={closeSwitcher} />

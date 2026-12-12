@@ -195,6 +195,27 @@ const es = {
     },
   },
 
+  nana: {
+    sheetTitle: 'CENTRO DE IA NANA',
+    visionTitle: 'Usar Cámara (Nana Vision)',
+    visionSubtitle: 'Identifica ingredientes, etiquetas y platos al instante',
+    chatTitle: 'Consultar por Voz/Chat',
+    chatSubtitle: 'Pregunta márgenes, stock, ventas o pide cambios seguros',
+    greeting: '¿Qué necesitas revisar hoy?',
+    listening: 'BACHAN ESCUCHANDO...',
+    seeing: 'NANA TE ESTÁ VIENDO...',
+    errorStatus: '¡UPA! HUBO UN PROBLEMA...',
+    activateVision: 'Activar Visión',
+    inputPlaceholderVision: 'Pregunta sobre lo que ves...',
+    inputPlaceholderChat: 'Escribe o pulsa el micro...',
+    micStop: 'TAP PARA DETENER',
+    micStart: 'PULSA PARA HABLAR',
+    confirmAction: 'Confirmar y Guardar',
+    cancelAction: 'Cancelar',
+    actionSaved: 'Guardado correctamente y sincronizado.',
+    scanDeliveryNote: 'Escanear Albarán',
+  },
+
   courses: {
     drinks: 'Bebidas',
     starters: 'Entrantes',

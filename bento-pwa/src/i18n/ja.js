@@ -194,6 +194,27 @@ const ja = {
     },
   },
 
+  nana: {
+    sheetTitle: 'NANA AI センター',
+    visionTitle: 'カメラで認識 (Nana Vision)',
+    visionSubtitle: '食材・ラベル・料理をその場で読み取ります',
+    chatTitle: '音声・チャットで相談',
+    chatSubtitle: '原価・在庫・売上確認や安全なデータ更新',
+    greeting: '本日は何を確認しますか？',
+    listening: '聞き取り中...',
+    seeing: 'カメラで認識中...',
+    errorStatus: 'エラーが発生しました...',
+    activateVision: 'カメラ切替',
+    inputPlaceholderVision: '映っているものについて質問...',
+    inputPlaceholderChat: '入力またはマイクを押してください...',
+    micStop: 'タップして停止',
+    micStart: '押して話す',
+    confirmAction: '確定して保存',
+    cancelAction: 'キャンセル',
+    actionSaved: '保存して同期しました。',
+    scanDeliveryNote: '納品書スキャン',
+  },
+
   courses: {
     drinks: 'ドリンク',
     starters: '前菜',

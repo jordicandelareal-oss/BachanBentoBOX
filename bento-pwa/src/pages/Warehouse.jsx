@@ -7,14 +7,17 @@ import {
   ShoppingCart,
   Calculator,
   Clock,
+  FileText,
 } from 'lucide-react';
 import Ingredients from './Ingredients';
 import Operations from './Operations';
 import SupplierOrderModal from '../components/Warehouse/SupplierOrderModal';
+import ScanDeliveryNoteModal from '../components/Warehouse/ScanDeliveryNoteModal';
 import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { canUseNana } from '../lib/staffPermissions';
 import { useLanguage } from '../i18n/LanguageContext';
 import '../styles/UnifiedHub.css';
 
@@ -33,13 +36,15 @@ const formatMrpTimestamp = (iso) => {
 export default function Warehouse() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { ingredients, updateIngredient } = useIngredients();
+  const { ingredients, updateIngredient, fetchIngredients } = useIngredients();
   const { providers } = useProviders();
   const { mrpStockConfig } = useAppSettings();
-  const { permissions } = useStaffSession();
+  const { activeStaff, permissions } = useStaffSession();
   const { t, isJa } = useLanguage();
 
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [scanNoteOpen, setScanNoteOpen] = useState(false);
+  const nanaAllowed = canUseNana(activeStaff);
 
   const canSeeCatalog = Boolean(permissions?.warehouse_tabs?.catalog);
   const canSeeStock = Boolean(permissions?.warehouse_tabs?.stock);
@@ -88,6 +93,18 @@ export default function Warehouse() {
         </div>
 
         <div className="hub-actions">
+          {nanaAllowed && (
+            <button
+              type="button"
+              className="hub-btn-order"
+              style={{ background: '#0f172a', borderColor: '#38bdf8', color: '#f8fafc' }}
+              onClick={() => setScanNoteOpen(true)}
+            >
+              <FileText size={17} color="#38bdf8" />
+              <span>{t('nana.scanDeliveryNote')}</span>
+            </button>
+          )}
+
           {canCreateOrders && (
             <button
               type="button"
@@ -173,6 +190,15 @@ export default function Warehouse() {
           providers={providers}
           onUpdateIngredient={updateIngredient}
           onClose={() => setOrderModalOpen(false)}
+        />
+      )}
+
+      {nanaAllowed && (
+        <ScanDeliveryNoteModal
+          isOpen={scanNoteOpen}
+          onClose={() => setScanNoteOpen(false)}
+          ingredients={ingredients}
+          onCompleted={() => fetchIngredients?.()}
         />
       )}
     </div>

@@ -35,7 +35,8 @@ import {
   isPriceSurge,
 } from '../../utils/inventoryAnalytics';
 import { compressImage, prepareImageForUpload, uploadImage, blobToBase64 } from '../../lib/imageUtils';
-import { processCommand } from '../../lib/geminiClient';
+import { scanProductWithNana } from '../../lib/geminiClient';
+import { canUseNana } from '../../lib/staffPermissions';
 import './IngredientDetailModal.css';
 
 // ─── Shared Cost Calculation ──────────────────────────────────────────────────
@@ -143,7 +144,10 @@ export default function IngredientDetailModal({
   const { providers, addProvider } = useProviders();
   const { categories } = useIngredientCategories();
   const { businessConfig } = useAppSettings();
-  const { t, isJa } = useLanguage();
+  const { t, isJa, lang } = useLanguage();
+  const nanaAllowed = canUseNana(activeStaff);
+  const [duplicateWarning, setDuplicateWarning] = useState(null);
+  const [scanAnalyzing, setScanAnalyzing] = useState(false);
   const [subcategories, setSubcategories] = useState([]);
   const [numPad, setNumPad] = useState(null);
   const [showAddProvider, setShowAddProvider] = useState(false);
@@ -241,9 +245,75 @@ export default function IngredientDetailModal({
   const handleRemoveImage = () => set('image_url', '');
 
   const startNanaScan = () => {
+    if (!nanaAllowed) return;
+    setDuplicateWarning(null);
+    setScanAnalyzing(false);
     setScanning(true);
     setScanStep(1);
     setCapturedImages([]);
+  };
+
+  const analyzeCapturedPhotos = async (imgs) => {
+    if (!imgs || imgs.length === 0) return;
+    setScanAnalyzing(true);
+    setScanStep(4);
+    try {
+      const response = await scanProductWithNana({
+        staffId: activeStaff?.id,
+        lang,
+        imagesBase64: imgs,
+      });
+
+      const ext = response?.extracted || {};
+      if (ext.name) set('name', ext.name);
+      if (ext.japanese_name) set('japanese_name', ext.japanese_name);
+      if (ext.brand) set('brand', ext.brand);
+      if (ext.barcode) set('barcode', ext.barcode);
+      if (ext.purchase_format !== null && ext.purchase_format !== undefined) {
+        set('purchase_format', String(ext.purchase_format));
+      }
+      if (ext.calculation_type === 'peso' || ext.calculation_type === 'unidad') {
+        set('calculation_type', ext.calculation_type);
+      }
+      if (ext.storage_location) {
+        set('storage_location', ext.storage_location);
+      }
+      if (Array.isArray(ext.allergens) && ext.allergens.length > 0) {
+        set('allergens', ext.allergens);
+      }
+      if (ext.category_name) {
+        const cat = categories.find(
+          (c) =>
+            c.name.toUpperCase() === ext.category_name.toUpperCase() ||
+            c.name.toUpperCase().includes(ext.category_name.toUpperCase())
+        );
+        if (cat) set('category_id', cat.id);
+      }
+      if (ext.unit_name) {
+        const unit = units.find((u) => u.name.toLowerCase() === ext.unit_name.toLowerCase());
+        if (unit) set('unit_id', unit.id);
+      }
+
+      if (response?.duplicateMatch) {
+        setDuplicateWarning(response.duplicateMatch);
+      }
+
+      if (!form.image_url && imgs.length > 0) {
+        const url = await uploadImage(
+          await (await fetch(`data:image/jpeg;base64,${imgs[0]}`)).blob()
+        );
+        set('image_url', url);
+      }
+
+      setScanning(false);
+      setScanStep(0);
+    } catch (err) {
+      alert('Error en el escaneo: ' + err.message);
+      setScanning(false);
+      setScanStep(0);
+    } finally {
+      setScanAnalyzing(false);
+    }
   };
 
   const capturePhoto = async (e) => {
@@ -256,47 +326,13 @@ export default function IngredientDetailModal({
       const newImages = [...capturedImages, base64];
       setCapturedImages(newImages);
 
-      if (scanStep < 3) {
-        setScanStep(scanStep + 1);
+      if (newImages.length < 3) {
+        setScanStep(newImages.length + 1);
       } else {
-        setScanStep(4);
-        const response = await processCommand(
-          'Analiza estas fotos de un ingrediente y extrae la información para registrarlo.',
-          { imagesBase64: newImages }
-        );
-
-        if (response.toolCalls) {
-          const fillCall = response.toolCalls.find((c) => c.name === 'fillIngredientData');
-          if (fillCall) {
-            const { name, brand, barcode, purchase_format, category_name, unit_name } = fillCall.args;
-            if (name) set('name', name);
-            if (brand) set('brand', brand);
-            if (barcode) set('barcode', barcode);
-            if (purchase_format) set('purchase_format', purchase_format.toString());
-
-            if (category_name) {
-              const cat = categories.find((c) => c.name.toUpperCase() === category_name.toUpperCase());
-              if (cat) set('category_id', cat.id);
-            }
-            if (unit_name) {
-              const unit = units.find((u) => u.name.toLowerCase() === unit_name.toLowerCase());
-              if (unit) set('unit_id', unit.id);
-            }
-          }
-        }
-
-        if (!form.image_url && newImages.length > 0) {
-          const url = await uploadImage(
-            await (await fetch(`data:image/jpeg;base64,${newImages[0]}`)).blob()
-          );
-          set('image_url', url);
-        }
-
-        setScanning(false);
-        setScanStep(0);
+        await analyzeCapturedPhotos(newImages);
       }
     } catch (err) {
-      alert('Error en el escaneo: ' + err.message);
+      alert('Error al capturar foto: ' + err.message);
       setScanning(false);
       setScanStep(0);
     }
@@ -593,7 +629,7 @@ export default function IngredientDetailModal({
               imageUrl={form.image_url}
               onUpload={handleUpload}
               onRemove={handleRemoveImage}
-              onNanaScan={isNew ? startNanaScan : null}
+              onNanaScan={nanaAllowed && canEditCatalog ? startNanaScan : null}
               uploading={uploadingPhoto}
               label="Foto del Insumo"
               placeholder="Haz clic para subir foto"
@@ -625,6 +661,16 @@ export default function IngredientDetailModal({
                       CAPTURA {scanStep}/3
                       <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={capturePhoto} />
                     </label>
+                    {capturedImages.length >= 1 && (
+                      <button
+                        type="button"
+                        disabled={scanAnalyzing}
+                        onClick={() => analyzeCapturedPhotos(capturedImages)}
+                        className="mt-4 bg-emerald-500 text-white px-8 py-3.5 rounded-2xl font-extrabold text-sm hover:bg-emerald-600 transition-all shadow-lg"
+                      >
+                        Analizar ahora con Nana ({capturedImages.length} {capturedImages.length === 1 ? 'foto' : 'fotos'})
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -647,6 +693,24 @@ export default function IngredientDetailModal({
               document.body
             )}
           </div>
+
+          {duplicateWarning && (
+            <div
+              style={{
+                marginBottom: '12px',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                background: '#fffbeb',
+                border: '1px solid #f59e0b',
+                color: '#92400e',
+                fontSize: '0.84rem',
+                fontWeight: 700,
+              }}
+            >
+              ⚠️ Posible duplicado en Almacén: <strong>{duplicateWarning.name}</strong>
+              {duplicateWarning.barcode ? ` (EAN: ${duplicateWarning.barcode})` : ''}. Revisa antes de guardar para evitar duplicar la ficha.
+            </div>
+          )}
 
           {/* Fila: Marca, Proveedor y Código de Barras */}
           <div className="form-row flex gap-2 mb-4" style={{ display: 'flex', gap: '10px', flexWrap: 'nowrap' }}>

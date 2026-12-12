@@ -24,6 +24,7 @@ export const ACTION_PERMISSION_META = [
   { key: 'can_apply_discounts', label: 'Aplicar descuentos libres en TPV', desc: 'Permite descuentos manuales en caja (los descuentos de ficha de cliente siempre se aplican).' },
   { key: 'can_void_orders', label: 'Editar y anular tickets cobrados', desc: 'Permite modificar o anular ventas desde el Historial de Ventas.' },
   { key: 'can_manage_cash_register', label: 'Gestionar Caja (Apertura, Movimientos y Cierre Z)', desc: 'Permite abrir caja, registrar entradas/salidas de efectivo y realizar cierres Z.' },
+  { key: 'can_use_nana', label: 'Usar Nana IA (Chat, Visión, Scan y Albaranes)', desc: 'Acceso al asistente inteligente Nana IA, escáner de etiquetas y lectura de albaranes.' },
   { key: 'can_manage_users_settings', label: 'Gestionar Usuarios, Perfiles y Ajustes', desc: 'Acceso al Centro de Control y administración de operarios/PINs.' },
 ];
 
@@ -49,6 +50,7 @@ export const FULL_ADMIN_PERMISSIONS = {
   can_apply_discounts: true,
   can_void_orders: true,
   can_manage_cash_register: true,
+  can_use_nana: true,
   can_manage_users_settings: true,
 };
 
@@ -74,6 +76,7 @@ export const RESTRICTED_FALLBACK_PERMISSIONS = {
   can_apply_discounts: false,
   can_void_orders: false,
   can_manage_cash_register: false,
+  can_use_nana: false,
   can_manage_users_settings: false,
 };
 
@@ -92,6 +95,7 @@ export function normalizePermissions(raw, roleId = null) {
       can_apply_discounts: src.can_apply_discounts !== undefined ? Boolean(src.can_apply_discounts) : true,
       can_void_orders: src.can_void_orders !== undefined ? Boolean(src.can_void_orders) : true,
       can_manage_cash_register: src.can_manage_cash_register !== undefined ? Boolean(src.can_manage_cash_register) : true,
+      can_use_nana: src.can_use_nana !== undefined ? Boolean(src.can_use_nana) : true,
       can_manage_users_settings: true,
     };
   }
@@ -129,6 +133,7 @@ export function normalizePermissions(raw, roleId = null) {
     can_apply_discounts: Boolean(src.can_apply_discounts),
     can_void_orders: Boolean(src.can_void_orders),
     can_manage_cash_register: Boolean(src.can_manage_cash_register),
+    can_use_nana: src.can_use_nana !== undefined ? Boolean(src.can_use_nana) : roleId === 'head_chef',
     can_manage_users_settings: Boolean(src.can_manage_users_settings),
   };
 }
@@ -172,4 +177,10 @@ export function getFirstAllowedRoute(permissions, preferredRoute = '/') {
     if (permissions?.sections?.[item.id]) return item.path;
   }
   return '/pos';
+}
+
+export function canUseNana(staff) {
+  if (!staff) return false;
+  if (staff.role_id === 'admin') return staff.permissions?.can_use_nana !== false;
+  return Boolean(staff.permissions?.can_use_nana);
 }

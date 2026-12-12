@@ -1,122 +1,89 @@
-import { supabase } from './supabaseClient'
+import { supabase } from './supabaseClient';
 
-// GEMINI_KEY is no longer needed on the client. It lives in the Supabase Edge Function environment.
-const TOOLS = [{
-  functionDeclarations: [
-    {
-      name: "updatePrice",
-      description: "Actualiza el precio de compra de un ingrediente existente.",
-      parameters: {
-        type: "OBJECT",
-        properties: {
-          item: { type: "string" },
-          price: { type: "number" }
-        },
-        required: ["item", "price"]
-      }
-    },
-    {
-      name: "addIngredient",
-      description: "Añade un nuevo ingrediente a la base de datos.",
-      parameters: {
-        type: "OBJECT",
-        properties: {
-          item: { type: "string" },
-          price: { type: "number" },
-          unit_id: { type: "string" }
-        },
-        required: ["item", "price", "unit_id"]
-      }
-    },
-    {
-      name: "fillIngredientData",
-      description: "Extrae datos de un ingrediente desde fotos (frontal, nutricional, código de barras).",
-      parameters: {
-        type: "OBJECT",
-        properties: {
-          name: { type: "string", description: "Nombre descriptivo del producto" },
-          brand: { type: "string", description: "Marca del producto" },
-          barcode: { type: "string", description: "Código de barras (EAN)" },
-          purchase_format: { type: "number", description: "Cantidad/Peso del envase (ej: 1000 para 1kg)" },
-          unit_name: { type: "string", description: "Unidad (kg, L, g, ml, ud)" },
-          category_name: { type: "string", description: "Sugerencia de categoría (ej: PROTEINA, VERDURA, etc.)" }
-        }
-      }
-    }
-  ]
-}]
+async function invokeNana(payload) {
+  const { data, error } = await supabase.functions.invoke('nana-chat', {
+    body: payload,
+  });
 
-const SYSTEM_PROMPT = `
-Eres NANA, el cerebro inteligente de BaChan Bento Box.
-Tu objetivo es gestionar la cocina, inventarios y rentabilidad con precisión.
-
-PERSONALIDAD: Profesional, experta y directa. Tono cálido pero eficiente.
-`
-
-export async function processCommand(message, contextData = {}) {
-  try {
-    const { data: json, error } = await supabase.functions.invoke('nana-chat', {
-      body: {
-        prompt: message,
-        contextData: contextData,
-        tools: TOOLS,
-        systemPrompt: SYSTEM_PROMPT,
-        imagesBase64: contextData.imagesBase64 || null
-      }
-    })
-
-    if (error) {
-      console.error("Error calling Nana Edge Function:", error)
-      return { message: "Estoy un poco sorda ahora mismo, revisa la conexión.", toolCalls: [] }
-    }
-    
-    if (json.candidates && json.candidates[0].content) {
-      const candidate = json.candidates[0]
-      const parts = candidate.content.parts
-      
-      let textResponse = ""
-      let toolCalls = []
-
-      parts.forEach(part => {
-        if (part.text) textResponse += part.text
-        if (part.functionCall) {
-          // [DIAGNOSTIC LOG - remove before production]
-          console.log(`🔍 [Nana Tool] Called: ${part.functionCall.name}`, part.functionCall.args);
-          toolCalls.push({
-            name: part.functionCall.name,
-            args: part.functionCall.args
-          })
-        }
-      })
-
-      if (toolCalls.length > 0) {
-        await executeToolCalls(toolCalls)
-      }
-
-      return { message: textResponse, toolCalls }
-    }
-  } catch (err) {
-    console.error("Network or parsing error in processCommand:", err);
-    return { message: "Estoy un poco sorda ahora mismo, revisa la conexión.", toolCalls: [] }
+  if (error) {
+    const msg = error.message || 'Error al conectar con Nana IA.';
+    throw new Error(msg);
   }
-
-  return { message: "Lo siento, tuve un problema al procesar eso.", toolCalls: [] }
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+  return data;
 }
 
-async function executeToolCalls(calls) {
-  for (const call of calls) {
-    try {
-      if (call.name === 'updatePrice') {
-        await supabase.from('ingredients').update({ purchase_price: call.args.price }).eq('name', call.args.item)
-      } else if (call.name === 'addIngredient') {
-        await supabase.from('ingredients').insert({ 
-          name: call.args.item, 
-          purchase_price: call.args.price,
-          unit_id: call.args.unit_id 
-        })
-      }
-    } catch (e) {
-      console.error(`Error executing tool ${call.name}:`, e);
-    }
+/**
+ * Nana Chat & Vision (restringido a Admin y Jefe de Cocina en servidor).
+ */
+export async function processCommand({
+  message,
+  staffId,
+  lang = 'es',
+  imageBase64 = null,
+  imagesBase64 = null,
+}) {
+  try {
+    const json = await invokeNana({
+      mode: 'chat',
+      staffId,
+      lang,
+      prompt: message,
+      imageBase64: imageBase64 || null,
+      imagesBase64: Array.isArray(imagesBase64) ? imagesBase64 : null,
+    });
+
+    return {
+      message: json?.message || '',
+      pendingActions: Array.isArray(json?.pendingActions) ? json.pendingActions : [],
+      model: json?.model || 'gemini-2.5-flash',
+    };
+  } catch (err) {
+    console.error('Error en Nana Chat:', err);
+    return {
+      message:
+        lang === 'ja'
+          ? `エラーが発生しました: ${err.message || '接続を確認してください。'}`
+          : `No pude completar la consulta: ${err.message || 'revisa la conexión.'}`,
+      pendingActions: [],
+      error: err.message,
+    };
   }
+}
+
+/**
+ * Nana Scan v2: Extrae ficha bilingüe ES/JA, alérgenos, ubicación y detecta duplicados.
+ */
+export async function scanProductWithNana({ staffId, lang = 'es', imagesBase64 = [] }) {
+  return await invokeNana({
+    mode: 'scan_product',
+    staffId,
+    lang,
+    imagesBase64,
+  });
+}
+
+/**
+ * Escáner de Albaranes: Extrae líneas de recepción y las cruza con public.ingredients.
+ */
+export async function scanDeliveryNoteWithNana({ staffId, lang = 'es', imagesBase64 = [] }) {
+  return await invokeNana({
+    mode: 'scan_delivery_note',
+    staffId,
+    lang,
+    imagesBase64,
+  });
+}
+
+/**
+ * Ejecuta una acción previamente confirmada por el usuario en la tarjeta de vista previa.
+ */
+export async function executeNanaAction({ staffId, action }) {
+  return await invokeNana({
+    mode: 'execute_action',
+    staffId,
+    action,
+  });
 }

@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
+import { canUseNana } from '../lib/staffPermissions';
 import { useLanguage } from '../i18n/LanguageContext';
 import AIActionSheet from '../components/Nana/AIActionSheet';
 import './Home.css';
@@ -61,6 +62,7 @@ export default function Home() {
   const { openNana } = useOutletContext();
   const { homeMenuItems, businessConfig } = useAppSettings();
   const { activeStaff, permissions } = useStaffSession();
+  const nanaAllowed = canUseNana(activeStaff);
   const { t, isJa } = useLanguage();
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
 
@@ -112,20 +114,24 @@ export default function Home() {
           })}
         </div>
 
-        {/* ── FOOTER: Nana IA ───────────────────────────────────────────────── */}
-        <footer className="home-footer-master">
-          <button className="master-ai-pill" onClick={() => setIsActionSheetOpen(true)}>
-            <SparkleAIIcon />
-            <span>{isJa ? t('home.openNana') : 'NANA IA'}</span>
-          </button>
-        </footer>
+        {/* ── FOOTER: Nana IA (Solo Admin / Jefe de Cocina) ───────────────── */}
+        {nanaAllowed && (
+          <footer className="home-footer-master">
+            <button className="master-ai-pill" onClick={() => setIsActionSheetOpen(true)}>
+              <SparkleAIIcon />
+              <span>{isJa ? t('home.openNana') : 'NANA IA'}</span>
+            </button>
+          </footer>
+        )}
       </main>
 
-      <AIActionSheet
-        isOpen={isActionSheetOpen}
-        onClose={() => setIsActionSheetOpen(false)}
-        onSelectOption={(mode) => openNana(mode === 'vision')}
-      />
+      {nanaAllowed && (
+        <AIActionSheet
+          isOpen={isActionSheetOpen}
+          onClose={() => setIsActionSheetOpen(false)}
+          onSelectOption={(mode) => openNana(mode === 'vision')}
+        />
+      )}
     </div>
   );
 }
