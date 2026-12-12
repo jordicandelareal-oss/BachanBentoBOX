@@ -385,7 +385,7 @@ export default function ImportExternalCatalogModal({
       }
 
       // Disparar drenaje asíncrono hacia Google Sheets ("Bachan Escandallos") vía RPC seguro
-      supabase.rpc('trigger_manual_sheets_sync', { p_mode: 'drain' }).catch(() => {});
+      Promise.resolve(supabase.rpc('trigger_manual_sheets_sync', { p_mode: 'drain' })).catch(() => {});
 
       setImportResult({
         ok: true,
