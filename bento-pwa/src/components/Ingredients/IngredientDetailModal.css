@@ -341,3 +341,57 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Segmented Control para Escenario de Salida (Peso Kg/L vs Unidades Pzs) */
+.idm-card .segmented-control {
+  display: flex;
+  background: var(--color-crema, #fdfaf3);
+  padding: 4px;
+  border-radius: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  gap: 4px;
+}
+
+.idm-card .segment-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  color: var(--color-navy, #0c1c2e);
+}
+
+.idm-card .segment-btn.active {
+  background: var(--color-navy, #0c1c2e);
+  color: white;
+  box-shadow: 0 4px 12px rgba(12, 28, 46, 0.2);
+}
+
+.idm-card .segment-btn .icon-bg {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 28, 46, 0.05);
+  transition: all 0.3s;
+}
+
+.idm-card .segment-btn.active .icon-bg {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.idm-card .segment-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
