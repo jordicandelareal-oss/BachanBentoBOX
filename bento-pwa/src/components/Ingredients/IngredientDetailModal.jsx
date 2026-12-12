@@ -599,8 +599,12 @@ export default function IngredientDetailModal({
               placeholder="Haz clic para subir foto"
             />
 
-            {scanning && (
-              <div className="fixed inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-white p-6 text-center z-[100] animate-in fade-in zoom-in duration-300">
+            {scanning && createPortal(
+              <div
+                className="fixed inset-0 bg-slate-900/95 flex flex-col items-center justify-center text-white p-6 text-center animate-in fade-in zoom-in duration-300"
+                style={{ zIndex: 10210 }}
+                onClick={(e) => e.stopPropagation()}
+              >
                 {scanStep < 4 ? (
                   <>
                     <div className="w-20 h-20 bg-sky-500/20 rounded-full flex items-center justify-center mb-6 animate-pulse border-2 border-sky-500/30">
@@ -639,7 +643,8 @@ export default function IngredientDetailModal({
                     <p className="text-slate-400 text-sm">Extrayendo datos con IA de bajo coste</p>
                   </div>
                 )}
-              </div>
+              </div>,
+              document.body
             )}
           </div>
 
