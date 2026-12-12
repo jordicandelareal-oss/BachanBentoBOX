@@ -15,6 +15,9 @@ import {
   ArrowRight,
   ArrowLeft,
   Sparkles,
+  Image as ImageIcon,
+  Camera,
+  RotateCcw,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAppSettings } from '../../hooks/useAppSettings';
@@ -52,9 +55,13 @@ export default function ImportExternalCatalogModal({
   const [searchTerm, setSearchTerm] = useState('');
   const [sectionFilter, setSectionFilter] = useState('ALL');
   const [showOnlyNew, setShowOnlyNew] = useState(false);
-  // Map of rowKey -> { row, mode: 'create' | 'update', existingId, edit: { name, category_id, formatRaw, purchasePrice, unit, qty, wastePct } }
+  const [showOnlyWithPhoto, setShowOnlyWithPhoto] = useState(false);
+  const [brokenPhotos, setBrokenPhotos] = useState({});
+  const [lightboxPhoto, setLightboxPhoto] = useState(null);
+  // Map of rowKey -> { row, mode: 'create' | 'update', existingId, existingImageUrl, edit: { name, category_id, formatRaw, purchasePrice, unit, qty, wastePct, includePhoto } }
   const [selectedMap, setSelectedMap] = useState({});
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState('');
   const [importResult, setImportResult] = useState(null);
 
   const activeCatalog = useMemo(
@@ -157,11 +164,17 @@ export default function ImportExternalCatalogModal({
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape' && !importing) onClose?.();
+      if (e.key === 'Escape') {
+        if (lightboxPhoto) {
+          setLightboxPhoto(null);
+        } else if (!importing) {
+          onClose?.();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, importing]);
+  }, [onClose, importing, lightboxPhoto]);
 
   const activeData = catalogCache[activeCatalog?.id] || { items: [] };
 
@@ -200,11 +213,17 @@ export default function ImportExternalCatalogModal({
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
   }, [enrichedItems]);
 
+  const withPhotoCount = useMemo(
+    () => enrichedItems.filter((item) => Boolean(item.photo_url)).length,
+    [enrichedItems]
+  );
+
   const filteredItems = useMemo(() => {
     const q = normalizeText(searchTerm);
     return enrichedItems.filter((item) => {
       if (sectionFilter !== 'ALL' && item.section !== sectionFilter) return false;
       if (showOnlyNew && item.existingMatch) return false;
+      if (showOnlyWithPhoto && !item.photo_url) return false;
       if (!q) return true;
       return (
         normalizeText(item.nameEs).includes(q) ||
@@ -214,7 +233,7 @@ export default function ImportExternalCatalogModal({
         normalizeText(item.subgroup).includes(q)
       );
     });
-  }, [enrichedItems, searchTerm, sectionFilter, showOnlyNew]);
+  }, [enrichedItems, searchTerm, sectionFilter, showOnlyNew, showOnlyWithPhoto]);
 
   const toggleItemSelection = (item) => {
     setSelectedMap((prev) => {
@@ -232,6 +251,7 @@ export default function ImportExternalCatalogModal({
         mode: isUpdate ? 'update' : 'create',
         existingId: item.existingMatch?.id || null,
         existingName: item.existingMatch?.name || '',
+        existingImageUrl: (item.existingMatch?.image_url || '').trim(),
         existingPrice: Number(item.existingMatch?.purchase_price || 0),
         row: item,
         edit: {
@@ -254,6 +274,7 @@ export default function ImportExternalCatalogModal({
               : isUpdate
                 ? String(item.existingMatch.waste_percentage || 0)
                 : '0',
+          includePhoto: Boolean(item.photo_url),
         },
       };
       return next;
@@ -304,16 +325,66 @@ export default function ImportExternalCatalogModal({
     }
   };
 
+  const resolveStoredPhotoUrl = async (photoUrl, sku) => {
+    if (!photoUrl) return null;
+    try {
+      const { data, error } = await supabase.functions.invoke('sheets-sync', {
+        body: {
+          action: 'upload_external_photo',
+          photoUrl,
+          sku: sku || '',
+        },
+      });
+      if (!error && data?.ok && data?.publicUrl) {
+        return data.publicUrl;
+      }
+      if (data?.fallbackUrl) return data.fallbackUrl;
+    } catch {
+      // Respaldo seguro: guardar la photo_url normalizada si falla la descarga remota
+    }
+    return photoUrl;
+  };
+
   const handleConfirmImport = async () => {
     if (importing || selectedEntries.length === 0) return;
     setImporting(true);
+    setImportProgress('');
     setImportResult(null);
 
     try {
       let createdCount = 0;
       let updatedCount = 0;
 
-      // 1. Preparar inserciones en lote (nuevos artículos)
+      // 0. Descargar y subir a Supabase Storage las fotos de los artículos que lo requieran (en lotes de 4)
+      const photoTargets = selectedEntries.filter((entry) => {
+        if (!entry.row?.photo_url || entry.edit?.includePhoto === false) return false;
+        if (entry.mode === 'update' && entry.existingImageUrl) return false; // Respetar foto existente
+        return true;
+      });
+
+      const resolvedPhotoMap = new Map();
+      if (photoTargets.length > 0) {
+        const CONCURRENCY = 4;
+        for (let i = 0; i < photoTargets.length; i += CONCURRENCY) {
+          const chunk = photoTargets.slice(i, i + CONCURRENCY);
+          setImportProgress(
+            `Guardando fotos (${Math.min(i + chunk.length, photoTargets.length)}/${photoTargets.length})...`
+          );
+          const results = await Promise.all(
+            chunk.map(async (entry) => {
+              const storedUrl = await resolveStoredPhotoUrl(entry.row.photo_url, entry.row.supplierSku);
+              return [entry.rowKey, storedUrl];
+            })
+          );
+          for (const [k, url] of results) {
+            if (url) resolvedPhotoMap.set(k, url);
+          }
+        }
+      }
+
+      setImportProgress('Guardando artículos...');
+
+      // 1. Preparar inserciones en lote (nuevos artículos) y actualizaciones
       const toInsert = [];
       const toUpdate = [];
 
@@ -328,8 +399,10 @@ export default function ImportExternalCatalogModal({
         const netCost = computeCatalogPreviewNetCost(priceNum, qtyNum, wasteNum);
         const sku = (entry.row.supplierSku || '').trim() || null;
         const jpName = (entry.row.nameJp || '').trim() || null;
+        const storedImageUrl = resolvedPhotoMap.get(entry.rowKey) || null;
 
         if (entry.mode === 'update' && entry.existingId) {
+          const shouldSetPhoto = !entry.existingImageUrl && Boolean(storedImageUrl);
           toUpdate.push({
             id: entry.existingId,
             patch: {
@@ -341,6 +414,7 @@ export default function ImportExternalCatalogModal({
               net_cost_per_unit: Math.round(netCost * 100000) / 100000,
               ...(sku ? { supplier_sku: sku, provider_product_code: sku } : {}),
               ...(jpName ? { japanese_name: jpName } : {}),
+              ...(shouldSetPhoto ? { image_url: storedImageUrl } : {}),
               ...(entry.providerId ? { provider_id: entry.providerId, provider: entry.providerName } : {}),
             },
           });
@@ -353,6 +427,7 @@ export default function ImportExternalCatalogModal({
             supplier_sku: sku,
             provider_product_code: sku,
             japanese_name: jpName,
+            image_url: storedImageUrl,
             purchase_price: priceNum,
             purchase_format: unitFields.purchase_format,
             calculation_type: unitFields.calculation_type,
@@ -401,6 +476,7 @@ export default function ImportExternalCatalogModal({
       });
     } finally {
       setImporting(false);
+      setImportProgress('');
     }
   };
 
@@ -539,6 +615,15 @@ export default function ImportExternalCatalogModal({
                   />
                   <span>Solo nuevos</span>
                 </label>
+                <button
+                  type="button"
+                  className={`iec-filter-chip ${showOnlyWithPhoto ? 'is-active' : ''}`}
+                  onClick={() => setShowOnlyWithPhoto((v) => !v)}
+                  title="Mostrar solo artículos con imagen en columna G"
+                >
+                  <Camera size={13} />
+                  <span>Con foto ({withPhotoCount})</span>
+                </button>
               </div>
 
               {loading ? (
@@ -595,6 +680,7 @@ export default function ImportExternalCatalogModal({
                   {filteredItems.slice(0, 250).map((item) => {
                     const isChecked = Boolean(selectedMap[item.rowKey]);
                     const exists = Boolean(item.existingMatch);
+                    const hasPhoto = Boolean(item.photo_url) && !brokenPhotos[item.rowKey];
                     return (
                       <div
                         key={item.rowKey}
@@ -604,6 +690,35 @@ export default function ImportExternalCatalogModal({
                         <div className={`iec-check ${isChecked ? 'is-checked' : ''}`}>
                           {isChecked && <Check size={14} />}
                         </div>
+
+                        {hasPhoto ? (
+                          <button
+                            type="button"
+                            className="iec-thumb-btn"
+                            title="Ver imagen del envase"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLightboxPhoto({
+                                url: item.photo_url,
+                                title: item.nameEs || item.supplierSku || 'Foto del producto',
+                              });
+                            }}
+                          >
+                            <img
+                              src={item.photo_url}
+                              alt={item.nameEs || ''}
+                              className="iec-thumb-img"
+                              loading="lazy"
+                              onError={() =>
+                                setBrokenPhotos((prev) => ({ ...prev, [item.rowKey]: true }))
+                              }
+                            />
+                          </button>
+                        ) : (
+                          <div className="iec-thumb-placeholder" aria-hidden="true">
+                            <ImageIcon size={16} />
+                          </div>
+                        )}
 
                         <div className="iec-row-main">
                           <div className="iec-row-title-line">
@@ -667,6 +782,7 @@ export default function ImportExternalCatalogModal({
                 <table className="iec-review-table">
                   <thead>
                     <tr>
+                      <th>Foto</th>
                       <th>Acción</th>
                       <th>Nombre Español</th>
                       <th>Categoría</th>
@@ -686,8 +802,73 @@ export default function ImportExternalCatalogModal({
                         entry.edit.qty,
                         entry.edit.wastePct
                       );
+                      const hasPhoto = Boolean(entry.row.photo_url) && !brokenPhotos[entry.rowKey];
+                      const includePhoto = entry.edit.includePhoto !== false;
+                      const keepExistingPhoto = entry.mode === 'update' && Boolean(entry.existingImageUrl);
                       return (
                         <tr key={entry.rowKey}>
+                          <td>
+                            {keepExistingPhoto ? (
+                              <div className="iec-review-thumb-wrap" title="Se mantiene la foto actual del almacén">
+                                <img
+                                  src={entry.existingImageUrl}
+                                  alt={entry.edit.name || ''}
+                                  className="iec-thumb-btn iec-thumb-img"
+                                  style={{ cursor: 'default' }}
+                                />
+                              </div>
+                            ) : hasPhoto ? (
+                              includePhoto ? (
+                                <div className="iec-review-thumb-wrap">
+                                  <button
+                                    type="button"
+                                    className="iec-thumb-btn"
+                                    title="Ampliar foto"
+                                    onClick={() =>
+                                      setLightboxPhoto({
+                                        url: entry.row.photo_url,
+                                        title: entry.edit.name || entry.row.nameEs || 'Foto',
+                                      })
+                                    }
+                                  >
+                                    <img
+                                      src={entry.row.photo_url}
+                                      alt={entry.edit.name || ''}
+                                      className="iec-thumb-img"
+                                      onError={() =>
+                                        setBrokenPhotos((prev) => ({ ...prev, [entry.rowKey]: true }))
+                                      }
+                                    />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="iec-review-thumb-toggle"
+                                    title="No importar esta foto"
+                                    onClick={() =>
+                                      updateSelectedEditField(entry.rowKey, 'includePhoto', false)
+                                    }
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="iec-review-thumb-restore"
+                                  title="Volver a incluir foto"
+                                  onClick={() =>
+                                    updateSelectedEditField(entry.rowKey, 'includePhoto', true)
+                                  }
+                                >
+                                  <RotateCcw size={11} /> Foto
+                                </button>
+                              )
+                            ) : (
+                              <div className="iec-thumb-placeholder" style={{ width: '40px', height: '40px' }}>
+                                <ImageIcon size={14} />
+                              </div>
+                            )}
+                          </td>
                           <td>
                             <span
                               className={`iec-mode-pill ${
@@ -840,7 +1021,7 @@ export default function ImportExternalCatalogModal({
                   {importing ? (
                     <>
                       <Loader2 size={16} className="animate-spin" />
-                      <span>Importando...</span>
+                      <span>{importProgress || 'Importando...'}</span>
                     </>
                   ) : (
                     <>
@@ -872,6 +1053,35 @@ export default function ImportExternalCatalogModal({
           </div>
         </footer>
       </div>
+
+      {/* Lightbox rápido para ver foto ampliada */}
+      {lightboxPhoto && (
+        <div
+          className="iec-lightbox-backdrop"
+          onClick={() => setLightboxPhoto(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Vista ampliada de producto"
+        >
+          <div className="iec-lightbox-card" onClick={(e) => e.stopPropagation()}>
+            <div className="iec-lightbox-header">
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {lightboxPhoto.title}
+              </span>
+              <button
+                type="button"
+                className="iec-close-btn"
+                style={{ width: '30px', height: '30px' }}
+                onClick={() => setLightboxPhoto(null)}
+                aria-label="Cerrar vista previa"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <img src={lightboxPhoto.url} alt={lightboxPhoto.title} className="iec-lightbox-img" />
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );

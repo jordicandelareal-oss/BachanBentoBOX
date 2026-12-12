@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import JSZip from "https://esm.sh/jszip@3.10.1";
 
 /**
  * BaChan Bento Box — Edge Function: sheets-sync
@@ -1464,6 +1465,46 @@ function parseLocaleDecimal(raw: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function decodeXmlEntities(str: string): string {
+  return str
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+function extractPhotoUrl(raw: unknown): string | null {
+  const s = decodeXmlEntities(cleanStr(raw));
+  if (!s) return null;
+
+  let candidate = s;
+  // Extraer URL de =IMAGE("...") o =HYPERLINK("..."; ...)
+  const formulaMatch = s.match(/^=\s*(?:IMAGE|HYPERLINK)\s*\(\s*["']([^"']+)["']/i);
+  if (formulaMatch?.[1]) {
+    candidate = formulaMatch[1].trim();
+  } else {
+    const anyUrl = s.match(/https?:\/\/[^\s"';)]+/i);
+    if (anyUrl?.[0]) {
+      candidate = anyUrl[0].trim();
+    }
+  }
+
+  if (!/^https?:\/\//i.test(candidate)) return null;
+
+  // Normalizar enlaces de Google Drive a URL directa renderizable por navegador
+  if (/drive\.google\.com/i.test(candidate)) {
+    const fileMatch = candidate.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+    const idParamMatch = candidate.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    const driveId = fileMatch?.[1] || idParamMatch?.[1] || "";
+    if (driveId) {
+      return `https://lh3.googleusercontent.com/d/${driveId}`;
+    }
+  }
+
+  return candidate;
+}
+
 function mapExternalCatalogRows(rows: string[][]) {
   if (!Array.isArray(rows) || rows.length <= 1) return [];
   const items = [];
@@ -1476,6 +1517,7 @@ function mapExternalCatalogRows(rows: string[][]) {
     const nameJp = cleanStr(r[4]);
     const formatRaw = cleanStr(r[5]);
     const photoRaw = cleanStr(r[6]);
+    const photo_url = extractPhotoUrl(photoRaw);
     const pdfPage = cleanStr(r[7]);
     const purchasePrice = parseLocaleDecimal(r[8]);
     const unitRaw = cleanStr(r[9]);
@@ -1493,6 +1535,7 @@ function mapExternalCatalogRows(rows: string[][]) {
       nameJp,
       formatRaw,
       photoRaw,
+      photo_url,
       pdfPage,
       purchasePrice,
       unitRaw,
@@ -1526,6 +1569,41 @@ function looksLikeCatalogHeader(headerRow: string[] | undefined): boolean {
   return joined.includes("código") || joined.includes("codigo") || joined.includes("nombre") || joined.includes("sección") || joined.includes("seccion");
 }
 
+async function extractColumnGFormulasFromXlsx(spreadsheetId: string): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  try {
+    const xlsxUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=xlsx`;
+    const res = await fetch(xlsxUrl, { redirect: "follow" });
+    if (!res.ok) return out;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct.includes("text/html")) return out;
+
+    const buf = await res.arrayBuffer();
+    const zip = await JSZip.loadAsync(buf);
+    const sheetFile = zip.file("xl/worksheets/sheet1.xml");
+    if (!sheetFile) return out;
+
+    const xml = await sheetFile.async("string");
+    // Capturar celdas G2, G3, ... con fórmula <f>...</f>
+    const cellRegex = /<c\b[^>]*\br="G(\d+)"[^>]*>([\s\S]*?)<\/c>/g;
+    let m: RegExpExecArray | null;
+    while ((m = cellRegex.exec(xml)) !== null) {
+      const rowNum = Number(m[1]);
+      const inner = m[2] || "";
+      const fMatch = inner.match(/<f[^>]*>([\s\S]*?)<\/f>/);
+      if (fMatch?.[1]) {
+        const rawFormula = decodeXmlEntities(fMatch[1].trim());
+        if (rawFormula) {
+          out.set(rowNum, rawFormula.startsWith("=") ? rawFormula : `=${rawFormula}`);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[sheets-sync] No se pudieron extraer fórmulas XLSX de col G:", (err as Error)?.message);
+  }
+  return out;
+}
+
 async function fetchExternalSpreadsheetRows(spreadsheetId: string, sheetName: string) {
   const errors: string[] = [];
 
@@ -1533,12 +1611,33 @@ async function fetchExternalSpreadsheetRows(spreadsheetId: string, sheetName: st
   if (GOOGLE_SERVICE_ACCOUNT_JSON) {
     try {
       const token = await getGoogleAccessToken();
-      const rangeEnc = encodeURIComponent(`'${sheetName || "Catálogo Completo"}'!A1:M2500`);
-      const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${rangeEnc}?valueRenderOption=FORMATTED_VALUE`;
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) {
-        const json = await res.json();
-        const rows = (json.values || []) as string[][];
+      const targetSheet = sheetName || "Catálogo Completo";
+      const rangeEnc = encodeURIComponent(`'${targetSheet}'!A1:M2500`);
+      const colGEnc = encodeURIComponent(`'${targetSheet}'!G1:G2500`);
+      const [resVal, resFormula] = await Promise.all([
+        fetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${rangeEnc}?valueRenderOption=FORMATTED_VALUE`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        ),
+        fetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${colGEnc}?valueRenderOption=FORMULA`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        ),
+      ]);
+      if (resVal.ok) {
+        const json = await resVal.json();
+        const rows = ((json.values || []) as string[][]).map((r) => [...r]);
+        if (resFormula.ok) {
+          const fJson = await resFormula.json();
+          const fRows = (fJson.values || []) as string[][];
+          for (let i = 0; i < rows.length; i++) {
+            const fCell = cleanStr(fRows[i]?.[0]);
+            if (fCell && !cleanStr(rows[i]?.[6])) {
+              while (rows[i].length < 7) rows[i].push("");
+              rows[i][6] = fCell;
+            }
+          }
+        }
         if (rows.length > 1) {
           return {
             ok: true,
@@ -1549,24 +1648,35 @@ async function fetchExternalSpreadsheetRows(spreadsheetId: string, sheetName: st
           };
         }
       }
-      errors.push(`Sheets API v4 HTTP ${res.status}`);
+      errors.push(`Sheets API v4 HTTP ${resVal.status}`);
     } catch (err) {
       errors.push(`Sheets API v4: ${(err as Error)?.message || String(err)}`);
     }
   }
 
-  // Tier 2: Exportación directa CSV de Google Sheets (/export?format=csv) + respaldo GViz
-  // Nota: /export?format=csv devuelve todas las filas intactas (evita truncamientos de GViz por filtros o tipos mixtos).
+  // Tier 2: Exportación directa CSV de Google Sheets (/export?format=csv) + fórmulas col G desde XLSX
   let bestPublicRows: string[][] = [];
   let bestPublicSource = "public_csv";
   let sawHtmlRestriction = false;
 
   try {
     const exportUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv`;
-    const expRes = await tryFetchCsvUrl(exportUrl);
+    const [expRes, colGFormulas] = await Promise.all([
+      tryFetchCsvUrl(exportUrl),
+      extractColumnGFormulasFromXlsx(spreadsheetId),
+    ]);
     if (expRes.ok && expRes.rows.length > 1) {
       bestPublicRows = expRes.rows;
       bestPublicSource = "public_csv_export";
+      if (colGFormulas.size > 0) {
+        for (const [rowNum, formulaVal] of colGFormulas.entries()) {
+          const idx = rowNum - 1;
+          if (bestPublicRows[idx] && !cleanStr(bestPublicRows[idx][6])) {
+            while (bestPublicRows[idx].length < 7) bestPublicRows[idx].push("");
+            bestPublicRows[idx][6] = formulaVal;
+          }
+        }
+      }
     } else if (expRes.isHtml || expRes.status === 401 || expRes.status === 403) {
       sawHtmlRestriction = true;
     } else {
@@ -1659,6 +1769,8 @@ serve(async (req) => {
     catalogId?: string;
     spreadsheetId?: string;
     sheetName?: string;
+    photoUrl?: string;
+    sku?: string;
   } = {};
   try {
     body = await req.json();
@@ -1674,6 +1786,88 @@ serve(async (req) => {
   const isSecretAuthorized =
     (SHEETS_SYNC_SECRET && syncSecretHeader === SHEETS_SYNC_SECRET) ||
     (SUPABASE_SERVICE_ROLE_KEY && authHeader === `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`);
+
+  // Proxy seguro para descargar foto remota y subirla al bucket público 'images/ingredients'
+  if (effectiveAction === "upload_external_photo") {
+    const hasClientAuth = Boolean(
+      isSecretAuthorized || authHeader.startsWith("Bearer ") || apiKeyHeader || bachanKeyHeader
+    );
+    if (!hasClientAuth) {
+      return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const normalizedPhotoUrl = extractPhotoUrl(body.photoUrl);
+    if (!normalizedPhotoUrl) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "URL de foto inválida" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    try {
+      const imgRes = await fetch(normalizedPhotoUrl, { redirect: "follow" });
+      if (!imgRes.ok) {
+        return new Response(
+          JSON.stringify({ ok: false, fallbackUrl: normalizedPhotoUrl, error: `HTTP ${imgRes.status}` }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const contentType = (imgRes.headers.get("content-type") || "image/jpeg").split(";")[0].trim().toLowerCase();
+      if (!contentType.startsWith("image/")) {
+        return new Response(
+          JSON.stringify({ ok: false, fallbackUrl: normalizedPhotoUrl, error: "El recurso remoto no es una imagen" }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const bytes = new Uint8Array(await imgRes.arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) {
+        return new Response(
+          JSON.stringify({ ok: false, fallbackUrl: normalizedPhotoUrl, error: "Tamaño de imagen no válido" }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const ext = contentType.includes("png")
+        ? "png"
+        : contentType.includes("webp")
+          ? "webp"
+          : "jpg";
+      const safeSku = String(body.sku || "ext")
+        .replace(/[^a-zA-Z0-9_-]/g, "")
+        .slice(0, 24) || "ext";
+      const filePath = `ingredients/ext-${safeSku}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+
+      const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false },
+      });
+      const { error: upErr } = await supabase.storage
+        .from("images")
+        .upload(filePath, bytes, { contentType, upsert: true });
+
+      if (upErr) {
+        return new Response(
+          JSON.stringify({ ok: false, fallbackUrl: normalizedPhotoUrl, error: upErr.message }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { data: pubData } = supabase.storage.from("images").getPublicUrl(filePath);
+      return new Response(
+        JSON.stringify({ ok: true, publicUrl: pubData.publicUrl }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    } catch (err) {
+      return new Response(
+        JSON.stringify({ ok: false, fallbackUrl: normalizedPhotoUrl, error: (err as Error)?.message || "Error descargando imagen" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+  }
 
   // Acción de solo lectura de catálogos externos (solo permite hojas registradas en app_settings)
   if (effectiveAction === "fetch_external_catalog") {

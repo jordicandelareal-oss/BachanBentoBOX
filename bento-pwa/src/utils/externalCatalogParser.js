@@ -243,6 +243,36 @@ export function guessCategoryId(section, categories = []) {
 }
 
 /**
+ * Extrae y normaliza una URL de imagen desde texto plano, fórmula =IMAGE(...) / =HYPERLINK(...) o enlace de Google Drive.
+ */
+export function extractExternalPhotoUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+
+  let candidate = s;
+  const formulaMatch = s.match(/^=\s*(?:IMAGE|HYPERLINK)\s*\(\s*["']([^"']+)["']/i);
+  if (formulaMatch?.[1]) {
+    candidate = formulaMatch[1].trim();
+  } else {
+    const anyUrl = s.match(/https?:\/\/[^\s"';)]+/i);
+    if (anyUrl?.[0]) candidate = anyUrl[0].trim();
+  }
+
+  if (!/^https?:\/\//i.test(candidate)) return null;
+
+  if (/drive\.google\.com/i.test(candidate)) {
+    const fileMatch = candidate.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+    const idParamMatch = candidate.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    const driveId = fileMatch?.[1] || idParamMatch?.[1] || '';
+    if (driveId) {
+      return `https://lh3.googleusercontent.com/d/${driveId}`;
+    }
+  }
+
+  return candidate;
+}
+
+/**
  * Parser CSV RFC-4180 para fallback manual en caso de importar CSV descargado.
  */
 export function parseExternalCatalogCsv(csvText) {
@@ -303,6 +333,7 @@ export function parseExternalCatalogCsv(csvText) {
       nameJp: (r[4] || '').trim(),
       formatRaw: (r[5] || '').trim(),
       photoRaw: (r[6] || '').trim(),
+      photo_url: extractExternalPhotoUrl(r[6]),
       pdfPage: (r[7] || '').trim(),
       purchasePrice: parseNum(String(r[8] || '').replace(/[€$\s]/g, '')),
       unitRaw: (r[9] || '').trim(),
