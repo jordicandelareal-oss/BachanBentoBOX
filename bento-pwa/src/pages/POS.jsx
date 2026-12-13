@@ -401,6 +401,11 @@ export default function POS() {
     customReason: '',
     submitting: false,
   });
+  const [fullInvoiceData, setFullInvoiceData] = useState(null);
+  const [showFullInvoiceModal, setShowFullInvoiceModal] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [tableAllergens, setTableAllergens] = useState([]);
+  const [editingLineKey, setEditingLineKey] = useState(null);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [showAllergenPanel, setShowAllergenPanel] = useState(false);
   const [excludedAllergens, setExcludedAllergens] = useState([]);
@@ -1317,12 +1322,6 @@ export default function POS() {
     setDeliveryCost(0.0);
     setDeliveryInput('0.00');
   };
-
-  const [fullInvoiceData, setFullInvoiceData] = useState(null);
-  const [showFullInvoiceModal, setShowFullInvoiceModal] = useState(false);
-  const [productSearch, setProductSearch] = useState('');
-  const [tableAllergens, setTableAllergens] = useState([]);
-  const [editingLineKey, setEditingLineKey] = useState(null);
 
   const effectiveOrderAllergens = useMemo(() => {
     return Array.from(
