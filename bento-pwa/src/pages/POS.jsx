@@ -214,6 +214,7 @@ function inferDefaultCourse(product, categories = []) {
 export default function POS() {
   const navigate = useNavigate();
   const { t, isJa, getLocalizedName, translateCategory, translateAllergen } = useLanguage();
+  const { businessConfig, tpvHiddenCategoryIds, updateSetting } = useAppSettings();
   const getCourseShort = useCallback(
     (courseId) => {
       if (!isJa) {
@@ -237,33 +238,66 @@ export default function POS() {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef(null);
 
+  const hiddenCategoryIdSet = useMemo(
+    () => new Set((tpvHiddenCategoryIds || []).map(String)),
+    [tpvHiddenCategoryIds]
+  );
+
+  const activeCategories = useMemo(
+    () =>
+      (categories || [])
+        .filter((c) => c.is_active && !hiddenCategoryIdSet.has(String(c.id)))
+        .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0)),
+    [categories, hiddenCategoryIdSet]
+  );
+
+  const visibleProducts = useMemo(
+    () =>
+      (products || []).filter((p) => {
+        if (Array.isArray(p.category_ids) && p.category_ids.length > 0) {
+          return p.category_ids.some((cid) => !hiddenCategoryIdSet.has(String(cid)));
+        }
+        return !hiddenCategoryIdSet.has(String(p.menu_category_id));
+      }),
+    [products, hiddenCategoryIdSet]
+  );
+
   useEffect(() => {
-    if (categories.length === 0) return;
+    if (activeCategories.length === 0) {
+      if (activeCategory !== null) setActiveCategory(null);
+      return;
+    }
 
-    const ordered = [...categories]
-      .filter((c) => c.is_active)
-      .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
-    const pool = ordered.length > 0 ? ordered : categories;
+    const currentIsVisible =
+      activeCategory &&
+      activeCategories.some((c) => String(c.id) === String(activeCategory));
 
-    if (products.length > 0) {
+    if (visibleProducts.length > 0) {
+      const currentCatObj = currentIsVisible
+        ? activeCategories.find((c) => String(c.id) === String(activeCategory))
+        : null;
+      const currentIsAll = currentCatObj && /^(todos|destacados)$/i.test(String(currentCatObj.name || '').trim());
       const currentHasProducts =
-        activeCategory &&
-        products.some((p) => String(p.menu_category_id) === String(activeCategory));
+        currentIsVisible &&
+        (currentIsAll ||
+          visibleProducts.some((p) => String(p.menu_category_id) === String(activeCategory)));
 
       if (!currentHasProducts) {
-        const featured = pool.find((c) => /^(todos|destacados)$/i.test(String(c.name || '').trim()));
-        const firstWithProducts = pool.find((c) =>
-          products.some((p) => String(p.menu_category_id) === String(c.id))
+        const featured = activeCategories.find((c) =>
+          /^(todos|destacados)$/i.test(String(c.name || '').trim())
         );
-        const chosen = featured || firstWithProducts || pool[0];
+        const firstWithProducts = activeCategories.find((c) =>
+          visibleProducts.some((p) => String(p.menu_category_id) === String(c.id))
+        );
+        const chosen = featured || firstWithProducts || activeCategories[0];
         if (chosen && String(chosen.id) !== String(activeCategory)) {
           setActiveCategory(String(chosen.id));
         }
       }
-    } else if (!activeCategory && pool[0]) {
-      setActiveCategory(String(pool[0].id));
+    } else if (!currentIsVisible && activeCategories[0]) {
+      setActiveCategory(String(activeCategories[0].id));
     }
-  }, [categories, products, activeCategory]);
+  }, [activeCategories, visibleProducts, activeCategory]);
   const [cart, setCart] = useState(() => {
     const saved = localStorage.getItem('bachan_tpv_cart');
     return saved ? JSON.parse(saved) : [];
@@ -290,7 +324,7 @@ export default function POS() {
   const [pendingModifierProduct, setPendingModifierProduct] = useState(null);
   const [entryQuantity, setEntryQuantity] = useState('');
   
-  const { businessConfig, updateSetting } = useAppSettings();
+
   const { activeStaff, permissions } = useStaffSession();
   const canApplyDiscounts = Boolean(permissions?.can_apply_discounts);
   const canManageCash = Boolean(permissions?.can_manage_cash_register);
@@ -1848,23 +1882,23 @@ export default function POS() {
     console.log('📊 TPV: Total productos en memoria:', products.length);
   }, [activeCategory, products]);
 
-  const activeCategories = (categories || [])
-    .filter(c => c.is_active)
-    .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
-
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
     if (q) {
-      return products.filter((p) => {
-        const catName = categories.find((c) => String(c.id) === String(p.menu_category_id))?.name || '';
+      return visibleProducts.filter((p) => {
+        const catName = activeCategories.find((c) => String(c.id) === String(p.menu_category_id))?.name || '';
         return (
           String(p.name || '').toLowerCase().includes(q) ||
           catName.toLowerCase().includes(q)
         );
       });
     }
-    return products.filter((p) => String(p.menu_category_id) === String(activeCategory));
-  }, [products, categories, activeCategory, productSearch]);
+    const activeCatObj = activeCategories.find((c) => String(c.id) === String(activeCategory));
+    if (activeCatObj && /^(todos|destacados)$/i.test(String(activeCatObj.name || '').trim())) {
+      return visibleProducts;
+    }
+    return visibleProducts.filter((p) => String(p.menu_category_id) === String(activeCategory));
+  }, [visibleProducts, activeCategories, activeCategory, productSearch]);
 
   const gridItems = Array(16).fill(null);
   const unplaced = [];

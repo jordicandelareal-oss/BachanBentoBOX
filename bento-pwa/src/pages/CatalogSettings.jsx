@@ -10,7 +10,7 @@ import {
   RefreshCw, ExternalLink, CheckCircle2, AlertTriangle,
   LayoutGrid, ShoppingBag, Users, Palette, UtensilsCrossed,
   CookingPot, Carrot, Truck, ClipboardList, BarChart3,
-  Clock, ShieldAlert, Sparkles, Package
+  Clock, ShieldAlert, Sparkles, Package, Eye, EyeOff
 } from 'lucide-react';
 
 import { supabase } from '../lib/supabaseClient';
@@ -153,6 +153,7 @@ export default function CatalogSettings() {
     operationsUxConfig,
     mrpStockConfig,
     externalCatalogsConfig,
+    tpvHiddenCategoryIds,
     savingKey,
     updateSetting,
     resetSetting,
@@ -188,6 +189,30 @@ export default function CatalogSettings() {
   const [editingId, setEditingId] = useState(null);
   const [editValue, setEditValue] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(null);
+
+  const tpvHiddenSet = useMemo(
+    () => new Set((tpvHiddenCategoryIds || []).map(String)),
+    [tpvHiddenCategoryIds]
+  );
+
+  const handleToggleTpvCategoryVisibility = useCallback(async (cat) => {
+    const idStr = String(cat.id);
+    const currentlyHidden = tpvHiddenSet.has(idStr);
+    const nextHidden = currentlyHidden
+      ? (tpvHiddenCategoryIds || []).map(String).filter((id) => id !== idStr)
+      : Array.from(new Set([...(tpvHiddenCategoryIds || []).map(String), idStr]));
+
+    const res = await updateSetting('tpv_hidden_categories', { hiddenIds: nextHidden });
+    if (res?.success) {
+      showToast(
+        currentlyHidden
+          ? `Categoría "${cat.name || cat.Name}" visible en TPV`
+          : `Categoría "${cat.name || cat.Name}" oculta en TPV`
+      );
+    } else {
+      showToast(res?.error || 'Error guardando visibilidad de categoría', 'error');
+    }
+  }, [tpvHiddenSet, tpvHiddenCategoryIds, updateSetting, showToast]);
   const [isActionLoading, setIsActionLoading] = useState(false);
 
   // ── Estado: Borradores de Ajustes Globales ───────────────────────
@@ -888,8 +913,14 @@ export default function CatalogSettings() {
                 </div>
               ) : (
                 <div className="settings-list">
-                  {currentCatItems.map((item, idx) => (
-                    <div key={item.id || idx} className="settings-item">
+                  {currentCatItems.map((item, idx) => {
+                    const isTpvHidden = activeCatTab === 'menu' && tpvHiddenSet.has(String(item.id));
+                    return (
+                    <div
+                      key={item.id || idx}
+                      className="settings-item"
+                      style={isTpvHidden ? { opacity: 0.65, background: '#f8fafc', borderColor: '#cbd5e1' } : undefined}
+                    >
                       {editingId === item.id ? (
                         <div className="settings-inline-edit">
                           <input
@@ -918,8 +949,49 @@ export default function CatalogSettings() {
                             {canReorderCatTab && (
                               <span className="settings-order-badge">ORDEN: {idx + 1}</span>
                             )}
+                            {isTpvHidden && (
+                              <span
+                                style={{
+                                  marginLeft: '6px',
+                                  padding: '2px 8px',
+                                  borderRadius: '999px',
+                                  fontSize: '0.7rem',
+                                  fontWeight: 800,
+                                  background: '#fee2e2',
+                                  color: '#991b1b',
+                                  border: '1px solid #fecaca',
+                                }}
+                              >
+                                Oculta en TPV
+                              </span>
+                            )}
                           </div>
                           <div className="settings-item-actions">
+                            {activeCatTab === 'menu' && (
+                              <button
+                                type="button"
+                                disabled={savingKey === 'tpv_hidden_categories'}
+                                onClick={() => handleToggleTpvCategoryVisibility(item)}
+                                title={isTpvHidden ? 'Mostrar categoría en TPV' : 'Ocultar categoría en TPV'}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '5px 10px',
+                                  borderRadius: '999px',
+                                  border: `1.5px solid ${isTpvHidden ? '#cbd5e1' : '#86efac'}`,
+                                  background: isTpvHidden ? '#f1f5f9' : '#ecfdf5',
+                                  color: isTpvHidden ? '#475569' : '#047857',
+                                  fontSize: '0.73rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {isTpvHidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                                <span>{isTpvHidden ? 'Oculta en TPV' : 'Visible en TPV'}</span>
+                              </button>
+                            )}
                             {canReorderCatTab && (
                               <div className="category-order-controls">
                                 <button
@@ -962,7 +1034,8 @@ export default function CatalogSettings() {
                         </>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                   {currentCatItems.length === 0 && (
                     <div className="settings-empty-note">No hay registros en esta categoría.</div>
                   )}

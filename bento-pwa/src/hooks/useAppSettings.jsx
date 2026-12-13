@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { idbGet, idbSet } from '../lib/offlineStore';
 import {
   APP_SETTINGS_CACHE_KEY,
   DEFAULT_APP_SETTINGS,
@@ -11,6 +12,7 @@ import {
   normalizeMrpStockConfig,
   normalizeSecurityConfig,
   normalizeExternalCatalogsConfig,
+  normalizeTpvHiddenCategories,
   getOrderedNavItems,
   getOrderedHomeItems,
 } from '../lib/appSettingsDefaults';
@@ -25,6 +27,7 @@ const NORMALIZERS = {
   mrp_stock_config: normalizeMrpStockConfig,
   security_config: normalizeSecurityConfig,
   external_catalogs_config: normalizeExternalCatalogsConfig,
+  tpv_hidden_categories: normalizeTpvHiddenCategories,
 };
 
 function readCachedSettings() {
@@ -43,6 +46,9 @@ function writeCachedSettings(map) {
     localStorage.setItem(APP_SETTINGS_CACHE_KEY, JSON.stringify(map));
   } catch {
     // ignore storage quota errors
+  }
+  if (map?.tpv_hidden_categories) {
+    idbSet('tpv_hidden_categories', map.tpv_hidden_categories);
   }
 }
 
@@ -76,6 +82,19 @@ export function AppSettingsProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    // Hidratar respaldo IndexedDB para categorías ocultas del TPV en modo offline
+    idbGet('tpv_hidden_categories', null).then((idbHidden) => {
+      if (idbHidden && Array.isArray(idbHidden.hiddenIds)) {
+        setSettingsMap((prev) => {
+          if ((prev.tpv_hidden_categories?.hiddenIds || []).length > 0) return prev;
+          return {
+            ...prev,
+            tpv_hidden_categories: normalizeTpvHiddenCategories(idbHidden),
+          };
+        });
+      }
+    });
+
     fetchSettings();
 
     const channel = supabase
@@ -160,6 +179,7 @@ export function AppSettingsProvider({ children }) {
     mrpStockConfig: settingsMap.mrp_stock_config,
     securityConfig: settingsMap.security_config,
     externalCatalogsConfig: settingsMap.external_catalogs_config,
+    tpvHiddenCategoryIds: settingsMap.tpv_hidden_categories?.hiddenIds || [],
     orderedNavItems,
     desktopNavItems,
     mobileNavItems,
@@ -204,6 +224,7 @@ export function useAppSettings() {
     mrpStockConfig: fallback.mrp_stock_config,
     securityConfig: fallback.security_config,
     externalCatalogsConfig: fallback.external_catalogs_config,
+    tpvHiddenCategoryIds: fallback.tpv_hidden_categories?.hiddenIds || [],
     orderedNavItems: getOrderedNavItems(fallback.navigation_config),
     desktopNavItems: getOrderedNavItems(fallback.navigation_config).filter(i => i.visibleDesktop),
     mobileNavItems: getOrderedNavItems(fallback.navigation_config).filter(i => i.visibleMobile),

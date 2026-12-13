@@ -227,6 +227,10 @@ export const DEFAULT_EXTERNAL_CATALOGS_CONFIG = {
   ],
 };
 
+export const DEFAULT_TPV_HIDDEN_CATEGORIES = {
+  hiddenIds: [],
+};
+
 export const DEFAULT_APP_SETTINGS = {
   navigation_config: DEFAULT_NAVIGATION_CONFIG,
   costing_config: DEFAULT_COSTING_CONFIG,
@@ -235,6 +239,7 @@ export const DEFAULT_APP_SETTINGS = {
   mrp_stock_config: DEFAULT_MRP_STOCK_CONFIG,
   security_config: DEFAULT_SECURITY_CONFIG,
   external_catalogs_config: DEFAULT_EXTERNAL_CATALOGS_CONFIG,
+  tpv_hidden_categories: DEFAULT_TPV_HIDDEN_CATEGORIES,
 };
 
 const clampNumber = (val, min, max, fallback) => {
@@ -502,6 +507,14 @@ export function normalizeExternalCatalogsConfig(raw) {
   return { catalogs: merged };
 }
 
+export function normalizeTpvHiddenCategories(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const list = Array.isArray(src.hiddenIds) ? src.hiddenIds : Array.isArray(raw) ? raw : [];
+  return {
+    hiddenIds: Array.from(new Set(list.map((id) => String(id)).filter(Boolean))),
+  };
+}
+
 export function normalizeAllAppSettings(rawMap = {}) {
   return {
     navigation_config: normalizeNavigationConfig(rawMap.navigation_config),
@@ -511,6 +524,7 @@ export function normalizeAllAppSettings(rawMap = {}) {
     mrp_stock_config: normalizeMrpStockConfig(rawMap.mrp_stock_config),
     security_config: normalizeSecurityConfig(rawMap.security_config),
     external_catalogs_config: normalizeExternalCatalogsConfig(rawMap.external_catalogs_config),
+    tpv_hidden_categories: normalizeTpvHiddenCategories(rawMap.tpv_hidden_categories),
   };
 }
 
