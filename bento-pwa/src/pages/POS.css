@@ -2315,3 +2315,34 @@
     flex-shrink: 0;
   }
 }
+
+.pos-exit-table-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pos-exit-table-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.pos-table-op-btn.is-danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.pos-table-op-btn.is-danger:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}

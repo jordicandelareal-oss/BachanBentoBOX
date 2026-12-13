@@ -394,6 +394,13 @@ export default function POS() {
   const [discountType, setDiscountType] = useState('percent');
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [showMobileCart, setShowMobileCart] = useState(false);
+  const canCancelTable = ['admin', 'floor_manager', 'head_chef'].includes(activeStaff?.role_id);
+  const [cancelTableModal, setCancelTableModal] = useState({
+    open: false,
+    reason: 'Error de toma',
+    customReason: '',
+    submitting: false,
+  });
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [showAllergenPanel, setShowAllergenPanel] = useState(false);
   const [excludedAllergens, setExcludedAllergens] = useState([]);
@@ -972,6 +979,97 @@ export default function POS() {
     setTableAllergens([]);
     setEditingLineKey(null);
   }, []);
+
+  const handleConfirmCancelTable = async () => {
+    if (!canCancelTable) {
+      showPosToast('🔒 Solo Administrador, Responsable de Sala o Jefe de Cocina pueden anular una mesa.', 'error', 3200);
+      return;
+    }
+    const finalReason =
+      cancelTableModal.reason === 'Otro'
+        ? cancelTableModal.customReason.trim()
+        : cancelTableModal.reason;
+
+    if (!finalReason) {
+      showPosToast('Indica el motivo de la anulación.', 'error', 2600);
+      return;
+    }
+
+    setCancelTableModal((prev) => ({ ...prev, submitting: true }));
+    const cancelledLabel = activeTableRefId ? tableId : 'Cuenta abierta';
+    const targetOrderId = activeOrderId;
+    const targetTableRefId = activeTableRefId;
+    const sentItems = cart.filter((i) => Number(i.sent_qty || 0) > 0);
+    const nowIso = new Date().toISOString();
+
+    try {
+      if (
+        targetOrderId &&
+        !String(targetOrderId).startsWith('offline-') &&
+        !String(targetOrderId).startsWith('local-')
+      ) {
+        const { error } = await supabase
+          .from('orders')
+          .update({
+            status: 'cancelled',
+            cancelled_at: nowIso,
+            cancelled_by_staff_id: activeStaff?.id || null,
+            cancelled_by_staff_name: activeStaff?.name || null,
+            void_reason: finalReason,
+          })
+          .eq('id', targetOrderId);
+        if (error) throw error;
+      }
+
+      if (targetTableRefId && tableDraftsRef.current[targetTableRefId]) {
+        delete tableDraftsRef.current[targetTableRefId];
+        idbSet('bachan_pos_table_drafts_v1', tableDraftsRef.current);
+      }
+
+      if (sentItems.length > 0) {
+        try {
+          printKitchenTicket(
+            {
+              id: targetOrderId || `cancel-${Date.now()}`,
+              table_id: cancelledLabel,
+              diners_count: dinersCount,
+              staff_name: activeStaff?.name || 'TPV',
+              created_at: nowIso,
+            },
+            {
+              brandName,
+              itemsOverride: sentItems.map((it) => ({
+                ...it,
+                quantity: Number(it.sent_qty || it.quantity || 1),
+                name: `[ANULAR] ${it.name}`,
+              })),
+              notesOverride: `⛔ ANULACIÓN DE MESA · Motivo: ${finalReason}`,
+            }
+          );
+          setPrintHistory(getPrintHistory());
+        } catch {
+          // No bloquear anulación si falla la impresión
+        }
+      }
+
+      setOpenOrdersList((prev) =>
+        prev.filter(
+          (o) =>
+            o.id !== targetOrderId &&
+            (!targetTableRefId || o.table_ref_id !== targetTableRefId)
+        )
+      );
+
+      setCancelTableModal({ open: false, reason: 'Error de toma', customReason: '', submitting: false });
+      resetActiveTicketToBar();
+      setShowMobileCart(false);
+      fetchOpenOrders(true);
+      showPosToast(`✅ ${cancelledLabel} anulada correctamente.`, 'success', 3000);
+    } catch (err) {
+      setCancelTableModal((prev) => ({ ...prev, submitting: false }));
+      showPosToast(`Error al anular mesa: ${err.message || 'revisa la conexión'}`, 'error', 3500);
+    }
+  };
 
   const handleSelectQuickBar = useCallback(() => {
     resetActiveTicketToBar();
@@ -2377,41 +2475,73 @@ export default function POS() {
                  <ArrowLeft size={16} strokeWidth={2.5} /> PRODUCTOS
                </button>
                <button
+                 type="button"
                  onClick={() => {
-                   if (activeOrderId && cart.some((i) => Number(i.sent_qty || 0) > 0)) {
+                   if (activeTableRefId || activeOrderId) {
+                     preserveCurrentTableDraft();
                      resetActiveTicketToBar();
                      showPosToast('Has salido de la mesa (sigue abierta en el Plano de Mesas).', 'info', 2600);
                    } else {
                      resetActiveTicketToBar();
                    }
                  }}
-                 className="pos-icon-btn flex items-center justify-center h-[40px] w-[40px] p-0"
-                 style={{ color: '#ef4444' }}
-                 title={activeOrderId ? 'Salir de mesa y volver a Barra Rápida' : 'Vaciar carrito'}
+                 className={activeTableRefId || activeOrderId ? 'pos-exit-table-btn' : 'pos-icon-btn flex items-center justify-center h-[40px] w-[40px] p-0'}
+                 style={activeTableRefId || activeOrderId ? undefined : { color: '#ef4444' }}
+                 title={activeTableRefId || activeOrderId ? 'Salir de la mesa y volver a Barra Rápida' : 'Vaciar carrito'}
                >
-                 <Trash2 size={22}/>
+                 {activeTableRefId || activeOrderId ? (
+                   <>
+                     <X size={15} />
+                     <span>Salir de la mesa</span>
+                   </>
+                 ) : (
+                   <Trash2 size={20} />
+                 )}
                </button>
              </div>
          </header>
 
-         {/* ACCIONES DE MESA ABIERTA: SEPARAR CUENTA / UNIR MESAS / TRASPASAR */}
-         {activeOrderId && !String(activeOrderId).startsWith('offline-') && cart.length > 0 && (
+         {/* ACCIONES DE MESA ABIERTA: SEPARAR CUENTA / UNIR MESAS / ANULAR MESA */}
+         {(activeTableRefId || activeOrderId) && (
            <div className="pos-table-ops-bar">
+             {activeOrderId && !String(activeOrderId).startsWith('offline-') && cart.length > 0 && (
+               <>
+                 <button
+                   type="button"
+                   className="pos-table-op-btn"
+                   onClick={() => setSplitModal({ open: true, tab: 'split_items' })}
+                   title="Separar cuenta por platos o dividir a partes iguales"
+                 >
+                   <Scissors size={13} /> Separar Cuenta
+                 </button>
+                 <button
+                   type="button"
+                   className="pos-table-op-btn"
+                   onClick={() => setSplitModal({ open: true, tab: 'transfer' })}
+                   title="Unir mesas o traspasar platos a otra mesa"
+                 >
+                   <ArrowRightLeft size={13} /> Unir / Traspasar
+                 </button>
+               </>
+             )}
              <button
                type="button"
-               className="pos-table-op-btn"
-               onClick={() => setSplitModal({ open: true, tab: 'split_items' })}
-               title="Separar cuenta por platos o dividir a partes iguales"
+               className="pos-table-op-btn is-danger"
+               onClick={() => {
+                 if (!canCancelTable) {
+                   showPosToast('🔒 Requiere autorización de Administrador, Responsable de Sala o Jefe de Cocina.', 'error', 3200);
+                   return;
+                 }
+                 setCancelTableModal({
+                   open: true,
+                   reason: 'Error de toma',
+                   customReason: '',
+                   submitting: false,
+                 });
+               }}
+               title="Anular mesa abierta"
              >
-               <Scissors size={13} /> Separar Cuenta
-             </button>
-             <button
-               type="button"
-               className="pos-table-op-btn"
-               onClick={() => setSplitModal({ open: true, tab: 'transfer' })}
-               title="Unir mesas o traspasar platos a otra mesa"
-             >
-               <ArrowRightLeft size={13} /> Unir / Traspasar
+               <Trash2 size={13} /> Anular mesa
              </button>
            </div>
          )}
@@ -3631,6 +3761,94 @@ export default function POS() {
         onSelectOpenOrder={loadOpenOrder}
         onSelectQuickBar={handleSelectQuickBar}
       />
+
+      {/* MODAL CONFIRMACIÓN ANULAR MESA */}
+      {cancelTableModal.open && (
+        <div
+          className="pos-modal-overlay"
+          style={{ zIndex: 10300 }}
+          onClick={() => !cancelTableModal.submitting && setCancelTableModal((p) => ({ ...p, open: false }))}
+        >
+          <div
+            className="pos-modal-content"
+            style={{ maxWidth: '420px', padding: '22px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: '#0f172a' }}>
+                Anular {activeTableRefId ? tableId : 'Cuenta Abierta'}
+              </h3>
+              <button
+                type="button"
+                disabled={cancelTableModal.submitting}
+                onClick={() => setCancelTableModal((p) => ({ ...p, open: false }))}
+                style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.84rem', marginBottom: '14px' }}>
+              Importe acumulado: <strong>{cartTotal.toFixed(2)} €</strong> · Se liberará la mesa sin borrar la numeración fiscal.
+            </div>
+
+            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: '#334155', marginBottom: '6px' }}>
+              Motivo obligatorio *
+            </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+              {['Error de toma', 'Mesa duplicada', 'Prueba interna', 'Cliente se marcha', 'Otro'].map((motivo) => (
+                <button
+                  key={motivo}
+                  type="button"
+                  onClick={() => setCancelTableModal((p) => ({ ...p, reason: motivo }))}
+                  style={{
+                    padding: '6px 11px',
+                    borderRadius: '999px',
+                    border: `1.5px solid ${cancelTableModal.reason === motivo ? '#dc2626' : '#cbd5e1'}`,
+                    background: cancelTableModal.reason === motivo ? '#fef2f2' : '#ffffff',
+                    color: cancelTableModal.reason === motivo ? '#b91c1c' : '#334155',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {motivo}
+                </button>
+              ))}
+            </div>
+
+            {cancelTableModal.reason === 'Otro' && (
+              <input
+                type="text"
+                value={cancelTableModal.customReason}
+                onChange={(e) => setCancelTableModal((p) => ({ ...p, customReason: e.target.value }))}
+                placeholder="Especifica el motivo..."
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', marginBottom: '14px', boxSizing: 'border-box' }}
+              />
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+              <button
+                type="button"
+                disabled={cancelTableModal.submitting}
+                onClick={() => setCancelTableModal((p) => ({ ...p, open: false }))}
+                style={{ padding: '9px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Volver
+              </button>
+              <button
+                type="button"
+                disabled={cancelTableModal.submitting}
+                onClick={handleConfirmCancelTable}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '9px 16px', borderRadius: '10px', border: 'none', background: '#dc2626', color: '#fff', fontWeight: 800, cursor: 'pointer' }}
+              >
+                <Trash2 size={15} />
+                <span>{cancelTableModal.submitting ? 'Anulando...' : 'Confirmar Anulación'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* AGENDA DE RESERVAS (TIEMPO REAL + CACHÉ OFFLINE) */}
       <ReservationsModal
