@@ -234,23 +234,36 @@ export default function POS() {
   const [loading, setLoading] = useState(true);
   const { categories } = useMenuCategories();
   const [activeCategory, setActiveCategory] = useState(null);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const searchInputRef = useRef(null);
 
   useEffect(() => {
-    if (categories.length > 0 && !activeCategory) {
-      // Prioritize explicit active categories
-      const firstActive = categories.find(c => c.is_active);
-      if (firstActive) {
-        console.log('📦 TPV: Setting initial category (ID):', firstActive.id, `(${firstActive.name})`);
-        setActiveCategory(String(firstActive.id));
-      } else {
-        console.log('📦 TPV: No active categories found, using first available ID:', categories[0].id);
-        setActiveCategory(String(categories[0].id));
+    if (categories.length === 0) return;
+
+    const ordered = [...categories]
+      .filter((c) => c.is_active)
+      .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+    const pool = ordered.length > 0 ? ordered : categories;
+
+    if (products.length > 0) {
+      const currentHasProducts =
+        activeCategory &&
+        products.some((p) => String(p.menu_category_id) === String(activeCategory));
+
+      if (!currentHasProducts) {
+        const featured = pool.find((c) => /^(todos|destacados)$/i.test(String(c.name || '').trim()));
+        const firstWithProducts = pool.find((c) =>
+          products.some((p) => String(p.menu_category_id) === String(c.id))
+        );
+        const chosen = featured || firstWithProducts || pool[0];
+        if (chosen && String(chosen.id) !== String(activeCategory)) {
+          setActiveCategory(String(chosen.id));
+        }
       }
-    } else if (categories.length === 0 && !loading) {
-       // PWA SECURITY FIX: Si por alguna razón el hook no cargó, reintentar una vez más
-       console.log('📦 TPV PWA: Categories empty, forcing health check...');
+    } else if (!activeCategory && pool[0]) {
+      setActiveCategory(String(pool[0].id));
     }
-  }, [categories, activeCategory, loading]);
+  }, [categories, products, activeCategory]);
   const [cart, setCart] = useState(() => {
     const saved = localStorage.getItem('bachan_tpv_cart');
     return saved ? JSON.parse(saved) : [];
@@ -1703,6 +1716,34 @@ export default function POS() {
                 <ShoppingBag size={24} className="pos-logo-accent" />
                 <h1 className="pos-logo-text">BaChan <span className="pos-logo-accent">POS</span></h1>
              </div>
+
+             {/* Solo Móvil (< 768px): Indicador de mesa/cuenta activa + botón Mesas */}
+             <div className="pos-mobile-table-controls">
+                <button
+                  type="button"
+                  onClick={handleOpenTableMapClick}
+                  className={`pos-mobile-table-pill ${activeTableRefId ? 'has-table' : ''}`}
+                  title={t('tables.title')}
+                >
+                  <span>
+                    {activeTableRefId
+                      ? tableId
+                      : channel === 'bar'
+                      ? (isJa ? t('pos.channelBar') : 'Barra')
+                      : 'Seleccionar mesa'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenTableMapClick}
+                  className={`pos-open-orders-btn pos-open-orders-mobile ${openOrdersList.length > 0 ? 'has-orders' : ''}`}
+                  title={t('tables.title')}
+                >
+                  <Utensils size={15} />
+                  {openOrdersList.length > 0 && <div className="pos-order-count-badge">{openOrdersList.length}</div>}
+                </button>
+             </div>
+
              <div className="pos-header-actions">
                 {/* Indicador Permanente de Red / Modo Contingencia Offline */}
                 <button
@@ -1977,7 +2018,7 @@ export default function POS() {
              </div>
           </div>
           <nav className="pos-category-nav">
-             <div className="pos-category-tabs">
+             <div className={`pos-category-tabs ${mobileSearchOpen ? 'is-mobile-hidden' : ''}`}>
                {activeCategories.map(cat => (
                  <button
                    key={cat.id}
@@ -1992,8 +2033,9 @@ export default function POS() {
                ))}
              </div>
 
-             {/* Buscador instantáneo de platos (15" táctil / iPad) */}
+             {/* Buscador instantáneo de platos (fijo en iPad/PC, colapsable en móvil) */}
              <div
+               className={`pos-search-box ${mobileSearchOpen ? 'is-mobile-expanded' : ''}`}
                style={{
                  display: 'inline-flex',
                  alignItems: 'center',
@@ -2010,6 +2052,7 @@ export default function POS() {
              >
                <Search size={14} color="#64748b" />
                <input
+                 ref={searchInputRef}
                  type="text"
                  value={productSearch}
                  onChange={(e) => setProductSearch(e.target.value)}
@@ -2024,10 +2067,13 @@ export default function POS() {
                    width: '100%',
                  }}
                />
-               {productSearch && (
+               {(productSearch || mobileSearchOpen) && (
                  <button
                    type="button"
-                   onClick={() => setProductSearch('')}
+                   onClick={() => {
+                     setProductSearch('');
+                     setMobileSearchOpen(false);
+                   }}
                    aria-label="Limpiar búsqueda"
                    style={{ border: 'none', background: 'transparent', color: '#64748b', cursor: 'pointer', display: 'inline-flex', padding: 0 }}
                  >
@@ -2035,16 +2081,20 @@ export default function POS() {
                  </button>
                )}
              </div>
-             
-             {/* Solo Móvil: Botón compacto para plano de mesas */}
-             <button 
-               onClick={handleOpenTableMapClick} 
-               className={`pos-open-orders-btn pos-open-orders-mobile ${openOrdersList.length > 0 ? 'has-orders' : ''}`}
-               title="Plano de Mesas"
-             >
-                <Utensils size={16}/>
-                {openOrdersList.length > 0 && <div className="pos-order-count-badge">{openOrdersList.length}</div>}
-             </button>
+
+             {!mobileSearchOpen && (
+               <button
+                 type="button"
+                 className="pos-search-toggle-mobile"
+                 aria-label="Buscar plato"
+                 onClick={() => {
+                   setMobileSearchOpen(true);
+                   setTimeout(() => searchInputRef.current?.focus(), 40);
+                 }}
+               >
+                 <Search size={17} />
+               </button>
+             )}
           </nav>
 
           {/* CABECERA DE ALÉRGENOS (FILTRO DE EXCLUSIÓN + LEYENDA UE 1169/2011) */}

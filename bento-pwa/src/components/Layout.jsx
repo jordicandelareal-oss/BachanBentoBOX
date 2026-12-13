@@ -48,6 +48,12 @@ export default function Layout() {
   
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false)
   const [isTimeClockOpen, setIsTimeClockOpen] = useState(false)
+  const [mobileModulesOpen, setMobileModulesOpen] = useState(false)
+  const isPosRoute = location.pathname.startsWith('/pos')
+
+  useEffect(() => {
+    setMobileModulesOpen(false)
+  }, [location.pathname])
   
   // Nana State
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false)
@@ -356,35 +362,6 @@ export default function Layout() {
 
   return (
     <div className="app-wrapper">
-      {/* VERSION INFO FLOATING BUTTON */}
-      <button 
-        onClick={() => setIsVersionModalOpen(true)}
-        style={{ 
-          position: 'fixed', 
-          bottom: '20px', 
-          left: '20px', 
-          zIndex: 9999, 
-          background: 'rgba(0,0,0,0.3)', 
-          color: 'white', 
-          border: 'none', 
-          borderRadius: '50%', 
-          width: '40px', 
-          height: '40px', 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center', 
-          fontSize: '12px', 
-          fontWeight: 'bold',
-          cursor: 'pointer',
-          opacity: 0.5,
-          transition: 'opacity 0.2s'
-        }}
-        onMouseEnter={(e) => e.currentTarget.style.opacity = '1'}
-        onMouseLeave={(e) => e.currentTarget.style.opacity = '0.5'}
-      >
-        v
-      </button>
-
       {/* VERSION MODAL */}
       {isVersionModalOpen && (
         <div style={{
@@ -426,21 +403,34 @@ export default function Layout() {
         </div>
       )}
 
-      <header className="nav-header">
+      <header className={`nav-header ${isPosRoute && !mobileModulesOpen ? 'is-pos-mobile-collapsed' : ''}`}>
         <div className="container nav-content-wrapper">
           <div className="nav-top-row">
-            <NavLink
-              to="/"
-              onClick={handleLogoClick}
-              className="nav-brand"
-              aria-label="BaChan — Ir al inicio"
-            >
-              <img
-                src="/bachan-header-logo.png"
-                alt="BaChan"
-                className="nav-brand-logo"
-              />
-            </NavLink>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+              <NavLink
+                to="/"
+                onClick={handleLogoClick}
+                className="nav-brand"
+                aria-label="BaChan — Ir al inicio"
+              >
+                <img
+                  src="/bachan-header-logo.png"
+                  alt="BaChan"
+                  className="nav-brand-logo"
+                />
+              </NavLink>
+              {isMaster && isPosRoute && (
+                <button
+                  type="button"
+                  className={`mobile-modules-toggle ${mobileModulesOpen ? 'is-open' : ''}`}
+                  onClick={() => setMobileModulesOpen((prev) => !prev)}
+                  aria-expanded={mobileModulesOpen}
+                >
+                  <LayoutGrid size={14} />
+                  <span>{lang === 'ja' ? 'メニュー' : 'Módulos'}</span>
+                </button>
+              )}
+            </div>
             {isMaster && (
               <div className="desktop-nav">
                 {filteredDesktopNav.map(item => (
@@ -533,7 +523,7 @@ export default function Layout() {
         </div>
       </header>
       
-      <main className="main-content">
+      <main className={`main-content ${isPosRoute && !mobileModulesOpen ? 'is-pos-mobile-collapsed' : ''}`}>
         <div className="container">
           <Outlet context={{ openNana }} />
         </div>

@@ -2146,3 +2146,86 @@
   font-size: 0.82rem;
   cursor: pointer;
 }
+
+/* ── Mejoras Exclusivas Móvil (< 768px) en Cabecera, Mesas, Categorías y Buscador ── */
+.pos-mobile-table-controls,
+.pos-search-toggle-mobile {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .pos-mobile-table-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .pos-mobile-table-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1.5px solid #cbd5e1;
+    background: #f8fafc;
+    color: #0f172a;
+    font-size: 0.76rem;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+    max-width: 145px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pos-mobile-table-pill.has-table {
+    background: #0f172a;
+    border-color: #0f172a;
+    color: #ffffff;
+  }
+
+  .pos-category-nav {
+    height: 52px;
+    padding: 6px 10px;
+    gap: 8px;
+  }
+
+  .pos-category-tabs.is-mobile-hidden {
+    display: none;
+  }
+
+  .pos-category-tab {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 0.78rem;
+  }
+
+  .pos-search-box {
+    display: none !important;
+  }
+
+  .pos-search-box.is-mobile-expanded {
+    display: inline-flex !important;
+    flex: 1;
+    width: 100%;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 40px !important;
+  }
+
+  .pos-search-toggle-mobile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1.5px solid #e2e8f0;
+    background: #f1f5f9;
+    color: #0f172a;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+}
