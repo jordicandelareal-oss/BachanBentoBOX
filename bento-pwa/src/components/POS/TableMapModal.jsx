@@ -107,8 +107,9 @@ export default function TableMapModal({
       onClose();
       return;
     }
-    setOpeningTable(table);
-    setDinersDraft(Math.min(Math.max(1, Number(table.seats) || 2), 4));
+    const defaultDiners = Math.min(Math.max(1, Number(table.seats) || 2), 4);
+    onSelectFreeTable(table, defaultDiners);
+    onClose();
   };
 
   const handleConfirmOpenTable = () => {

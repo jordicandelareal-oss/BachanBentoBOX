@@ -978,18 +978,94 @@ export default function POS() {
     showPosToast('⚡ Modo Barra Rápida activo (cobro directo sin abrir mesa).', 'info', 2200);
   }, [resetActiveTicketToBar, showPosToast]);
 
+  const tableDraftsRef = useRef({});
+
+  useEffect(() => {
+    idbGet('bachan_pos_table_drafts_v1', {}).then((saved) => {
+      if (saved && typeof saved === 'object') {
+        tableDraftsRef.current = saved;
+      }
+    });
+  }, []);
+
+  const preserveCurrentTableDraft = useCallback(() => {
+    if (!activeTableRefId) return;
+    if (cart.length === 0) {
+      if (tableDraftsRef.current[activeTableRefId]) {
+        delete tableDraftsRef.current[activeTableRefId];
+        idbSet('bachan_pos_table_drafts_v1', tableDraftsRef.current);
+      }
+      return;
+    }
+    const draftPayload = {
+      cart,
+      customerName,
+      dinersCount,
+      orderNotes,
+      discountValue,
+      discountType,
+      tableAllergens,
+      tableId,
+      channel,
+      total: cartTotal,
+      updatedAt: new Date().toISOString(),
+    };
+    tableDraftsRef.current[activeTableRefId] = draftPayload;
+    idbSet('bachan_pos_table_drafts_v1', tableDraftsRef.current);
+
+    if (!activeOrderId) {
+      const localDraftId = `local-${activeTableRefId}`;
+      const localOrderObj = {
+        id: localDraftId,
+        table_id: tableId,
+        table_ref_id: activeTableRefId,
+        diners_count: dinersCount,
+        customer_name: customerName || null,
+        notes: orderNotes || null,
+        items: cart,
+        total: cartTotal,
+        channel,
+        status: 'pending',
+        created_at: draftPayload.updatedAt,
+        updated_at: draftPayload.updatedAt,
+        is_local_draft: true,
+      };
+      setOpenOrdersList((prev) => [
+        localOrderObj,
+        ...prev.filter((o) => o.id !== localDraftId && o.table_ref_id !== activeTableRefId),
+      ]);
+    }
+  }, [
+    activeTableRefId,
+    activeOrderId,
+    cart,
+    customerName,
+    dinersCount,
+    orderNotes,
+    discountValue,
+    discountType,
+    tableAllergens,
+    tableId,
+    channel,
+    cartTotal,
+  ]);
+
   const handleSelectFreeTable = useCallback((table, diners = 2) => {
+    preserveCurrentTableDraft();
+    const savedDraft = tableDraftsRef.current[table.id];
+    const carryFromQuickBar = !activeTableRefId && !activeOrderId && cart.length > 0 ? cart : null;
+
     const nextChannel = table.zone === 'bar' ? 'bar' : 'local';
-    setCart([]);
-    setCustomerName('');
+    setCart(savedDraft?.cart || carryFromQuickBar || []);
+    setCustomerName(savedDraft?.customerName || '');
     setSelectedCustomerObj(null);
     setChannel(nextChannel);
     setTableId(table.label);
     setActiveTableRefId(table.id);
-    setDinersCount(Math.max(1, Number(diners) || 2));
-    setOrderNotes('');
-    setDiscountValue(0);
-    setDiscountType('percent');
+    setDinersCount(savedDraft?.dinersCount || Math.max(1, Number(diners) || 2));
+    setOrderNotes(savedDraft?.orderNotes || '');
+    setDiscountValue(savedDraft?.discountValue || 0);
+    setDiscountType(savedDraft?.discountType || 'percent');
     setDeliveryCost(0.0);
     setDeliveryInput('0.00');
     setActiveOrderId(null);
@@ -998,11 +1074,12 @@ export default function POS() {
     setActiveOrderClientTxId(generateUUID());
     setActiveOrderRounds([]);
     setShowRoundsPanel(false);
-    setTableAllergens([]);
-    showPosToast(`🍽️ ${table.label} seleccionada (${diners} pax). Añade platos y pulsa Marchar.`, 'info', 2600);
-  }, [showPosToast]);
+    setTableAllergens(savedDraft?.tableAllergens || []);
+    showPosToast(`🍽️ ${table.label} seleccionada (${savedDraft?.dinersCount || diners} pax).`, 'info', 2200);
+  }, [preserveCurrentTableDraft, activeTableRefId, activeOrderId, cart, showPosToast]);
 
   const loadOpenOrder = useCallback((order, matchedTable = null) => {
+    preserveCurrentTableDraft();
     const normalizedItems = (Array.isArray(order.items) ? order.items : []).map((it) => {
       const lid = it.line_id || it.cartId || (it.modifier ? `${it.id}-${it.modifier}` : it.id) || generateUUID();
       return {
@@ -1036,15 +1113,19 @@ export default function POS() {
     const savedDelivery = orderChannel === 'delivery' ? Number(order.delivery_cost || 0) : 0;
     setDeliveryCost(savedDelivery);
     setDeliveryInput(savedDelivery.toFixed(2));
-    setActiveOrderId(order.id);
+    setActiveOrderId(order.is_local_draft ? null : order.id);
     setActiveOrderVersion(order.version ?? null);
     setActiveOrderRef(order.order_ref || null);
-    setActiveOrderClientTxId(order.client_tx_id || null);
+    setActiveOrderClientTxId(order.client_tx_id || generateUUID());
     setTableAllergens(normalizeAllergenList(order.customer_allergens));
     setShowRoundsPanel(false);
     setShowTableMap(false);
-    fetchOrderRounds(order.id);
-  }, [fetchOrderRounds]);
+    if (!order.is_local_draft) {
+      fetchOrderRounds(order.id);
+    } else {
+      setActiveOrderRounds([]);
+    }
+  }, [preserveCurrentTableDraft, fetchOrderRounds]);
 
   const handleSeatReservation = useCallback(
     (resv, tableObj) => {
@@ -2899,7 +2980,7 @@ export default function POS() {
          </footer>
       </aside>
 
-      {/* BOTÓN FLOTANTE CARRITO (MÓVIL) */}
+      {/* BOTÓN FLOTANTE CARRITO (MÓVIL LEGACY OCULTO EN <768px) */}
       <button 
         className={`pos-floating-cart-btn ${cart.length > 0 ? 'has-items' : ''}`}
         onClick={() => setShowMobileCart(true)}
@@ -2911,6 +2992,36 @@ export default function POS() {
           </div>
         )}
       </button>
+
+      {/* BARRA INFERIOR PERMANENTE EN MÓVIL (< 768px): MESAS + TICKET PARA TODOS LOS PERFILES */}
+      <div className="pos-mobile-bottom-bar" role="region" aria-label="Accesos rápidos TPV móvil">
+        <button
+          type="button"
+          className="pos-bottom-btn is-tables"
+          onClick={handleOpenTableMapClick}
+        >
+          <Utensils size={16} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {activeTableRefId ? tableId : channel === 'bar' ? (isJa ? t('pos.channelBar') : 'Barra Rápida') : t('pos.tables')}
+          </span>
+          {openOrdersList.length > 0 && (
+            <span className="pos-bottom-badge">· {openOrdersList.length} activas</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`pos-bottom-btn is-ticket ${showMobileCart ? 'is-active' : ''}`}
+          onClick={() => setShowMobileCart((prev) => !prev)}
+        >
+          <ShoppingBag size={16} />
+          <span>
+            {showMobileCart
+              ? (isJa ? 'メニューへ戻る' : 'Ver Carta')
+              : `${cart.reduce((sum, item) => sum + item.quantity, 0)} uds · ${cartTotal.toFixed(2)} €`}
+          </span>
+        </button>
+      </div>
 
       {/* 3. MODALES */}
       

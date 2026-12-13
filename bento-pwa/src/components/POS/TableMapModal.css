@@ -350,17 +350,38 @@
   margin-top: 6px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .tmap-overlay {
     padding: 0;
     align-items: flex-end;
   }
   .tmap-sheet {
-    max-height: 94dvh;
-    border-radius: 22px 22px 0 0;
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+  .tmap-header {
+    padding: 14px 16px;
+  }
+  .tmap-zone-tabs {
+    padding: 10px 14px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tmap-zone-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tmap-body {
+    padding: 12px 14px 24px;
   }
   .tmap-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+  .tmap-card {
+    min-height: 84px;
   }
 }

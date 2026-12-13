@@ -133,20 +133,27 @@
 
 .pos-category-nav {
   height: 52px;
+  min-height: 52px;
+  max-height: 52px;
   display: flex;
   align-items: center;
   padding: 6px 14px;
   justify-content: space-between;
-  background-color: white;
+  background-color: #ffffff;
   flex-shrink: 0;
   gap: 8px;
   box-sizing: border-box;
+  overflow: hidden;
+  position: relative;
+  z-index: 20;
 }
 
 @media (max-width: 640px) {
   .pos-category-nav {
-    height: 48px;
-    padding: 4px 10px;
+    height: 52px;
+    min-height: 52px;
+    max-height: 52px;
+    padding: 6px 10px;
     gap: 6px;
   }
 }
@@ -154,16 +161,22 @@
 .pos-category-tabs {
   display: flex;
   gap: 8px;
-  height: 100%;
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
   align-items: center;
   overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: none;
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -ms-overflow-style: none;
   flex: 1;
   min-width: 0;
-  padding: 2px 0;
+  padding: 0;
 }
 
 .pos-category-tabs::-webkit-scrollbar {
@@ -2149,11 +2162,84 @@
 
 /* ── Mejoras Exclusivas Móvil (< 768px) en Cabecera, Mesas, Categorías y Buscador ── */
 .pos-mobile-table-controls,
-.pos-search-toggle-mobile {
+.pos-search-toggle-mobile,
+.pos-mobile-bottom-bar {
   display: none;
 }
 
 @media (max-width: 767px) {
+  .pos-floating-cart-btn {
+    display: none !important;
+  }
+
+  .pos-grid-main {
+    padding-bottom: 84px !important;
+  }
+
+  .pos-sidebar.mobile-visible {
+    padding-bottom: 72px !important;
+  }
+
+  .pos-mobile-bottom-bar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 1200;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+    background: rgba(12, 28, 46, 0.98);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
+  }
+
+  .pos-bottom-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pos-bottom-btn.is-tables {
+    background: #fef3c7;
+    border-color: #fde68a;
+    color: #92400e;
+  }
+
+  .pos-bottom-btn.is-ticket {
+    background: #0ea5e9;
+    border-color: #38bdf8;
+    color: #ffffff;
+  }
+
+  .pos-bottom-btn.is-ticket.is-active {
+    background: #1e293b;
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #f8fafc;
+  }
+
+  .pos-bottom-badge {
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.16);
+    font-size: 0.7rem;
+    font-weight: 900;
+  }
   .pos-mobile-table-controls {
     display: inline-flex;
     align-items: center;
