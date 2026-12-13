@@ -1095,6 +1095,10 @@ export default function POS() {
       }
       return;
     }
+    const draftTotal = cart.reduce(
+      (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
+      0
+    );
     const draftPayload = {
       cart,
       customerName,
@@ -1105,7 +1109,7 @@ export default function POS() {
       tableAllergens,
       tableId,
       channel,
-      total: cartTotal,
+      total: draftTotal,
       updatedAt: new Date().toISOString(),
     };
     tableDraftsRef.current[activeTableRefId] = draftPayload;
@@ -1121,7 +1125,7 @@ export default function POS() {
         customer_name: customerName || null,
         notes: orderNotes || null,
         items: cart,
-        total: cartTotal,
+        total: draftTotal,
         channel,
         status: 'pending',
         created_at: draftPayload.updatedAt,
@@ -1145,7 +1149,6 @@ export default function POS() {
     tableAllergens,
     tableId,
     channel,
-    cartTotal,
   ]);
 
   const handleSelectFreeTable = useCallback((table, diners = 2) => {
