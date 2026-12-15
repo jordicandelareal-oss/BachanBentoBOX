@@ -70,28 +70,13 @@ export function useRecipes(type = null) {
     // Solo activar realtime si es administrador
     if (!isMaster) return;
 
-    // Watch recipes
     const recipesChannel = supabase
-      .channel('public:recipes')
+      .channel(`recipes-sync-${typeFilter || 'all'}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'recipes' }, () => fetchRecipes())
-      .subscribe()
-
-    // Watch ingredients (price changes)
-    const ingredientsChannel = supabase
-      .channel('public:ingredients_costs')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ingredients' }, () => fetchRecipes())
-      .subscribe()
-
-    // Watch recipe items additions/removals
-    const riChannel = supabase
-      .channel('public:recipe_ingredients_costs')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'recipe_ingredients' }, () => fetchRecipes())
       .subscribe()
 
     return () => {
       supabase.removeChannel(recipesChannel)
-      supabase.removeChannel(ingredientsChannel)
-      supabase.removeChannel(riChannel)
     }
   }, [fetchRecipes])
 

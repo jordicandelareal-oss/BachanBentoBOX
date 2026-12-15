@@ -698,17 +698,16 @@ export default function POS() {
       }
     }, 15_000);
 
-    const menuChannel = supabase
-      .channel('pos-menu-changes')
+    let refreshTimer = null;
+    const posChannel = supabase
+      .channel('pos-realtime-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_items' }, () => {
-        fetchProducts();
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => fetchProducts(), 350);
       })
-      .subscribe();
-
-    const ordersChannel = supabase
-      .channel('pos-open-orders-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
-        fetchOpenOrders(true);
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => fetchOpenOrders(true), 350);
       })
       .subscribe();
 
@@ -716,8 +715,8 @@ export default function POS() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       clearInterval(outboxInterval);
-      supabase.removeChannel(menuChannel);
-      supabase.removeChannel(ordersChannel);
+      clearTimeout(refreshTimer);
+      supabase.removeChannel(posChannel);
     };
   }, [fetchProducts, fetchOpenOrders, handleDrainOutbox, showPosToast]);
 

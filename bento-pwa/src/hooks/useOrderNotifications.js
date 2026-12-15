@@ -51,7 +51,7 @@ export function useOrderNotifications(isMaster) {
 
     const channel = supabase
       .channel('public:orders:notifications')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, (payload) => {
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders', filter: 'status=eq.pending' }, (payload) => {
         const row = payload?.new;
         if (!row) return;
         const tableStr = String(row.table_id || '');

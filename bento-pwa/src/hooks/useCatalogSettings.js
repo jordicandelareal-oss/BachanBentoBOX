@@ -39,24 +39,6 @@ export function useCatalogSettings() {
 
   useEffect(() => {
     fetchData();
-
-    const catChannel = supabase.channel('cat-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, () => fetchData())
-      .subscribe();
-
-    const subChannel = supabase.channel('sub-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'subcategories' }, () => fetchData())
-      .subscribe();
-
-    const prepChannel = supabase.channel('prep-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'preparation_categories' }, () => fetchData())
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(catChannel);
-      supabase.removeChannel(subChannel);
-      supabase.removeChannel(prepChannel);
-    };
   }, [fetchData]);
 
   const addItem = async (table, item) => {
