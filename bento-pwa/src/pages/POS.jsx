@@ -71,6 +71,7 @@ import {
   printOpenDrawerPulse,
   reprintFromHistory,
 } from '../lib/thermalPrint';
+import { getPrintSettings } from '../utils/printSettings';
 import {
   OFFLINE_KEYS,
   idbGet,
@@ -1064,7 +1065,7 @@ export default function POS() {
         idbSet('bachan_pos_table_drafts_v1', tableDraftsRef.current);
       }
 
-      if (sentItems.length > 0) {
+      if (sentItems.length > 0 && getPrintSettings().autoPrintKitchen) {
         try {
           printKitchenTicket(
             {
@@ -1592,13 +1593,19 @@ export default function POS() {
         setActiveOrderRounds((prev) => [...prev, localRound]);
         setOrderNotes('');
 
-        printKitchenTicket(localOrder, {
-          brandName,
-          roundNumber: nextRoundNum,
-          itemsOverride: unsentItemsDelta,
-          notesOverride: localRound.notes,
-        });
-        setPrintHistory(getPrintHistory());
+        if (getPrintSettings().autoPrintKitchen) {
+          try {
+            printKitchenTicket(localOrder, {
+              brandName,
+              roundNumber: nextRoundNum,
+              itemsOverride: unsentItemsDelta,
+              notesOverride: localRound.notes,
+            });
+            setPrintHistory(getPrintHistory());
+          } catch {
+            // No bloquear operativa si falla impresión
+          }
+        }
         showPosToast(
           `🟠 Ronda ${nextRoundNum} marchada en Modo Contingencia (${queue.length} pend.). Comanda enviada a impresora.`,
           'warning',
@@ -1653,15 +1660,21 @@ export default function POS() {
           setActiveOrderRounds((prev) => [...prev.filter((r) => r.id !== savedRound.id), savedRound]);
         }
 
-        printKitchenTicket(savedOrder, {
-          brandName,
-          roundNumber: savedRound?.round_number || 1,
-          itemsOverride: deltaToPrint,
-          holdItemsOverride: heldForKitchen,
-          customerAllergens: effectiveOrderAllergens,
-          notesOverride: savedRound?.notes || orderNotes.trim() || null,
-        });
-        setPrintHistory(getPrintHistory());
+        if (getPrintSettings().autoPrintKitchen) {
+          try {
+            printKitchenTicket(savedOrder, {
+              brandName,
+              roundNumber: savedRound?.round_number || 1,
+              itemsOverride: deltaToPrint,
+              holdItemsOverride: heldForKitchen,
+              customerAllergens: effectiveOrderAllergens,
+              notesOverride: savedRound?.notes || orderNotes.trim() || null,
+            });
+            setPrintHistory(getPrintHistory());
+          } catch {
+            // No bloquear operativa si falla impresión
+          }
+        }
 
         fetchOpenOrders(true);
         showPosToast(
@@ -1792,13 +1805,24 @@ export default function POS() {
 
       setLastSavedOrder(localClosedOrder);
       setSaleSuccess(true);
-      if (viewSettings.autoPrintKitchen && unsentItemsDelta.length > 0) {
-        printKitchenTicket(localClosedOrder, {
-          brandName,
-          roundNumber: activeOrderRounds.length + 1,
-          itemsOverride: unsentItemsDelta,
-        });
-        setPrintHistory(getPrintHistory());
+      if (getPrintSettings().autoPrintKitchen && unsentItemsDelta.length > 0) {
+        try {
+          printKitchenTicket(localClosedOrder, {
+            brandName,
+            roundNumber: activeOrderRounds.length + 1,
+            itemsOverride: unsentItemsDelta,
+          });
+          setPrintHistory(getPrintHistory());
+        } catch {
+          // No bloquear cobro si falla impresión
+        }
+      }
+      if (getPrintSettings().autoPrintReceipt) {
+        try {
+          printCustomerReceipt(localClosedOrder, { businessConfig, brandName, taxRatePct: tpvTaxRatePct });
+        } catch {
+          // No bloquear cobro si falla impresión
+        }
       }
       resetActiveTicketToBar();
       showPosToast(
@@ -1843,13 +1867,24 @@ export default function POS() {
       fetchTicketSeq();
       fetchOpenOrders(true);
 
-      if (viewSettings.autoPrintKitchen && unsentDelta.length > 0) {
-        printKitchenTicket(closedOrder, {
-          brandName,
-          roundNumber: data.round?.round_number || activeOrderRounds.length + 1,
-          itemsOverride: unsentDelta,
-        });
-        setPrintHistory(getPrintHistory());
+      if (getPrintSettings().autoPrintKitchen && unsentDelta.length > 0) {
+        try {
+          printKitchenTicket(closedOrder, {
+            brandName,
+            roundNumber: data.round?.round_number || activeOrderRounds.length + 1,
+            itemsOverride: unsentDelta,
+          });
+          setPrintHistory(getPrintHistory());
+        } catch {
+          // No bloquear cobro si falla impresión
+        }
+      }
+      if (getPrintSettings().autoPrintReceipt) {
+        try {
+          printCustomerReceipt(closedOrder, { businessConfig, brandName, taxRatePct: tpvTaxRatePct });
+        } catch {
+          // No bloquear cobro si falla impresión
+        }
       }
 
       resetActiveTicketToBar();

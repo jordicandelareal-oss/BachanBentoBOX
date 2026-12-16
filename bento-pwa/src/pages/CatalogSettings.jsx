@@ -10,8 +10,10 @@ import {
   RefreshCw, ExternalLink, CheckCircle2, AlertTriangle,
   LayoutGrid, ShoppingBag, Users, Palette, UtensilsCrossed,
   CookingPot, Carrot, Truck, ClipboardList, BarChart3,
-  Clock, ShieldAlert, Sparkles, Package, Eye, EyeOff
+  Clock, ShieldAlert, Sparkles, Package, Eye, EyeOff, Printer
 } from 'lucide-react';
+import { getPrintSettings, savePrintSettings } from '../utils/printSettings';
+import { printCustomerReceipt } from '../lib/thermalPrint';
 
 import { supabase } from '../lib/supabaseClient';
 import { useCatalogSettings } from '../hooks/useCatalogSettings';
@@ -167,6 +169,7 @@ export default function CatalogSettings() {
   const [fiscalChainLoading, setFiscalChainLoading] = useState(false);
   const [issuerNifError, setIssuerNifError] = useState('');
   const [taxFilterText, setTaxFilterText] = useState('');
+  const [printSettings, setPrintSettings] = useState(() => getPrintSettings());
 
   // ── Estado: Categorías (100% intacto) ────────────────────────────
   const {
@@ -1893,6 +1896,114 @@ export default function CatalogSettings() {
             </div>
           </div>
         </form>
+      )}
+
+      {activeSection === 'business' && (
+        <div className="settings-card" style={{ marginTop: '18px' }}>
+          <div className="settings-card-head">
+            <div>
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Printer size={18} /> Impresión TPV (Terminal Local)
+              </h2>
+              <p>
+                Controla si este dispositivo lanza el diálogo de impresión automáticamente al marchar comandas o cobrar tickets. Desactívalo si operas sin impresora térmica conectada.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="settings-btn-secondary"
+              onClick={() => {
+                printCustomerReceipt(
+                  {
+                    id: 'test-print',
+                    ticket_number: 0,
+                    table_id: 'PRUEBA 80mm',
+                    channel: 'local',
+                    payment_method: 'cash',
+                    items: [{ name: 'Bento Prueba Impresión', quantity: 1, price: 14.5 }],
+                    subtotal: 13.18,
+                    tax_amount: 1.32,
+                    total: 14.5,
+                    created_at: new Date().toISOString(),
+                    staff_name: activeStaff?.name || 'Admin',
+                  },
+                  { businessConfig, brandName: businessConfig?.brandName || 'BaChan', taxRatePct: Number(businessConfig?.tpvTaxRatePct ?? 10) }
+                );
+              }}
+            >
+              <Printer size={15} />
+              <span>Probar impresión</span>
+            </button>
+          </div>
+
+          <div className="settings-form-grid" style={{ gridTemplateColumns: '1fr', gap: '12px' }}>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                border: '1px solid #e2e8f0',
+                background: '#f8fafc',
+                cursor: 'pointer',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.9rem', color: '#0f172a' }}>
+                  Impresión automática de comandas (Cocina / Barra)
+                </div>
+                <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                  Si está desactivada, pulsar «Marchar» guarda la ronda y muestra aviso sin abrir el diálogo de Windows.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={printSettings.autoPrintKitchen}
+                onChange={(e) => {
+                  const next = savePrintSettings({ autoPrintKitchen: e.target.checked });
+                  setPrintSettings(next);
+                  showToast(next.autoPrintKitchen ? 'Impresión automática de comandas activada' : 'Impresión automática de comandas desactivada');
+                }}
+                style={{ width: '20px', height: '20px', accentColor: '#0f172a' }}
+              />
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                border: '1px solid #e2e8f0',
+                background: '#f8fafc',
+                cursor: 'pointer',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.9rem', color: '#0f172a' }}>
+                  Impresión automática de tickets al cobrar
+                </div>
+                <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                  Si está desactivada, al cobrar no se abre el diálogo automático (siempre podrás usar «Imprimir Ticket» manualmente).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={printSettings.autoPrintReceipt}
+                onChange={(e) => {
+                  const next = savePrintSettings({ autoPrintReceipt: e.target.checked });
+                  setPrintSettings(next);
+                  showToast(next.autoPrintReceipt ? 'Impresión automática de tickets activada' : 'Impresión automática de tickets desactivada');
+                }}
+                style={{ width: '20px', height: '20px', accentColor: '#0f172a' }}
+              />
+            </label>
+          </div>
+        </div>
       )}
 
       {activeSection === 'business' && (

@@ -114,6 +114,12 @@ function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const blockContextMenu = (e) => e.preventDefault();
+    document.addEventListener('contextmenu', blockContextMenu);
+    return () => document.removeEventListener('contextmenu', blockContextMenu);
+  }, []);
+
   return (
     <ErrorBoundary>
       <LanguageProvider>

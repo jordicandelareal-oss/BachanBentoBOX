@@ -284,6 +284,21 @@ body {
   }
 }
 
+html, body {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input, textarea, select, [contenteditable="true"], .selectable-text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button, [role="button"], .pos-card, .tmap-card, .menu-card {
+  touch-action: manipulation;
+}
+
 .main-content {
   flex: 1;
   padding: 16px 0 32px;
@@ -301,7 +316,22 @@ body {
 }
 
 @media (max-width: 767px) {
-  .main-content {
+  html, body {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input, textarea, select, [contenteditable="true"], .selectable-text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button, [role="button"], .pos-card, .tmap-card, .menu-card {
+  touch-action: manipulation;
+}
+
+.main-content {
     padding-top: calc(14px + 94px); /* Mobile 2-row header */
     padding-bottom: 24px;
   }
