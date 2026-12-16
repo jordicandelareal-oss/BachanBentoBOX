@@ -71,7 +71,7 @@ export function useRecipes(type = null) {
     if (!isMaster) return;
 
     const recipesChannel = supabase
-      .channel(`recipes-sync-${typeFilter || 'all'}`)
+      .channel(`recipes-sync-${typeof type === 'string' ? type : 'all'}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'recipes' }, () => fetchRecipes())
       .subscribe()
 
