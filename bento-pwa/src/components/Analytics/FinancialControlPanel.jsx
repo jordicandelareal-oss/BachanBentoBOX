@@ -76,22 +76,6 @@ export default function FinancialControlPanel({ orders = [], menuItems = [] }) {
     return () => { active = false; };
   }, []);
 
-  const invoicedPurchases = useMemo(() => {
-    const startStr = metrics?.realPeriod?.startDate ? new Date(metrics.realPeriod.startDate).toISOString().slice(0, 10) : null;
-    const endStr = metrics?.realPeriod?.endDate ? new Date(metrics.realPeriod.endDate).toISOString().slice(0, 10) : null;
-    let baseSum = 0;
-    let count = 0;
-    for (const inv of supplierInvoices) {
-      if (inv.document_type === 'albaran' && inv.parent_invoice_id) continue;
-      const d = String(inv.issue_date || '');
-      if (startStr && d < startStr) continue;
-      if (endStr && d > endStr) continue;
-      baseSum += Number(inv.base_amount || 0);
-      count += 1;
-    }
-    return { baseSum, count };
-  }, [supplierInvoices, metrics]);
-
   // Período de análisis TPV
   const [period, setPeriod] = useState('month'); // 'today' | 'month' | '30d' | 'custom'
   const [customStart, setCustomStart] = useState(() => {
@@ -133,6 +117,22 @@ export default function FinancialControlPanel({ orders = [], menuItems = [] }) {
       }),
     [effectiveSettings, orders, menuItems, taxRatePct, seatingTerrace, seatingInterior, period, customStart, customEnd]
   );
+
+  const invoicedPurchases = useMemo(() => {
+    const startStr = metrics?.realPeriod?.startDate ? new Date(metrics.realPeriod.startDate).toISOString().slice(0, 10) : null;
+    const endStr = metrics?.realPeriod?.endDate ? new Date(metrics.realPeriod.endDate).toISOString().slice(0, 10) : null;
+    let baseSum = 0;
+    let count = 0;
+    for (const inv of supplierInvoices) {
+      if (inv.document_type === 'albaran' && inv.parent_invoice_id) continue;
+      const d = String(inv.issue_date || '');
+      if (startStr && d < startStr) continue;
+      if (endStr && d > endStr) continue;
+      baseSum += Number(inv.base_amount || 0);
+      count += 1;
+    }
+    return { baseSum, count };
+  }, [supplierInvoices, metrics]);
 
   const isDirty = useMemo(() => {
     const keys = [
