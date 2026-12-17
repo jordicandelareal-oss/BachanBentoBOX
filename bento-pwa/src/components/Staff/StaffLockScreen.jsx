@@ -192,7 +192,14 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
 
   const content = (
     <div
-      className={`sls-overlay ${inPinStage ? 'is-pin-mode' : ''}`}
+      className={`sls-root ${inPinStage ? 'is-pin-mode' : ''}`}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        width: '100vw',
+        height: '100dvh',
+        zIndex: 12000,
+      }}
       role="dialog"
       aria-modal="true"
       aria-label="Acceso de operarios"
