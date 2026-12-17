@@ -3,27 +3,32 @@ import { Clock, Users } from 'lucide-react';
 import './RestaurantFloorPlan.css';
 
 export const DEFAULT_FLOORPLAN_COORDS = {
-  T1: { pos_x: 20, pos_y: 11 },
-  T2: { pos_x: 45, pos_y: 11 },
-  T3: { pos_x: 70, pos_y: 11 },
-  M1: { pos_x: 15, pos_y: 27 },
-  M2: { pos_x: 15, pos_y: 39 },
-  M3: { pos_x: 15, pos_y: 51 },
-  M4: { pos_x: 15, pos_y: 63 },
-  M5: { pos_x: 15, pos_y: 75 },
-  M6: { pos_x: 47, pos_y: 36 },
-  M7: { pos_x: 47, pos_y: 66 },
-  B1: { pos_x: 72, pos_y: 28 },
-  B2: { pos_x: 72, pos_y: 37 },
-  B3: { pos_x: 72, pos_y: 46 },
+  T1: { pos_x: 18, pos_y: 10.5 },
+  T2: { pos_x: 48, pos_y: 10.5 },
+  T3: { pos_x: 78, pos_y: 10.5 },
+  T4: { pos_x: 69, pos_y: 10.5 },
+  T5: { pos_x: 88, pos_y: 10.5 },
+  M1: { pos_x: 16, pos_y: 30 },
+  M2: { pos_x: 16, pos_y: 41 },
+  M3: { pos_x: 16, pos_y: 52 },
+  M4: { pos_x: 16, pos_y: 63 },
+  M5: { pos_x: 16, pos_y: 74 },
+  M6: { pos_x: 46, pos_y: 37 },
+  M7: { pos_x: 46, pos_y: 66 },
+  B1: { pos_x: 63.5, pos_y: 27 },
+  B2: { pos_x: 63.5, pos_y: 36.5 },
+  B3: { pos_x: 63.5, pos_y: 46 },
 };
 
 function getFallbackCoords(table, idx) {
   const preset = DEFAULT_FLOORPLAN_COORDS[table.code];
   if (preset) return preset;
-  if (table.zone === 'terrace') return { pos_x: 20 + ((idx % 4) * 20), pos_y: 11 };
-  if (table.zone === 'bar') return { pos_x: 72, pos_y: 28 + ((idx % 4) * 9) };
-  return { pos_x: 18 + ((idx % 3) * 16), pos_y: 28 + ((Math.floor(idx / 3) % 4) * 14) };
+  if (table.zone === 'terrace') {
+    const slots = [12, 31, 50, 69, 88];
+    return { pos_x: slots[idx % slots.length], pos_y: 10.5 };
+  }
+  if (table.zone === 'bar') return { pos_x: 63.5, pos_y: 27 + ((idx % 4) * 9.5) };
+  return { pos_x: idx % 2 === 0 ? 16 : 46, pos_y: 30 + ((Math.floor(idx / 2) % 5) * 11) };
 }
 
 export default function RestaurantFloorPlan({
@@ -90,7 +95,12 @@ export default function RestaurantFloorPlan({
 
         {/* Sala Interior (Izquierda) */}
         <div className="rfp-sala">
-          <span className="rfp-zone-tag">🪑 Sala Interior</span>
+          <span
+            className="rfp-zone-tag"
+            style={{ position: 'absolute', left: '50%', top: '6px', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}
+          >
+            🪑 Sala Interior
+          </span>
         </div>
 
         {/* La Barra (Derecha superior) */}
@@ -122,10 +132,11 @@ export default function RestaurantFloorPlan({
 
           const meta = getTableMeta ? getTableMeta(t) : null;
           const isOccupied = Boolean(meta?.isOccupied);
+          const isInactive = t.is_active === false;
           const isSelected = activeTableCode && activeTableCode === t.code;
           const isBar = t.zone === 'bar';
           const isFourSeats = Number(t.seats || 2) >= 4;
-          const widthPx = isBar ? 74 : isFourSeats ? 108 : 84;
+          const widthPx = isBar ? 68 : isFourSeats ? 102 : 82;
 
           return (
             <button
@@ -138,7 +149,7 @@ export default function RestaurantFloorPlan({
               }}
               className={[
                 'rfp-table-node',
-                isOccupied ? 'is-occupied' : 'is-free',
+                isInactive ? 'is-inactive' : isOccupied ? 'is-occupied' : 'is-free',
                 isBar ? 'is-bar' : '',
                 isSelected ? 'is-selected' : '',
                 isDragging ? 'is-dragging' : '',
@@ -167,7 +178,11 @@ export default function RestaurantFloorPlan({
                   </span>
                 </div>
 
-                {isOccupied ? (
+                {isInactive ? (
+                  <div style={{ fontSize: '0.64rem', fontWeight: 800, color: '#64748b', lineHeight: 1.1 }}>
+                    Inactiva
+                  </div>
+                ) : isOccupied ? (
                   <>
                     <div style={{ fontSize: '0.75rem', fontWeight: 900, color: '#b45309', lineHeight: 1.1 }}>
                       {Number(meta.total || 0).toFixed(2).replace('.', ',')} €

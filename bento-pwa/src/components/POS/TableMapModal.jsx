@@ -189,6 +189,7 @@ export default function TableMapModal({
           </button>
           {TABLE_ZONES.map((z) => {
             const count = tables.filter((tItem) => tItem.zone === z.id).length;
+            if (count === 0) return null;
             const occ = tables.filter((tItem) => tItem.zone === z.id && openOrderByTableId.has(tItem.id)).length;
             return (
               <button

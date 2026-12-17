@@ -106,9 +106,9 @@
 /* La Barra (Derecha superior) */
 .rfp-bar {
   position: absolute;
-  left: 66%;
+  left: 68%;
   top: 20.5%;
-  width: 32%;
+  width: 30%;
   height: 31%;
   border-radius: 12px;
   background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
@@ -294,6 +294,17 @@
 
 .rfp-table-node.is-selected .rfp-table-surface {
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35), 0 4px 10px rgba(15, 23, 42, 0.12);
+}
+
+.rfp-table-node.is-inactive {
+  opacity: 0.52;
+  color: #64748b;
+}
+
+.rfp-table-node.is-inactive .rfp-table-surface {
+  background: #f8fafc;
+  border: 2px dashed #94a3b8;
+  color: #475569;
 }
 
 .rfp-legend {

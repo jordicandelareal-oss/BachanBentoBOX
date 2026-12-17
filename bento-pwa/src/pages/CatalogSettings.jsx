@@ -2181,7 +2181,7 @@ export default function CatalogSettings() {
                 </div>
               </div>
               <RestaurantFloorPlan
-                tables={restaurantTables.filter((t) => t.is_active)}
+                tables={restaurantTables}
                 editable={floorPlanEditMode}
                 minHeight={440}
                 onMoveTable={async (table, x, y) => {
