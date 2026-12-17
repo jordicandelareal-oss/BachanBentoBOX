@@ -43,6 +43,7 @@ function getFallbackCoords(table, idx) {
 export default function RestaurantFloorPlan({
   tables = [],
   layout = DEFAULT_FLOORPLAN_LAYOUT,
+  forcedSize = null,
   editable = false,
   onMoveTable = null,
   onLayoutChange = null,
@@ -126,8 +127,9 @@ export default function RestaurantFloorPlan({
         onPointerUp={handlePointerUp}
         className="rfp-canvas"
         style={{
-          maxWidth: `${cfg.canvasWidth}px`,
-          aspectRatio: `${cfg.canvasWidth} / ${cfg.canvasHeight}`,
+          ...(forcedSize
+            ? { width: `${forcedSize.width}px`, height: `${forcedSize.height}px` }
+            : { maxWidth: `${cfg.canvasWidth}px`, aspectRatio: `${cfg.canvasWidth} / ${cfg.canvasHeight}` }),
           touchAction: editable ? 'none' : 'auto',
         }}
       >

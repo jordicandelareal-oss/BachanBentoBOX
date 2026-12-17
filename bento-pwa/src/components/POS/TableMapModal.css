@@ -13,7 +13,7 @@
 .tmap-sheet {
   width: 100%;
   max-width: 1020px;
-  max-height: 90dvh;
+  max-height: 92vh;
   background: #f8fafc;
   border-radius: 24px;
   display: flex;
@@ -21,6 +21,12 @@
   overflow: hidden;
   box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.45);
   border: 1px solid #e2e8f0;
+}
+
+@media (min-width: 768px) {
+  .tmap-sheet {
+    height: min(92vh, 940px);
+  }
 }
 
 .tmap-header {
@@ -88,40 +94,42 @@
 
 .tmap-zone-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 22px;
+  padding: 10px 20px;
+  height: auto;
+  overflow: visible;
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
   flex-shrink: 0;
 }
 
-.tmap-zone-tabs::-webkit-scrollbar {
-  display: none;
-}
-
 .tmap-body--plan {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 360px;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  padding: 12px 18px;
+  padding: 8px 16px;
 }
 
 .tmap-zone-pill {
-  padding: 7px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
   border-radius: 999px;
   border: 1.5px solid #cbd5e1;
   background: #ffffff;
   color: #475569;
   font-size: 0.82rem;
   font-weight: 800;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
 }

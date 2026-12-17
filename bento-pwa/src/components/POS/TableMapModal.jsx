@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Users,
@@ -65,6 +65,37 @@ export default function TableMapModal({
   );
   const [openingTable, setOpeningTable] = useState(null);
   const [dinersDraft, setDinersDraft] = useState(2);
+  const planBodyRef = useRef(null);
+  const [planFitSize, setPlanFitSize] = useState(null);
+
+  useEffect(() => {
+    if (!isOpen || viewMode !== 'plan') return undefined;
+    const el = planBodyRef.current;
+    if (!el) return undefined;
+
+    const targetW = Number(floorplanLayout?.canvasWidth || 680);
+    const targetH = Number(floorplanLayout?.canvasHeight || 900);
+    const ratio = targetW / targetH;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      const availW = Math.max(240, rect.width - 32);
+      // Reserve ~44px for the bottom legend bar + gap
+      const availH = Math.max(320, rect.height - 56);
+      let fitW = availW;
+      let fitH = fitW / ratio;
+      if (fitH > availH) {
+        fitH = availH;
+        fitW = fitH * ratio;
+      }
+      setPlanFitSize({ width: Math.floor(fitW), height: Math.floor(fitH) });
+    };
+
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isOpen, viewMode, floorplanLayout?.canvasWidth, floorplanLayout?.canvasHeight]);
 
   // Mapa rápido table_ref_id -> cuenta abierta
   const openOrderByTableId = useMemo(() => {
@@ -248,11 +279,12 @@ export default function TableMapModal({
           );
         })()}
 
-        <div className={viewMode === 'plan' ? 'tmap-body tmap-body--plan' : 'tmap-body'}>
+        <div ref={planBodyRef} className={viewMode === 'plan' ? 'tmap-body tmap-body--plan' : 'tmap-body'}>
           {viewMode === 'plan' ? (
             <RestaurantFloorPlan
               tables={zoneFilter === 'all' ? tables : tables.filter((tItem) => tItem.zone === zoneFilter)}
               layout={floorplanLayout}
+              forcedSize={planFitSize}
               editable={false}
               activeTableCode={
                 tables.find((tItem) => tItem.id === activeTableRefId)?.code || null
