@@ -39,6 +39,17 @@ const HOME_ICONS = {
   LayoutGrid: () => <LayoutGrid size={42} strokeWidth={1.2} />,
 };
 
+const CUSTOM_SECTION_ICONS = {
+  pos: '/assets/icons/icon-tpv.png',
+  bento: '/assets/icons/icon-bento.png',
+  preparations: '/assets/icons/icon-elaboraciones.png',
+  almacen: '/assets/icons/icon-almacen.png',
+  contactos: '/assets/icons/icon-contactos.png',
+  flyers: '/assets/icons/icon-flyers.png',
+  analytics: '/assets/icons/icon-analitica.png',
+  settings: '/assets/icons/icon-ajustes.png',
+};
+
 const SparkleAIIcon = () => <Sparkles size={24} color="var(--color-accent)" strokeWidth={1.5} />;
 
 const ArrowIcon = () => (
@@ -89,6 +100,7 @@ export default function Home() {
         <div className="home-menu-container">
           {visibleHomeItems.map((item) => {
             const IconRenderer = HOME_ICONS[item.iconName] || HOME_ICONS.LayoutGrid;
+            const customIconSrc = CUSTOM_SECTION_ICONS[item.id];
             return (
               <button
                 key={item.id}
@@ -96,7 +108,16 @@ export default function Home() {
                 className="home-menu-card"
               >
                 <div className="menu-card-icon">
-                  <IconRenderer />
+                  {customIconSrc ? (
+                    <img
+                      src={customIconSrc}
+                      alt={item.label || item.id}
+                      className="home-section-custom-icon"
+                      loading="eager"
+                    />
+                  ) : (
+                    <IconRenderer />
+                  )}
                 </div>
                 <div className="menu-card-text">
                   <h3 className="menu-card-title">

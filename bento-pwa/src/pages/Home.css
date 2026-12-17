@@ -230,3 +230,18 @@
   text-transform: uppercase;
 }
 
+
+.home-section-custom-icon {
+  width: clamp(58px, 6.5vw, 72px);
+  height: clamp(58px, 6.5vw, 72px);
+  object-fit: contain;
+  margin: 0 auto 10px;
+  display: block;
+  mix-blend-mode: multiply;
+  transition: transform 0.22s ease;
+}
+
+.home-menu-card:hover .home-section-custom-icon,
+.home-menu-card:active .home-section-custom-icon {
+  transform: scale(1.06);
+}
