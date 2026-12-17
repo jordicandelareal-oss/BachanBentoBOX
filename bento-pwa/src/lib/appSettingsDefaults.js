@@ -147,37 +147,6 @@ export const DEFAULT_COSTING_CONFIG = {
   highCostWarningEur: 1000,
 };
 
-export const DEFAULT_BUSINESS_CONFIG = {
-  brandName: 'BaChan',
-  brandSubtitle: 'TRADICIÓN PRIVADA',
-  currencySymbol: '€',
-  tpvTaxRatePct: 10,
-  tpvDefaultChannel: 'Local',
-  seating_terrace: 12,
-  seating_interior: 20,
-  publicShowAllergens: true,
-  tpvShowAllergens: true,
-  publicShowOutOfStock: false,
-  publicLunchStart: '13:00',
-  publicLunchEnd: '16:00',
-  publicDinnerStart: '20:00',
-  publicDinnerEnd: '23:30',
-  qrOrderingPaused: false,
-  qrPauseMessage: 'Cocina a máxima capacidad en este momento. Vuelve a intentarlo en unos minutos o avisa a tu camarero.',
-  qrEstimatedWaitMin: 15,
-  issuerLegalName: '',
-  issuerTradeName: 'BaChan Teishoku & Izakaya',
-  issuerNif: '',
-  issuerFiscalAddress: 'Calle del Perú, San Gabriel',
-  issuerPostalCode: '03008',
-  issuerCity: 'Alicante',
-  issuerProvince: 'Alicante',
-  verifactuLegend: 'Factura verificable en la sede electrónica de la AEAT (VERI*FACTU · RD 1007/2023)',
-  verifactuMode: 'prepared',
-  priceSurgeThresholdPct: 5,
-  floorplanLayout: DEFAULT_FLOORPLAN_LAYOUT,
-};
-
 export const DEFAULT_FLOORPLAN_LABELS = [
   { id: 'lbl_terrace', text: 'TERRAZA EXTERIOR', x: 14, y: 4, visible: true, arrowDirection: 'none', variant: 'zone' },
   { id: 'lbl_entrance', text: 'Entrada Principal', x: 24, y: 18, visible: true, arrowDirection: 'down', variant: 'badge' },
@@ -232,6 +201,37 @@ export function normalizeFloorplanLayout(raw) {
     labels,
   };
 }
+
+export const DEFAULT_BUSINESS_CONFIG = {
+  brandName: 'BaChan',
+  brandSubtitle: 'TRADICIÓN PRIVADA',
+  currencySymbol: '€',
+  tpvTaxRatePct: 10,
+  tpvDefaultChannel: 'Local',
+  seating_terrace: 12,
+  seating_interior: 20,
+  publicShowAllergens: true,
+  tpvShowAllergens: true,
+  publicShowOutOfStock: false,
+  publicLunchStart: '13:00',
+  publicLunchEnd: '16:00',
+  publicDinnerStart: '20:00',
+  publicDinnerEnd: '23:30',
+  qrOrderingPaused: false,
+  qrPauseMessage: 'Cocina a máxima capacidad en este momento. Vuelve a intentarlo en unos minutos o avisa a tu camarero.',
+  qrEstimatedWaitMin: 15,
+  issuerLegalName: '',
+  issuerTradeName: 'BaChan Teishoku & Izakaya',
+  issuerNif: '',
+  issuerFiscalAddress: 'Calle del Perú, San Gabriel',
+  issuerPostalCode: '03008',
+  issuerCity: 'Alicante',
+  issuerProvince: 'Alicante',
+  verifactuLegend: 'Factura verificable en la sede electrónica de la AEAT (VERI*FACTU · RD 1007/2023)',
+  verifactuMode: 'prepared',
+  priceSurgeThresholdPct: 5,
+  floorplanLayout: DEFAULT_FLOORPLAN_LAYOUT,
+};
 
 
 
