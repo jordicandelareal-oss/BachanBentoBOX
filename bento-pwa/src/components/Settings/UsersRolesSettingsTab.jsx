@@ -154,15 +154,60 @@ export default function UsersRolesSettingsTab({ showToast }) {
     });
   };
 
+  const compressAvatarTo400WebP = (file) =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        const size = 400;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minDim = Math.min(img.width, img.height);
+        const sx = (img.width - minDim) / 2;
+        const sy = (img.height - minDim) / 2;
+        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+        canvas.toBlob(
+          (blob) => {
+            if (blob) return resolve({ blob, ext: 'webp', contentType: 'image/webp' });
+            canvas.toBlob(
+              (jpegBlob) => {
+                if (!jpegBlob) return reject(new Error('No se pudo comprimir la imagen'));
+                resolve({ blob: jpegBlob, ext: 'jpg', contentType: 'image/jpeg' });
+              },
+              'image/jpeg',
+              0.84
+            );
+          },
+          'image/webp',
+          0.84
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Archivo de imagen no válido'));
+      };
+      img.src = objectUrl;
+    });
+
   const handleAvatarUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingAvatar(true);
     try {
-      const compressed = await compressImage(file);
-      const url = await uploadImage(compressed, 'images', 'avatars');
+      const { blob, ext, contentType } = await compressAvatarTo400WebP(file);
+      const staffKey = editingMember?.id || 'new';
+      const filePath = `${staffKey}_${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage
+        .from('staff-avatars')
+        .upload(filePath, blob, { contentType, upsert: true });
+      if (upErr) throw upErr;
+      const { data: pub } = supabase.storage.from('staff-avatars').getPublicUrl(filePath);
+      const url = pub?.publicUrl || '';
       setEditingMember((prev) => (prev ? { ...prev, avatar_url: url } : prev));
-      showToast('Foto de avatar subida');
+      showToast('Foto de avatar optimizada y subida');
     } catch (err) {
       showToast(err?.message || 'Error subiendo foto de avatar', 'error');
     } finally {

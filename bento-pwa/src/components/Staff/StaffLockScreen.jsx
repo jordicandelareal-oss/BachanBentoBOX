@@ -244,28 +244,8 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
         )}
       </div>
 
-      {/* Escenario Principal (100dvh flexible: Hero arriba/centro, Perfiles en tercio inferior) */}
+      {/* Escenario Principal (100dvh flexible: tercio superior despejado para el emblema de la plantilla, perfiles en mitad inferior) */}
       <main className={`sls-stage ${inPinStage ? 'is-pin-mode' : ''}`}>
-        {/* Bloque Hero: Logo Circular Ampliado + Firma Caligráfica Blanca Estática */}
-        {showLogoFallback && (
-          <div className={`sls-logo-hero ${inPinStage ? 'is-compact' : ''}`}>
-            <div className="sls-logo-circle-wrap">
-              <div className="sls-logo-halo" />
-              <img
-                src="/logo-bachan-teishoku.png"
-                alt="BaChan Teishoku & Izakaya"
-                className="sls-logo-img"
-                draggable="false"
-              />
-            </div>
-            <img
-              src="/bachan-wordmark-white.png"
-              alt="BaChan Teishoku Izakaya"
-              className="sls-wordmark-img"
-              draggable="false"
-            />
-          </div>
-        )}
 
         {loadingDirectory && directory.length === 0 ? (
           <div className="sls-loading-wrap">
@@ -275,6 +255,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
         ) : !inPinStage ? (
           <section className="sls-picker-block">
             <h1 className="sls-heading">{t('lock.whoIsWorking')}</h1>
+            <p className="sls-subheading">Selecciona tu perfil para iniciar turno</p>
 
             <div className="sls-profiles-row">
               {directory.map((member) => {
