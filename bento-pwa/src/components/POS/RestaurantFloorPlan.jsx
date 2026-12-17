@@ -4,21 +4,21 @@ import { DEFAULT_FLOORPLAN_LAYOUT, normalizeFloorplanLayout } from '../../lib/ap
 import './RestaurantFloorPlan.css';
 
 export const DEFAULT_FLOORPLAN_COORDS = {
-  T1: { pos_x: 18, pos_y: 9.5 },
-  T2: { pos_x: 48, pos_y: 9.5 },
-  T3: { pos_x: 78, pos_y: 9.5 },
-  T4: { pos_x: 69, pos_y: 9.5 },
-  T5: { pos_x: 88, pos_y: 9.5 },
+  T1: { pos_x: 18, pos_y: 10.5 },
+  T2: { pos_x: 48, pos_y: 10.5 },
+  T3: { pos_x: 78, pos_y: 10.5 },
+  T4: { pos_x: 69, pos_y: 10.5 },
+  T5: { pos_x: 88, pos_y: 10.5 },
   M1: { pos_x: 16, pos_y: 30 },
   M2: { pos_x: 16, pos_y: 41 },
   M3: { pos_x: 16, pos_y: 52 },
   M4: { pos_x: 16, pos_y: 63 },
   M5: { pos_x: 16, pos_y: 74 },
-  M6: { pos_x: 46, pos_y: 37 },
-  M7: { pos_x: 46, pos_y: 66 },
-  B1: { pos_x: 59, pos_y: 28 },
-  B2: { pos_x: 59, pos_y: 36.5 },
-  B3: { pos_x: 59, pos_y: 45 },
+  M6: { pos_x: 45, pos_y: 37 },
+  M7: { pos_x: 45, pos_y: 66 },
+  B1: { pos_x: 61.5, pos_y: 26 },
+  B2: { pos_x: 61.5, pos_y: 35.5 },
+  B3: { pos_x: 61.5, pos_y: 45 },
 };
 
 const ARROW_CHAR = {

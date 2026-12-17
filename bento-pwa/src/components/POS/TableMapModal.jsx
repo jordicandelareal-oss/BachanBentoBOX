@@ -248,7 +248,7 @@ export default function TableMapModal({
           );
         })()}
 
-        <div className="tmap-body">
+        <div className={viewMode === 'plan' ? 'tmap-body tmap-body--plan' : 'tmap-body'}>
           {viewMode === 'plan' ? (
             <RestaurantFloorPlan
               tables={zoneFilter === 'all' ? tables : tables.filter((tItem) => tItem.zone === zoneFilter)}

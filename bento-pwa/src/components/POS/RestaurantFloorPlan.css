@@ -6,6 +6,12 @@
   width: 100%;
 }
 
+.tmap-body--plan .rfp-wrapper {
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
 .rfp-canvas {
   position: relative;
   width: 100%;
@@ -15,6 +21,15 @@
   overflow: hidden;
   user-select: none;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12), inset 0 2px 12px rgba(15, 23, 42, 0.08);
+}
+
+.tmap-body--plan .rfp-canvas {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  width: auto;
+  max-width: 100%;
 }
 
 /* Terraza Exterior (Franja superior) */

@@ -148,13 +148,13 @@ export const DEFAULT_COSTING_CONFIG = {
 };
 
 export const DEFAULT_FLOORPLAN_LABELS = [
-  { id: 'lbl_terrace', text: 'TERRAZA EXTERIOR', x: 14, y: 4, visible: true, arrowDirection: 'none', variant: 'zone' },
-  { id: 'lbl_entrance', text: 'Entrada Principal', x: 24, y: 18, visible: true, arrowDirection: 'down', variant: 'badge' },
-  { id: 'lbl_sala', text: 'SALA INTERIOR', x: 32, y: 22.5, visible: true, arrowDirection: 'none', variant: 'zone' },
-  { id: 'lbl_bar', text: 'BARRA', x: 78, y: 22.5, visible: true, arrowDirection: 'none', variant: 'zone' },
-  { id: 'lbl_bar_staff', text: 'Zona Camarero', x: 81, y: 45, visible: true, arrowDirection: 'none', variant: 'subtle' },
-  { id: 'lbl_kitchen', text: 'COCINA', x: 83, y: 56, visible: true, arrowDirection: 'none', variant: 'zone' },
-  { id: 'lbl_pass', text: 'Ventana / Pase', x: 77, y: 74, visible: true, arrowDirection: 'left', variant: 'highlight' },
+  { id: 'lbl_terrace', text: 'TERRAZA EXTERIOR', x: 14, y: 4.5, visible: true, arrowDirection: 'none', variant: 'zone' },
+  { id: 'lbl_entrance', text: 'Entrada Principal', x: 24, y: 18.2, visible: true, arrowDirection: 'down', variant: 'badge' },
+  { id: 'lbl_sala', text: 'SALA INTERIOR', x: 31, y: 21.5, visible: true, arrowDirection: 'none', variant: 'zone' },
+  { id: 'lbl_bar', text: 'BARRA', x: 73, y: 23.5, visible: true, arrowDirection: 'none', variant: 'zone' },
+  { id: 'lbl_bar_staff', text: 'Zona Camarero', x: 87, y: 47, visible: true, arrowDirection: 'none', variant: 'subtle' },
+  { id: 'lbl_kitchen', text: 'COCINA', x: 74, y: 55.5, visible: true, arrowDirection: 'none', variant: 'zone' },
+  { id: 'lbl_pass', text: 'Ventana / Pase', x: 73, y: 76, visible: true, arrowDirection: 'left', variant: 'highlight' },
   { id: 'lbl_wc_women', text: 'Baño Señoras', x: 17, y: 91, visible: true, arrowDirection: 'none', variant: 'room' },
   { id: 'lbl_storage', text: 'Almacén Privado', x: 49, y: 91, visible: true, arrowDirection: 'none', variant: 'room' },
   { id: 'lbl_wc_men', text: 'Baño Hombres', x: 82, y: 91, visible: true, arrowDirection: 'none', variant: 'room' },
