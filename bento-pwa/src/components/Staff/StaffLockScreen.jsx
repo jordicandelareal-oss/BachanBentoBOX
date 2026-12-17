@@ -8,7 +8,11 @@ import {
   X,
   LogOut,
   Clock,
+  Wifi,
+  WifiOff,
+  Settings,
 } from 'lucide-react';
+import pkg from '../../../package.json';
 import { useNavigate } from 'react-router-dom';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import { useAppSettings } from '../../hooks/useAppSettings';
@@ -35,7 +39,8 @@ const getRoleMeta = (roleId, fallbackLabel) =>
 
 export default function StaffLockScreen({ isModal = false, onClose }) {
   const navigate = useNavigate();
-  const { securityConfig } = useAppSettings();
+  const { securityConfig, settings } = useAppSettings();
+  const businessConfig = settings?.business_config || {};
   const { t, lang } = useLanguage();
   const {
     directory,
@@ -59,6 +64,31 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [shake, setShake] = useState(false);
   const [showTimeClock, setShowTimeClock] = useState(false);
+  const [nowClock, setNowClock] = useState(() =>
+    new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+  );
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [batteryPct, setBatteryPct] = useState(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowClock(new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }));
+    }, 15000);
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    if (typeof navigator !== 'undefined' && typeof navigator.getBattery === 'function') {
+      navigator.getBattery().then((b) => {
+        setBatteryPct(Math.round(b.level * 100));
+      }).catch(() => {});
+    }
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     setMediaReady(false);
@@ -209,8 +239,36 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
       {/* Velo blur suave al abrir el teclado PIN */}
       <div className={`sls-pin-veil ${inPinStage ? 'is-active' : ''}`} aria-hidden="true" />
 
+      {/* Patrón Seigaiha japonés en esquinas */}
+      <svg className="sls-seigaiha sls-seigaiha-tr" viewBox="0 0 200 200" aria-hidden="true">
+        <defs>
+          <pattern id="seigaihaPattern" width="40" height="20" patternUnits="userSpaceOnUse">
+            <path d="M0 20 A20 20 0 0 1 40 20 M-20 20 A20 20 0 0 1 20 20 M20 20 A20 20 0 0 1 60 20 M5 20 A15 15 0 0 1 35 20 M10 20 A10 10 0 0 1 30 20" fill="none" stroke="#d4af69" strokeWidth="1.2" />
+          </pattern>
+        </defs>
+        <rect width="200" height="200" fill="url(#seigaihaPattern)" />
+      </svg>
+      <svg className="sls-seigaiha sls-seigaiha-bl" viewBox="0 0 200 200" aria-hidden="true">
+        <rect width="200" height="200" fill="url(#seigaihaPattern)" />
+      </svg>
+
+      {/* Barra de Estado Superior */}
+      <div className="sls-status-bar">
+        <div className="sls-status-left">
+          <span>{(businessConfig.issuerTradeName || businessConfig.brandName || 'BACHAN').toUpperCase()} · {(businessConfig.issuerCity || 'ALICANTE').toUpperCase()}</span>
+        </div>
+        <div className="sls-status-right">
+          <span>{nowClock}</span>
+          <span className="sls-status-conn">
+            {isOnline ? <Wifi size={13} /> : <WifiOff size={13} color="#f87171" />}
+          </span>
+          {batteryPct !== null && <span>{batteryPct}%</span>}
+          <span>BACHAN APP v{pkg.version}</span>
+        </div>
+      </div>
+
       {/* Barra superior discreta (Idioma + Fichaje siempre accesible + bloqueo/volver si es modal) */}
-      <div className="sls-topbar">
+      <div className="sls-topbar-actions">
         <LanguageToggle variant="dark" />
         <button
           type="button"
@@ -275,12 +333,14 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
         ) : !inPinStage ? (
           <section className="sls-picker-block">
             <h1 className="sls-heading">{t('lock.whoIsWorking')}</h1>
+            <p className="sls-subheading">Selecciona tu perfil para iniciar turno</p>
 
             <div className="sls-profiles-row">
               {directory.map((member) => {
                 const isCurrent = activeStaff?.id === member.id;
                 const roleMeta = getRoleMeta(member.role_id, member.role_label);
-                const roleBadgeText = t(`roles.badges.${member.role_id}`, roleMeta.badge);
+                const roleBadgeText = member.role_label || t(`roles.badges.${member.role_id}`, roleMeta.badge);
+                const isAdminNoPhoto = member.role_id === 'admin' && (!member.avatar_url || failedAvatars[member.id]);
 
                 return (
                   <button
@@ -306,6 +366,10 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
                             setFailedAvatars((prev) => ({ ...prev, [member.id]: true }))
                           }
                         />
+                      ) : isAdminNoPhoto ? (
+                        <div className="sls-admin-icon-wrap">
+                          <Lock size={28} strokeWidth={1.8} />
+                        </div>
                       ) : (
                         <span>{member.avatar_emoji || member.name.slice(0, 2).toUpperCase()}</span>
                       )}
