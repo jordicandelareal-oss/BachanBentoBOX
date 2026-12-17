@@ -155,7 +155,20 @@ export function useRecipes(type = null) {
           if (existing) {
             await supabase.from('menu_items').update(menuItem).eq('id', existing.id);
           } else {
-            await supabase.from('menu_items').insert([menuItem]);
+            let defaultTaxCat = 'food_standard';
+            if (recipe.menu_category_id) {
+              const { data: catRow } = await supabase
+                .from('menu_categories')
+                .select('default_tax_category')
+                .eq('id', recipe.menu_category_id)
+                .maybeSingle();
+              if (catRow?.default_tax_category) defaultTaxCat = catRow.default_tax_category;
+            }
+            await supabase.from('menu_items').insert([{
+              ...menuItem,
+              tax_category: defaultTaxCat,
+              tax_rate_pct: defaultTaxCat === 'general_21' ? 21 : 10,
+            }]);
           }
         }
       } else {

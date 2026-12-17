@@ -11,9 +11,12 @@ import {
   WifiOff,
   CheckCircle2,
   Calendar,
+  LayoutGrid,
+  Map as MapIcon,
 } from 'lucide-react';
 import { TABLE_ZONES } from '../../hooks/useRestaurantTables';
 import { useLanguage } from '../../i18n/LanguageContext';
+import RestaurantFloorPlan from './RestaurantFloorPlan';
 import './TableMapModal.css';
 
 const ZONE_META = {
@@ -54,6 +57,9 @@ export default function TableMapModal({
     return fallback || zoneId;
   };
   const [zoneFilter, setZoneFilter] = useState('all');
+  const [viewMode, setViewMode] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 768 ? 'plan' : 'list'
+  );
   const [openingTable, setOpeningTable] = useState(null);
   const [dinersDraft, setDinersDraft] = useState(2);
 
@@ -131,6 +137,16 @@ export default function TableMapModal({
             </p>
           </div>
           <div className="tmap-header-actions">
+            <button
+              type="button"
+              className="tmap-quick-bar-btn hidden md:inline-flex"
+              style={{ background: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1' }}
+              onClick={() => setViewMode((m) => (m === 'plan' ? 'list' : 'plan'))}
+              title={viewMode === 'plan' ? 'Cambiar a vista lista' : 'Cambiar a plano visual'}
+            >
+              {viewMode === 'plan' ? <LayoutGrid size={15} /> : <MapIcon size={15} />}
+              <span>{viewMode === 'plan' ? 'Vista Lista' : 'Plano Visual'}</span>
+            </button>
             {typeof onOpenReservations === 'function' && (
               <button
                 type="button"
@@ -229,6 +245,37 @@ export default function TableMapModal({
         })()}
 
         <div className="tmap-body">
+          {viewMode === 'plan' ? (
+            <RestaurantFloorPlan
+              tables={zoneFilter === 'all' ? tables : tables.filter((tItem) => tItem.zone === zoneFilter)}
+              editable={false}
+              minHeight={500}
+              activeTableCode={
+                tables.find((tItem) => tItem.id === activeTableRefId)?.code || null
+              }
+              onSelectTable={handleCardClick}
+              getTableMeta={(table) => {
+                const order = openOrderByTableId.get(table.id);
+                const soonResv = upcomingSoonByTableId?.get?.(table.id) || null;
+                const nextReservationLabel = soonResv
+                  ? `${new Date(soonResv.reserved_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })} · ${soonResv.diners_count}p`
+                  : null;
+                if (!order) {
+                  return { isOccupied: false, nextReservationLabel };
+                }
+                const mins = Math.max(0, Math.floor((Date.now() - new Date(order.opened_at || order.created_at).getTime()) / 60000));
+                const elapsedLabel = mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h${mins % 60}m`;
+                return {
+                  isOccupied: true,
+                  total: Number(order.total || 0),
+                  guests: Number(order.diners_count || 1),
+                  elapsedLabel,
+                  nextReservationLabel,
+                };
+              }}
+            />
+          ) : (
+            <>
           {zonesToRender.map((z) => {
             const zoneTables = tables.filter((t) => t.zone === z.id);
             if (zoneTables.length === 0) return null;
@@ -367,6 +414,8 @@ export default function TableMapModal({
                 ))}
               </div>
             </section>
+          )}
+            </>
           )}
         </div>
       </div>

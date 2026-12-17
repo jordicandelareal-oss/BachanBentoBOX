@@ -272,7 +272,16 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
           }).eq('id', existing.id);
         }
       } else {
-        // No existing items, create base item
+        // No existing items, create base item (inherit default_tax_category if set on category)
+        let defaultTaxCat = 'food_standard';
+        if (recipeData.menu_category_id) {
+          const { data: catRow } = await supabase
+            .from('menu_categories')
+            .select('default_tax_category')
+            .eq('id', recipeData.menu_category_id)
+            .maybeSingle();
+          if (catRow?.default_tax_category) defaultTaxCat = catRow.default_tax_category;
+        }
         const menuItem = {
           name: recipeData.name,
           description: recipeData.description || '',
@@ -282,6 +291,8 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
           recipe_id: recipeId,
           menu_category_id: recipeData.menu_category_id || null,
           quantity_multiplier: 1,
+          tax_category: defaultTaxCat,
+          tax_rate_pct: defaultTaxCat === 'general_21' ? 21 : 10,
           active: true
         };
         await supabase.from('menu_items').insert([menuItem]);

@@ -26,6 +26,7 @@ import { useStaffSession } from '../hooks/useStaffSession';
 import { useLanguage } from '../i18n/LanguageContext';
 import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
 import { TAX_CATEGORIES, validateSpanishTaxId } from '../lib/fiscalUtils';
+import RestaurantFloorPlan, { DEFAULT_FLOORPLAN_COORDS } from '../components/POS/RestaurantFloorPlan';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import UsersRolesSettingsTab from '../components/Settings/UsersRolesSettingsTab';
 import pkg from '../../package.json';
@@ -169,6 +170,16 @@ export default function CatalogSettings() {
   const [fiscalChainLoading, setFiscalChainLoading] = useState(false);
   const [issuerNifError, setIssuerNifError] = useState('');
   const [taxFilterText, setTaxFilterText] = useState('');
+  const [taxCategoryFilter, setTaxCategoryFilter] = useState('all');
+  const [taxRuleFilter, setTaxRuleFilter] = useState('all');
+  const [jaStatusFilter, setJaStatusFilter] = useState('all');
+  const [bulkTaxCategory, setBulkTaxCategory] = useState('food_standard');
+  const [bulkUpdatingTax, setBulkUpdatingTax] = useState(false);
+  const [collapsedTaxCats, setCollapsedTaxCats] = useState({});
+  const [editingTableId, setEditingTableId] = useState(null);
+  const [editTableForm, setEditTableForm] = useState({ label: '', zone: 'interior', seats: 4 });
+  const [floorPlanEditMode, setFloorPlanEditMode] = useState(false);
+  const [restoringFloorPlan, setRestoringFloorPlan] = useState(false);
   const [printSettings, setPrintSettings] = useState(() => getPrintSettings());
 
   // ── Estado: Categorías (100% intacto) ────────────────────────────
@@ -971,29 +982,48 @@ export default function CatalogSettings() {
                           </div>
                           <div className="settings-item-actions">
                             {activeCatTab === 'menu' && (
-                              <button
-                                type="button"
-                                disabled={savingKey === 'tpv_hidden_categories'}
-                                onClick={() => handleToggleTpvCategoryVisibility(item)}
-                                title={isTpvHidden ? 'Mostrar categoría en TPV' : 'Ocultar categoría en TPV'}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '5px 10px',
-                                  borderRadius: '999px',
-                                  border: `1.5px solid ${isTpvHidden ? '#cbd5e1' : '#86efac'}`,
-                                  background: isTpvHidden ? '#f1f5f9' : '#ecfdf5',
-                                  color: isTpvHidden ? '#475569' : '#047857',
-                                  fontSize: '0.73rem',
-                                  fontWeight: 800,
-                                  cursor: 'pointer',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {isTpvHidden ? <EyeOff size={14} /> : <Eye size={14} />}
-                                <span>{isTpvHidden ? 'Oculta en TPV' : 'Visible en TPV'}</span>
-                              </button>
+                              <>
+                                <select
+                                  className="settings-input"
+                                  value={item.default_tax_category || ''}
+                                  onChange={async (e) => {
+                                    const nextTax = e.target.value || null;
+                                    const res = await updateMenuCategory(item.id, { default_tax_category: nextTax });
+                                    if (res?.success) showToast(`IVA por defecto actualizado en "${item.name}"`);
+                                    else showToast(res?.error || 'Error actualizando IVA por defecto', 'error');
+                                  }}
+                                  title="IVA por defecto para nuevos platos de esta categoría"
+                                  style={{ width: 'auto', maxWidth: '175px', padding: '4px 8px', fontSize: '0.73rem' }}
+                                >
+                                  <option value="">IVA: Sin defecto</option>
+                                  {TAX_CATEGORIES.map((tc) => (
+                                    <option key={tc.id} value={tc.id}>{tc.label}</option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={savingKey === 'tpv_hidden_categories'}
+                                  onClick={() => handleToggleTpvCategoryVisibility(item)}
+                                  title={isTpvHidden ? 'Mostrar categoría en TPV' : 'Ocultar categoría en TPV'}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    padding: '5px 10px',
+                                    borderRadius: '999px',
+                                    border: `1.5px solid ${isTpvHidden ? '#cbd5e1' : '#86efac'}`,
+                                    background: isTpvHidden ? '#f1f5f9' : '#ecfdf5',
+                                    color: isTpvHidden ? '#475569' : '#047857',
+                                    fontSize: '0.73rem',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {isTpvHidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                                  <span>{isTpvHidden ? 'Oculta en TPV' : 'Visible en TPV'}</span>
+                                </button>
+                              </>
                             )}
                             {canReorderCatTab && (
                               <div className="category-order-controls">
@@ -1554,150 +1584,337 @@ export default function CatalogSettings() {
                 ? '店内・テイクアウト別のIVA区分および、デジタルメニューQR・日本語UI向けの商品名/説明を編集できます（空欄時は紐づくレシピの日本語名を自動継承）。'
                 : 'Regla automática española: en Local/Barra comida, refrescos y alcohol tributan al 10 %; en Take-Away/Delivery bebidas azucaradas y alcohol pasan al 21 %. También puedes editar el nombre y descripción en japonés (se hereda de la receta vinculada si está vacío).'}
             </p>
-            <div style={{ marginBottom: '10px' }}>
-              <input
-                type="text"
-                className="settings-input"
-                placeholder={isJa ? 'メニュー名で絞り込み...' : 'Filtrar producto de carta por nombre...'}
-                value={taxFilterText}
-                onChange={(e) => setTaxFilterText(e.target.value)}
-                style={{ maxWidth: '340px' }}
-              />
-            </div>
-            <div style={{ maxHeight: '380px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px', background: '#ffffff' }}>
-              {(menuItems || [])
-                .filter((m) => {
-                  if (!taxFilterText.trim()) return true;
+            {(() => {
+              const allItems = menuItems || [];
+              const filteredItems = allItems.filter((m) => {
+                if (taxCategoryFilter !== 'all') {
+                  if (taxCategoryFilter === 'none') {
+                    if (m.menu_category_id) return false;
+                  } else if (String(m.menu_category_id) !== String(taxCategoryFilter)) {
+                    return false;
+                  }
+                }
+                if (taxRuleFilter !== 'all') {
+                  if ((m.tax_category || 'food_standard') !== taxRuleFilter) return false;
+                }
+                if (jaStatusFilter !== 'all') {
+                  const hasJa = Boolean((m.own_name_ja && m.own_name_ja.trim()) || (m.inherited_name_ja && m.inherited_name_ja.trim()) || (m.name_ja && m.name_ja.trim()));
+                  if (jaStatusFilter === 'missing' && hasJa) return false;
+                  if (jaStatusFilter === 'translated' && !hasJa) return false;
+                }
+                if (taxFilterText.trim()) {
                   const q = taxFilterText.toLowerCase();
                   return (
                     String(m.name || '').toLowerCase().includes(q) ||
                     String(m.name_ja || '').toLowerCase().includes(q)
                   );
-                })
-                .map((m) => {
-                  const draft = jaDrafts[m.id] || {
-                    name_ja: m.own_name_ja ?? '',
-                    description_ja: m.own_description_ja ?? '',
-                  };
-                  const hasJaChanges =
-                    jaDrafts[m.id] &&
-                    (draft.name_ja !== (m.own_name_ja ?? '') ||
-                      draft.description_ja !== (m.own_description_ja ?? ''));
+                }
+                return true;
+              });
 
-                  return (
+              const applyBulkTaxToIds = async (ids, nextTaxCat, label) => {
+                if (!ids.length || bulkUpdatingTax) return;
+                setBulkUpdatingTax(true);
+                try {
+                  const nextRate = nextTaxCat === 'general_21' ? 21 : 10;
+                  const { error } = await supabase
+                    .from('menu_items')
+                    .update({ tax_category: nextTaxCat, tax_rate_pct: nextRate })
+                    .in('id', ids);
+                  if (error) throw error;
+                  showToast(`IVA actualizado en ${ids.length} platos (${label})`);
+                } catch (err) {
+                  showToast(err?.message || 'Error en actualización masiva', 'error');
+                } finally {
+                  setBulkUpdatingTax(false);
+                }
+              };
+
+              const renderMenuItemRow = (m) => {
+                const draft = jaDrafts[m.id] || {
+                  name_ja: m.own_name_ja ?? '',
+                  description_ja: m.own_description_ja ?? '',
+                };
+                const hasJaChanges =
+                  jaDrafts[m.id] &&
+                  (draft.name_ja !== (m.own_name_ja ?? '') ||
+                    draft.description_ja !== (m.own_description_ja ?? ''));
+
+                return (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      padding: '10px 12px',
+                      borderBottom: '1px solid #f1f5f9',
+                    }}
+                  >
                     <div
-                      key={m.id}
                       style={{
                         display: 'flex',
-                        flexDirection: 'column',
-                        gap: '8px',
-                        padding: '10px 12px',
-                        borderBottom: '1px solid #f1f5f9',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        flexWrap: 'wrap',
                       }}
                     >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '10px',
-                          flexWrap: 'wrap',
+                      <div style={{ minWidth: '160px', flex: 1 }}>
+                        <div style={{ fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>
+                          {m.name}
+                          {m.name_ja && (
+                            <span style={{ marginLeft: '8px', fontSize: '0.76rem', color: '#475569', fontWeight: 700 }}>
+                              🇯🇵 {m.name_ja}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{Number(m.price || 0).toFixed(2)} €</div>
+                      </div>
+                      <select
+                        className="settings-input"
+                        style={{ width: 'auto', minWidth: '240px', padding: '6px 10px', fontSize: '0.8rem' }}
+                        value={m.tax_category || 'food_standard'}
+                        onChange={async (e) => {
+                          const nextCat = e.target.value;
+                          const nextRate = nextCat === 'general_21' ? 21 : 10;
+                          const r = await updateMenuItem(m.id, { tax_category: nextCat, tax_rate_pct: nextRate });
+                          if (r.success) showToast(`IVA actualizado en "${m.name}"`);
+                          else showToast(r.error || 'Error actualizando IVA', 'error');
                         }}
                       >
-                        <div style={{ minWidth: '160px', flex: 1 }}>
-                          <div style={{ fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>
-                            {m.name}
-                            {m.name_ja && (
-                              <span style={{ marginLeft: '8px', fontSize: '0.76rem', color: '#475569', fontWeight: 700 }}>
-                                🇯🇵 {m.name_ja}
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{Number(m.price || 0).toFixed(2)} €</div>
-                        </div>
-                        <select
-                          className="settings-input"
-                          style={{ width: 'auto', minWidth: '240px', padding: '6px 10px', fontSize: '0.8rem' }}
-                          value={m.tax_category || 'food_standard'}
-                          onChange={async (e) => {
-                            const nextCat = e.target.value;
-                            const nextRate = nextCat === 'general_21' ? 21 : 10;
-                            const r = await updateMenuItem(m.id, { tax_category: nextCat, tax_rate_pct: nextRate });
-                            if (r.success) showToast(`IVA actualizado en "${m.name}"`);
-                            else showToast(r.error || 'Error actualizando IVA', 'error');
+                        {TAX_CATEGORIES.map((tc) => (
+                          <option key={tc.id} value={tc.id}>{tc.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        className="settings-input"
+                        style={{ flex: '1 1 180px', padding: '5px 9px', fontSize: '0.78rem' }}
+                        value={draft.name_ja}
+                        placeholder={
+                          m.inherited_name_ja
+                            ? `🇯🇵 ${m.inherited_name_ja} (${isJa ? 'レシピ継承' : 'heredado de receta'})`
+                            : t('common.japaneseNameLabel')
+                        }
+                        onChange={(e) =>
+                          setJaDrafts((prev) => ({
+                            ...prev,
+                            [m.id]: { ...draft, name_ja: e.target.value },
+                          }))
+                        }
+                      />
+                      <input
+                        type="text"
+                        className="settings-input"
+                        style={{ flex: '2 1 220px', padding: '5px 9px', fontSize: '0.78rem' }}
+                        value={draft.description_ja}
+                        placeholder={
+                          m.inherited_description_ja
+                            ? `🇯🇵 ${m.inherited_description_ja}`
+                            : t('common.japaneseDescLabel')
+                        }
+                        onChange={(e) =>
+                          setJaDrafts((prev) => ({
+                            ...prev,
+                            [m.id]: { ...draft, description_ja: e.target.value },
+                          }))
+                        }
+                      />
+                      {hasJaChanges && (
+                        <button
+                          type="button"
+                          className="settings-btn-primary"
+                          style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                          onClick={async () => {
+                            const r = await updateMenuItem(m.id, {
+                              name_ja: draft.name_ja.trim() || null,
+                              description_ja: draft.description_ja.trim() || null,
+                            });
+                            if (r.success) {
+                              setJaDrafts((prev) => {
+                                const next = { ...prev };
+                                delete next[m.id];
+                                return next;
+                              });
+                              showToast(isJa ? `「${m.name}」の日本語表記を保存しました` : `Traducción japonesa guardada en "${m.name}"`);
+                            } else {
+                              showToast(r.error || 'Error guardando traducción', 'error');
+                            }
                           }}
                         >
-                          {TAX_CATEGORIES.map((tc) => (
-                            <option key={tc.id} value={tc.id}>{tc.label}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                        <input
-                          type="text"
-                          className="settings-input"
-                          style={{ flex: '1 1 180px', padding: '5px 9px', fontSize: '0.78rem' }}
-                          value={draft.name_ja}
-                          placeholder={
-                            m.inherited_name_ja
-                              ? `🇯🇵 ${m.inherited_name_ja} (${isJa ? 'レシピ継承' : 'heredado de receta'})`
-                              : t('common.japaneseNameLabel')
-                          }
-                          onChange={(e) =>
-                            setJaDrafts((prev) => ({
-                              ...prev,
-                              [m.id]: { ...draft, name_ja: e.target.value },
-                            }))
-                          }
-                        />
-                        <input
-                          type="text"
-                          className="settings-input"
-                          style={{ flex: '2 1 220px', padding: '5px 9px', fontSize: '0.78rem' }}
-                          value={draft.description_ja}
-                          placeholder={
-                            m.inherited_description_ja
-                              ? `🇯🇵 ${m.inherited_description_ja}`
-                              : t('common.japaneseDescLabel')
-                          }
-                          onChange={(e) =>
-                            setJaDrafts((prev) => ({
-                              ...prev,
-                              [m.id]: { ...draft, description_ja: e.target.value },
-                            }))
-                          }
-                        />
-                        {hasJaChanges && (
-                          <button
-                            type="button"
-                            className="settings-btn-primary"
-                            style={{ padding: '5px 10px', fontSize: '0.75rem' }}
-                            onClick={async () => {
-                              const r = await updateMenuItem(m.id, {
-                                name_ja: draft.name_ja.trim() || null,
-                                description_ja: draft.description_ja.trim() || null,
-                              });
-                              if (r.success) {
-                                setJaDrafts((prev) => {
-                                  const next = { ...prev };
-                                  delete next[m.id];
-                                  return next;
-                                });
-                                showToast(isJa ? `「${m.name}」の日本語表記を保存しました` : `Traducción japonesa guardada en "${m.name}"`);
-                              } else {
-                                showToast(r.error || 'Error guardando traducción', 'error');
-                              }
-                            }}
-                          >
-                            <Save size={13} /> {t('common.save')}
-                          </button>
-                        )}
-                      </div>
+                          <Save size={13} /> {t('common.save')}
+                        </button>
+                      )}
                     </div>
-                  );
-                })}
-            </div>
+                  </div>
+                );
+              };
+
+              const isTextSearch = taxFilterText.trim().length > 0;
+              const groupedByCat = [];
+              if (!isTextSearch) {
+                const catMap = new Map();
+                (menuCategories || []).forEach((c) => {
+                  catMap.set(String(c.id), { id: String(c.id), name: c.name, defaultTax: c.default_tax_category || 'food_standard', items: [] });
+                });
+                const uncategorized = { id: 'none', name: 'Sin categoría', defaultTax: 'food_standard', items: [] };
+                filteredItems.forEach((m) => {
+                  const key = m.menu_category_id ? String(m.menu_category_id) : 'none';
+                  if (catMap.has(key)) catMap.get(key).items.push(m);
+                  else uncategorized.items.push(m);
+                });
+                catMap.forEach((g) => {
+                  if (g.items.length > 0) groupedByCat.push(g);
+                });
+                if (uncategorized.items.length > 0) groupedByCat.push(uncategorized);
+              }
+
+              return (
+                <>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
+                    <input
+                      type="text"
+                      className="settings-input"
+                      placeholder={isJa ? 'メニュー名で絞り込み...' : 'Filtrar producto de carta por nombre...'}
+                      value={taxFilterText}
+                      onChange={(e) => setTaxFilterText(e.target.value)}
+                      style={{ flex: '1 1 200px', minWidth: '180px' }}
+                    />
+                    <select
+                      className="settings-input"
+                      value={taxCategoryFilter}
+                      onChange={(e) => setTaxCategoryFilter(e.target.value)}
+                      style={{ width: 'auto', minWidth: '150px' }}
+                    >
+                      <option value="all">Todas las categorías</option>
+                      {(menuCategories || []).map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                      <option value="none">Sin categoría</option>
+                    </select>
+                    <select
+                      className="settings-input"
+                      value={taxRuleFilter}
+                      onChange={(e) => setTaxRuleFilter(e.target.value)}
+                      style={{ width: 'auto', minWidth: '180px' }}
+                    >
+                      <option value="all">Todas las reglas IVA</option>
+                      {TAX_CATEGORIES.map((tc) => (
+                        <option key={tc.id} value={tc.id}>{tc.label}</option>
+                      ))}
+                    </select>
+                    <div style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap' }}>
+                      {[
+                        { id: 'all', label: 'Todos' },
+                        { id: 'missing', label: 'Sin traducir' },
+                        { id: 'translated', label: 'Traducidos' },
+                      ].map((pill) => (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => setJaStatusFilter(pill.id)}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '999px',
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            border: `1px solid ${jaStatusFilter === pill.id ? '#0f172a' : '#cbd5e1'}`,
+                            background: jaStatusFilter === pill.id ? '#0f172a' : '#ffffff',
+                            color: jaStatusFilter === pill.id ? '#ffffff' : '#475569',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {pill.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', padding: '8px 12px', background: '#f8fafc', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>
+                      Mostrando {filteredItems.length} de {allItems.length} platos
+                    </span>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <select
+                        className="settings-input"
+                        value={bulkTaxCategory}
+                        onChange={(e) => setBulkTaxCategory(e.target.value)}
+                        style={{ width: 'auto', padding: '5px 8px', fontSize: '0.76rem' }}
+                      >
+                        {TAX_CATEGORIES.map((tc) => (
+                          <option key={tc.id} value={tc.id}>{tc.label}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={filteredItems.length === 0 || bulkUpdatingTax}
+                        onClick={() => applyBulkTaxToIds(filteredItems.map((i) => i.id), bulkTaxCategory, 'filtro actual')}
+                        className="settings-btn-primary"
+                        style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+                      >
+                        Aplicar IVA a los {filteredItems.length} platos visibles
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ maxHeight: '520px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px', background: '#ffffff' }}>
+                    {filteredItems.length === 0 ? (
+                      <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '0.84rem' }}>
+                        No hay platos que coincidan con los filtros actuales.
+                      </div>
+                    ) : isTextSearch ? (
+                      filteredItems.map(renderMenuItemRow)
+                    ) : (
+                      groupedByCat.map((group) => {
+                        const isCollapsed = Boolean(collapsedTaxCats[group.id]);
+                        return (
+                          <div key={group.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '8px',
+                                padding: '9px 12px',
+                                background: '#f8fafc',
+                                cursor: 'pointer',
+                                flexWrap: 'wrap',
+                              }}
+                              onClick={() => setCollapsedTaxCats((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '0.85rem', color: '#0f172a' }}>
+                                <span>{isCollapsed ? '▸' : '▾'}</span>
+                                <span>{group.name}</span>
+                                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', background: '#e2e8f0', padding: '2px 8px', borderRadius: '999px' }}>
+                                  {group.items.length}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  disabled={bulkUpdatingTax}
+                                  onClick={() => applyBulkTaxToIds(group.items.map((i) => i.id), bulkTaxCategory, group.name)}
+                                  className="settings-btn-ghost"
+                                  style={{ padding: '4px 9px', fontSize: '0.72rem' }}
+                                  title="Aplicar la regla IVA seleccionada arriba a toda esta categoría"
+                                >
+                                  Aplicar IVA a {group.name}
+                                </button>
+                              </div>
+                            </div>
+                            {!isCollapsed && group.items.map(renderMenuItemRow)}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="settings-divider" />
 
@@ -1759,7 +1976,95 @@ export default function CatalogSettings() {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '8px', marginBottom: '12px' }}>
-              {restaurantTables.map((t) => (
+              {restaurantTables.map((t) => {
+                const isEditingThis = editingTableId === t.id;
+                if (isEditingThis) {
+                  return (
+                    <div
+                      key={t.id}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                        padding: '10px',
+                        borderRadius: '12px',
+                        border: '2px solid #3b82f6',
+                        background: '#eff6ff',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                        <span style={{ fontWeight: 900, fontSize: '0.82rem', color: '#1e3a8a' }}>
+                          Código: {t.code}
+                        </span>
+                        <span style={{ fontSize: '0.68rem', color: '#64748b' }}>Bloqueado</span>
+                      </div>
+                      <input
+                        type="text"
+                        className="settings-input"
+                        value={editTableForm.label}
+                        onChange={(e) => setEditTableForm((p) => ({ ...p, label: e.target.value }))}
+                        placeholder="Nombre"
+                        style={{ padding: '5px 8px', fontSize: '0.78rem' }}
+                      />
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <select
+                          className="settings-input"
+                          value={editTableForm.zone}
+                          onChange={(e) => setEditTableForm((p) => ({ ...p, zone: e.target.value }))}
+                          style={{ flex: 1, padding: '5px 6px', fontSize: '0.76rem' }}
+                        >
+                          {TABLE_ZONES.map((z) => (
+                            <option key={z.id} value={z.id}>{z.label}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min="1"
+                          max="30"
+                          className="settings-input"
+                          value={editTableForm.seats}
+                          onChange={(e) => setEditTableForm((p) => ({ ...p, seats: e.target.value }))}
+                          style={{ width: '64px', padding: '5px 6px', fontSize: '0.76rem' }}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+                        <button
+                          type="button"
+                          className="settings-btn-ghost"
+                          style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                          onClick={() => setEditingTableId(null)}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          className="settings-btn-primary"
+                          style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+                          onClick={async () => {
+                            const cleanLabel = editTableForm.label.trim();
+                            if (!cleanLabel) return showToast('El nombre no puede estar vacío', 'error');
+                            const seatsNum = Math.max(1, Math.min(30, Number(editTableForm.seats) || 2));
+                            const res = await updateRestaurantTable(t.id, {
+                              label: cleanLabel,
+                              zone: editTableForm.zone,
+                              seats: seatsNum,
+                            });
+                            if (res.success) {
+                              showToast(`Mesa ${t.code} actualizada`);
+                              setEditingTableId(null);
+                            } else {
+                              showToast(res.error || 'Error actualizando mesa', 'error');
+                            }
+                          }}
+                        >
+                          <Save size={12} /> Guardar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
                 <div
                   key={t.id}
                   style={{
@@ -1783,6 +2088,22 @@ export default function CatalogSettings() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button
+                      type="button"
+                      className="settings-btn-ghost"
+                      style={{ padding: '4px 6px' }}
+                      title="Editar mesa"
+                      onClick={() => {
+                        setEditingTableId(t.id);
+                        setEditTableForm({
+                          label: t.label || '',
+                          zone: t.zone || 'interior',
+                          seats: Number(t.seats || 2),
+                        });
+                      }}
+                    >
+                      <Edit2 size={13} />
+                    </button>
                     <button
                       type="button"
                       className="settings-btn-ghost"
@@ -1810,7 +2131,64 @@ export default function CatalogSettings() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
+            </div>
+
+            <div style={{ marginTop: '14px', padding: '12px', borderRadius: '14px', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.86rem', color: '#0f172a' }}>
+                    Vista Previa y Asistente del Plano del Local
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                    {floorPlanEditMode
+                      ? 'Arrastra cualquier mesa sobre el plano para ajustar su posición.'
+                      : 'Activa "Ajustar posiciones" para mover mesas o restaura la planta base del local.'}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    disabled={restoringFloorPlan}
+                    onClick={async () => {
+                      setRestoringFloorPlan(true);
+                      try {
+                        for (const t of restaurantTables) {
+                          const preset = DEFAULT_FLOORPLAN_COORDS[t.code];
+                          if (preset) {
+                            await updateRestaurantTable(t.id, { pos_x: preset.pos_x, pos_y: preset.pos_y });
+                          }
+                        }
+                        showToast('Plano base del local restaurado');
+                      } finally {
+                        setRestoringFloorPlan(false);
+                      }
+                    }}
+                    className="settings-btn-ghost"
+                    style={{ fontSize: '0.76rem', padding: '6px 10px' }}
+                  >
+                    Restaurar plano base del local
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFloorPlanEditMode((v) => !v)}
+                    className={floorPlanEditMode ? 'settings-btn-primary' : 'settings-btn-ghost'}
+                    style={{ fontSize: '0.76rem', padding: '6px 10px' }}
+                  >
+                    {floorPlanEditMode ? '✓ Finalizar ajuste' : 'Ajustar posiciones (Arrastrar mesas)'}
+                  </button>
+                </div>
+              </div>
+              <RestaurantFloorPlan
+                tables={restaurantTables.filter((t) => t.is_active)}
+                editable={floorPlanEditMode}
+                minHeight={440}
+                onMoveTable={async (table, x, y) => {
+                  const res = await updateRestaurantTable(table.id, { pos_x: x, pos_y: y });
+                  if (res.success) showToast(`${table.code} movida`);
+                }}
+              />
             </div>
 
             <div className="settings-divider" />
