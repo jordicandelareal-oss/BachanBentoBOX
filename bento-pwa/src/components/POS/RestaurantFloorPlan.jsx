@@ -1,28 +1,29 @@
 import React, { useRef, useState } from 'react';
 import { Clock, Users } from 'lucide-react';
+import './RestaurantFloorPlan.css';
 
 export const DEFAULT_FLOORPLAN_COORDS = {
-  T1: { pos_x: 24, pos_y: 8 },
-  T2: { pos_x: 50, pos_y: 8 },
-  T3: { pos_x: 76, pos_y: 8 },
-  B1: { pos_x: 22, pos_y: 26 },
-  B2: { pos_x: 22, pos_y: 36 },
-  B3: { pos_x: 22, pos_y: 46 },
-  M1: { pos_x: 80, pos_y: 24 },
-  M2: { pos_x: 80, pos_y: 37 },
-  M3: { pos_x: 80, pos_y: 50 },
-  M4: { pos_x: 80, pos_y: 63 },
-  M5: { pos_x: 80, pos_y: 76 },
-  M6: { pos_x: 46, pos_y: 36 },
-  M7: { pos_x: 46, pos_y: 66 },
+  T1: { pos_x: 20, pos_y: 11 },
+  T2: { pos_x: 45, pos_y: 11 },
+  T3: { pos_x: 70, pos_y: 11 },
+  M1: { pos_x: 15, pos_y: 27 },
+  M2: { pos_x: 15, pos_y: 39 },
+  M3: { pos_x: 15, pos_y: 51 },
+  M4: { pos_x: 15, pos_y: 63 },
+  M5: { pos_x: 15, pos_y: 75 },
+  M6: { pos_x: 47, pos_y: 36 },
+  M7: { pos_x: 47, pos_y: 66 },
+  B1: { pos_x: 72, pos_y: 28 },
+  B2: { pos_x: 72, pos_y: 37 },
+  B3: { pos_x: 72, pos_y: 46 },
 };
 
 function getFallbackCoords(table, idx) {
   const preset = DEFAULT_FLOORPLAN_COORDS[table.code];
   if (preset) return preset;
-  if (table.zone === 'terrace') return { pos_x: 20 + ((idx % 4) * 20), pos_y: 8 };
-  if (table.zone === 'bar') return { pos_x: 22, pos_y: 24 + ((idx % 4) * 10) };
-  return { pos_x: 50 + ((idx % 3) * 15), pos_y: 30 + ((Math.floor(idx / 3) % 4) * 14) };
+  if (table.zone === 'terrace') return { pos_x: 20 + ((idx % 4) * 20), pos_y: 11 };
+  if (table.zone === 'bar') return { pos_x: 72, pos_y: 28 + ((idx % 4) * 9) };
+  return { pos_x: 18 + ((idx % 3) * 16), pos_y: 28 + ((Math.floor(idx / 3) % 4) * 14) };
 }
 
 export default function RestaurantFloorPlan({
@@ -52,8 +53,8 @@ export default function RestaurantFloorPlan({
     const rect = containerRef.current.getBoundingClientRect();
     const rawX = ((e.clientX - rect.left) / rect.width) * 100;
     const rawY = ((e.clientY - rect.top) / rect.height) * 100;
-    const x = Math.max(4, Math.min(96, Number(rawX.toFixed(2))));
-    const y = Math.max(4, Math.min(96, Number(rawY.toFixed(2))));
+    const x = Math.max(5, Math.min(95, Number(rawX.toFixed(2))));
+    const y = Math.max(5, Math.min(95, Number(rawY.toFixed(2))));
     setDragPos({ x, y });
   };
 
@@ -68,293 +69,164 @@ export default function RestaurantFloorPlan({
   };
 
   return (
-    <div
-      ref={containerRef}
-      onPointerMove={handlePointerMove}
-      style={{
-        position: 'relative',
-        width: '100%',
-        minHeight: `${minHeight}px`,
-        background: '#f8fafc',
-        border: '2px solid #cbd5e1',
-        borderRadius: '16px',
-        overflow: 'hidden',
-        userSelect: 'none',
-        touchAction: editable ? 'none' : 'auto',
-      }}
-    >
-      {/* Terraza / Entrada (Exterior frontal) */}
+    <div className="rfp-wrapper">
       <div
+        ref={containerRef}
+        onPointerMove={handlePointerMove}
+        className="rfp-canvas"
         style={{
-          position: 'absolute',
-          left: '2%',
-          top: '2%',
-          width: '96%',
-          height: '14%',
-          borderRadius: '12px',
-          background: 'rgba(22, 163, 74, 0.08)',
-          border: '1.5px dashed #86efac',
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          padding: '6px 12px',
-          pointerEvents: 'none',
+          minHeight: `${minHeight}px`,
+          touchAction: editable ? 'none' : 'auto',
         }}
       >
-        <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-          🌿 Terraza Exterior
-        </span>
-        <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#0f172a', background: '#ffffff', padding: '2px 8px', borderRadius: '999px', border: '1px solid #cbd5e1' }}>
-          🚪 Entrada Principal
-        </span>
-      </div>
-
-      {/* La Barra (Izquierda, primera mitad) */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '2%',
-          top: '19%',
-          width: '28%',
-          height: '32%',
-          borderRadius: '12px',
-          background: '#fef3c7',
-          border: '1.5px solid #f59e0b',
-          padding: '8px 10px',
-          pointerEvents: 'none',
-        }}
-      >
-        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#92400e', textTransform: 'uppercase' }}>
-          🍶 Barra
+        {/* Terraza Exterior */}
+        <div className="rfp-terrace">
+          <span className="rfp-terrace-label">🌿 Terraza Exterior</span>
         </div>
-      </div>
 
-      {/* La Cocina + Pase de Platos (Izquierda, segunda mitad) */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '2%',
-          top: '53%',
-          width: '28%',
-          height: '30%',
-          borderRadius: '12px',
-          background: '#f1f5f9',
-          border: '1.5px solid #94a3b8',
-          padding: '10px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          pointerEvents: 'none',
-        }}
-      >
-        <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
-          🔥 Cocina
+        {/* Muro fachada + Entrada Principal */}
+        <div className="rfp-facade-wall" />
+        <div className="rfp-entrance">🚪 Entrada Principal</div>
+
+        {/* Sala Interior (Izquierda) */}
+        <div className="rfp-sala">
+          <span className="rfp-zone-tag">🪑 Sala Interior</span>
         </div>
-        <div
-          style={{
-            alignSelf: 'flex-end',
-            background: '#0f172a',
-            color: '#ffffff',
-            fontSize: '0.66rem',
-            fontWeight: 800,
-            padding: '4px 8px',
-            borderRadius: '8px',
-          }}
-        >
-          Ventana / Pase ➔
+
+        {/* La Barra (Derecha superior) */}
+        <div className="rfp-bar">
+          <span className="rfp-zone-tag" style={{ color: '#92400e' }}>🍶 Barra</span>
+          <div className="rfp-bar-counter" />
+          <span className="rfp-bar-staff-label">Zona Camarero</span>
         </div>
-      </div>
 
-      {/* La Sala (Derecha) */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '32%',
-          top: '19%',
-          width: '66%',
-          height: '64%',
-          borderRadius: '12px',
-          background: '#ffffff',
-          border: '1.5px solid #e2e8f0',
-          padding: '8px 12px',
-          pointerEvents: 'none',
-        }}
-      >
-        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>
-          🪑 Sala Interior
-        </span>
-      </div>
+        {/* La Cocina + Ventana / Pase (Derecha inferior) */}
+        <div className="rfp-kitchen">
+          <span className="rfp-zone-tag" style={{ color: '#334155', alignSelf: 'flex-end' }}>🔥 Cocina</span>
+          <div className="rfp-pass-window">← Ventana / Pase</div>
+        </div>
 
-      {/* Pared del Fondo: Baño Señoras, Almacén, Baño Hombres */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '2%',
-          top: '85%',
-          width: '29%',
-          height: '12%',
-          borderRadius: '10px',
-          background: '#fce7f3',
-          border: '1px solid #f9a8d4',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: '0.7rem',
-          fontWeight: 800,
-          color: '#9d174d',
-          pointerEvents: 'none',
-        }}
-      >
-        🚺 Baño Señoras
-      </div>
-      <div
-        style={{
-          position: 'absolute',
-          left: '33%',
-          top: '85%',
-          width: '32%',
-          height: '12%',
-          borderRadius: '10px',
-          background: '#e2e8f0',
-          border: '1px solid #94a3b8',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: '0.7rem',
-          fontWeight: 800,
-          color: '#334155',
-          pointerEvents: 'none',
-        }}
-      >
-        📦 Almacén Privado
-      </div>
-      <div
-        style={{
-          position: 'absolute',
-          left: '67%',
-          top: '85%',
-          width: '31%',
-          height: '12%',
-          borderRadius: '10px',
-          background: '#dbeafe',
-          border: '1px solid #93c5fd',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: '0.7rem',
-          fontWeight: 800,
-          color: '#1e40af',
-          pointerEvents: 'none',
-        }}
-      >
-        🚹 Baño Hombres
-      </div>
+        {/* Pared del Fondo */}
+        <div className="rfp-back-room rfp-wc-women">🚺 Baño Señoras</div>
+        <div className="rfp-back-room rfp-storage">📦 Almacén Privado</div>
+        <div className="rfp-back-room rfp-wc-men">🚹 Baño Hombres</div>
 
-      {/* Mesas */}
-      {tables.map((t, idx) => {
-        const fallback = getFallbackCoords(t, idx);
-        const baseX = t.pos_x != null ? Number(t.pos_x) : fallback.pos_x;
-        const baseY = t.pos_y != null ? Number(t.pos_y) : fallback.pos_y;
-        const isDragging = draggingId === t.id;
-        const x = isDragging && dragPos ? dragPos.x : baseX;
-        const y = isDragging && dragPos ? dragPos.y : baseY;
+        {/* Mesas 2.5D */}
+        {tables.map((t, idx) => {
+          const fallback = getFallbackCoords(t, idx);
+          const baseX = t.pos_x != null ? Number(t.pos_x) : fallback.pos_x;
+          const baseY = t.pos_y != null ? Number(t.pos_y) : fallback.pos_y;
+          const isDragging = draggingId === t.id;
+          const x = isDragging && dragPos ? dragPos.x : baseX;
+          const y = isDragging && dragPos ? dragPos.y : baseY;
 
-        const meta = getTableMeta ? getTableMeta(t) : null;
-        const isOccupied = Boolean(meta?.isOccupied);
-        const isSelected = activeTableCode && activeTableCode === t.code;
-        const isBar = t.zone === 'bar';
-        const isFourSeats = Number(t.seats || 2) >= 4;
+          const meta = getTableMeta ? getTableMeta(t) : null;
+          const isOccupied = Boolean(meta?.isOccupied);
+          const isSelected = activeTableCode && activeTableCode === t.code;
+          const isBar = t.zone === 'bar';
+          const isFourSeats = Number(t.seats || 2) >= 4;
+          const widthPx = isBar ? 74 : isFourSeats ? 108 : 84;
 
-        const widthPx = isBar ? 74 : isFourSeats ? 108 : 84;
-        const heightPx = isBar ? 42 : isFourSeats ? 64 : 52;
-
-        return (
-          <button
-            key={t.id}
-            type="button"
-            onPointerDown={(e) => handlePointerDown(e, t, baseX, baseY)}
-            onPointerUp={() => handlePointerUp(t)}
-            onClick={() => {
-              if (!editable && onSelectTable) onSelectTable(t);
-            }}
-            style={{
-              position: 'absolute',
-              left: `${x}%`,
-              top: `${y}%`,
-              transform: 'translate(-50%, -50%)',
-              width: `${widthPx}px`,
-              minHeight: `${heightPx}px`,
-              borderRadius: isBar ? '999px' : '12px',
-              border: isSelected
-                ? '2.5px solid #2563eb'
-                : isOccupied
-                  ? '2px solid #dc2626'
-                  : '1.5px solid #16a34a',
-              background: isOccupied ? '#fef2f2' : '#ffffff',
-              color: '#0f172a',
-              boxShadow: isDragging
-                ? '0 12px 24px rgba(15, 23, 42, 0.28)'
-                : '0 2px 6px rgba(15, 23, 42, 0.10)',
-              cursor: editable ? 'grab' : 'pointer',
-              padding: '4px 6px',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '2px',
-              zIndex: isDragging ? 30 : isOccupied ? 15 : 10,
-              transition: isDragging ? 'none' : 'box-shadow 0.15s ease',
-            }}
-            title={`${t.code} · ${t.label} (${t.seats} pl.)`}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 900, fontSize: '0.78rem', lineHeight: 1.1 }}>
-              <span>{t.code}</span>
-              <span style={{ fontSize: '0.66rem', fontWeight: 700, color: '#64748b' }}>
-                {t.seats}p
-              </span>
-            </div>
-
-            {isOccupied ? (
-              <>
-                <div style={{ fontSize: '0.74rem', fontWeight: 900, color: '#b91c1c', lineHeight: 1.1 }}>
-                  {Number(meta.total || 0).toFixed(2)} €
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onPointerDown={(e) => handlePointerDown(e, t, baseX, baseY)}
+              onPointerUp={() => handlePointerUp(t)}
+              onClick={() => {
+                if (!editable && onSelectTable) onSelectTable(t);
+              }}
+              className={[
+                'rfp-table-node',
+                isOccupied ? 'is-occupied' : 'is-free',
+                isBar ? 'is-bar' : '',
+                isSelected ? 'is-selected' : '',
+                isDragging ? 'is-dragging' : '',
+              ].join(' ')}
+              style={{
+                left: `${x}%`,
+                top: `${y}%`,
+                width: `${widthPx}px`,
+                cursor: editable ? 'grab' : 'pointer',
+                zIndex: isDragging ? 30 : isOccupied ? 15 : 10,
+              }}
+              title={`${t.code} · ${t.label} (${t.seats} pl.)`}
+            >
+              {!isBar && (
+                <div className="rfp-chairs-row" style={{ marginBottom: '2px' }}>
+                  <span className="rfp-chair" />
+                  {isFourSeats && <span className="rfp-chair" />}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.64rem', fontWeight: 700, color: '#475569' }}>
-                  <Users size={10} /> {meta.guests || 1}
-                  {meta.elapsedLabel ? ` · ${meta.elapsedLabel}` : ''}
-                </div>
-              </>
-            ) : (
-              <div style={{ fontSize: '0.66rem', fontWeight: 700, color: '#15803d', lineHeight: 1.1 }}>
-                Libre
-              </div>
-            )}
+              )}
 
-            {meta?.nextReservationLabel && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '-9px',
-                  right: '-6px',
-                  background: '#fef3c7',
-                  color: '#92400e',
-                  border: '1px solid #f59e0b',
-                  borderRadius: '999px',
-                  padding: '1px 5px',
-                  fontSize: '0.6rem',
-                  fontWeight: 800,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '2px',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <Clock size={9} /> {meta.nextReservationLabel}
+              <div className="rfp-table-surface">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 900, fontSize: '0.78rem', lineHeight: 1.1 }}>
+                  <span>{t.code}</span>
+                  <span style={{ fontSize: '0.66rem', fontWeight: 700, color: '#64748b' }}>
+                    {t.seats}p
+                  </span>
+                </div>
+
+                {isOccupied ? (
+                  <>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 900, color: '#b45309', lineHeight: 1.1 }}>
+                      {Number(meta.total || 0).toFixed(2).replace('.', ',')} €
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.63rem', fontWeight: 700, color: '#475569' }}>
+                      <Users size={10} /> {meta.guests || 1}
+                      {meta.elapsedLabel ? ` · ⏱ ${meta.elapsedLabel}` : ''}
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ fontSize: '0.66rem', fontWeight: 800, color: '#15803d', lineHeight: 1.1 }}>
+                    Libre
+                  </div>
+                )}
               </div>
-            )}
-          </button>
-        );
-      })}
+
+              {!isBar && (
+                <div className="rfp-chairs-row" style={{ marginTop: '2px' }}>
+                  <span className="rfp-chair" />
+                  {isFourSeats && <span className="rfp-chair" />}
+                </div>
+              )}
+
+              {meta?.nextReservationLabel && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '-10px',
+                    right: '-8px',
+                    background: '#fef3c7',
+                    color: '#92400e',
+                    border: '1px solid #f59e0b',
+                    borderRadius: '999px',
+                    padding: '1px 6px',
+                    fontSize: '0.6rem',
+                    fontWeight: 800,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '2px',
+                    whiteSpace: 'nowrap',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.12)',
+                  }}
+                >
+                  <Clock size={9} /> {meta.nextReservationLabel}
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="rfp-legend">
+        <div className="rfp-legend-items">
+          <span><span className="rfp-legend-dot" style={{ background: '#16a34a' }} />Libre</span>
+          <span><span className="rfp-legend-dot" style={{ background: '#d97706' }} />Ocupada</span>
+          <span><span className="rfp-legend-dot" style={{ background: '#f59e0b' }} />Reserva próxima</span>
+        </div>
+        <span>Barra Rápida disponible en cabecera</span>
+      </div>
     </div>
   );
 }

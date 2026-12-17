@@ -1,0 +1,327 @@
+.rfp-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.rfp-canvas {
+  position: relative;
+  width: 100%;
+  background: #e2e8f0;
+  border: 3px solid #334155;
+  border-radius: 18px;
+  overflow: hidden;
+  user-select: none;
+  box-shadow: inset 0 2px 12px rgba(15, 23, 42, 0.12);
+}
+
+/* Terraza Exterior (Frontal superior) */
+.rfp-terrace {
+  position: absolute;
+  left: 2%;
+  top: 2%;
+  width: 96%;
+  height: 16%;
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(180, 130, 70, 0.12) 0px,
+      rgba(180, 130, 70, 0.12) 22px,
+      rgba(146, 98, 48, 0.18) 22px,
+      rgba(146, 98, 48, 0.18) 24px
+    ),
+    linear-gradient(180deg, #fefce8 0%, #fef3c7 100%);
+  border: 2px dashed #65a30d;
+  padding: 5px 10px;
+  pointer-events: none;
+}
+
+.rfp-terrace-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #3f6212;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Muro divisorio fachada + Entrada Principal */
+.rfp-facade-wall {
+  position: absolute;
+  left: 2%;
+  top: 18.5%;
+  width: 96%;
+  height: 4px;
+  background: #475569;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.rfp-entrance {
+  position: absolute;
+  left: 24%;
+  top: 19%;
+  transform: translate(-50%, -50%);
+  background: #ffffff;
+  color: #0f172a;
+  border: 2px solid #0f172a;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+  pointer-events: none;
+  z-index: 6;
+  white-space: nowrap;
+}
+
+/* Sala Interior (Izquierda) */
+.rfp-sala {
+  position: absolute;
+  left: 2%;
+  top: 20.5%;
+  width: 62%;
+  height: 63%;
+  border-radius: 12px;
+  background-color: #fafaf9;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 28px 28px;
+  border: 2px solid #cbd5e1;
+  box-shadow: inset 0 2px 8px rgba(15, 23, 42, 0.06);
+  padding: 8px 12px;
+  pointer-events: none;
+}
+
+.rfp-zone-tag {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* La Barra (Derecha superior) */
+.rfp-bar {
+  position: absolute;
+  left: 66%;
+  top: 20.5%;
+  width: 32%;
+  height: 31%;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 2px solid #d97706;
+  padding: 8px 10px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.rfp-bar-counter {
+  position: absolute;
+  left: 10%;
+  top: 16%;
+  width: 24%;
+  height: 74%;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #92400e 0%, #b45309 55%, #78350f 100%);
+  border: 1.5px solid #451a03;
+  box-shadow: -3px 3px 8px rgba(69, 26, 3, 0.25);
+}
+
+.rfp-bar-staff-label {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #92400e;
+  opacity: 0.8;
+}
+
+/* La Cocina (Derecha inferior) */
+.rfp-kitchen {
+  position: absolute;
+  left: 66%;
+  top: 53.5%;
+  width: 32%;
+  height: 30%;
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(148, 163, 184, 0.08) 0px,
+      rgba(148, 163, 184, 0.08) 10px,
+      transparent 10px,
+      transparent 20px
+    ),
+    #f1f5f9;
+  border: 2px solid #64748b;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.rfp-pass-window {
+  align-self: flex-start;
+  background: linear-gradient(90deg, #ea580c 0%, #f59e0b 100%);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 900;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1.5px solid #9a3412;
+  box-shadow: -2px 2px 10px rgba(234, 88, 12, 0.35);
+}
+
+/* Pared del Fondo: Aseos y Almacén */
+.rfp-back-room {
+  position: absolute;
+  top: 85.5%;
+  height: 12%;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.rfp-wc-women {
+  left: 2%;
+  width: 29%;
+  background: #fdf2f8;
+  border: 1.5px solid #f472b6;
+  color: #9d174d;
+}
+
+.rfp-storage {
+  left: 33%;
+  width: 32%;
+  background: #e2e8f0;
+  border: 1.5px solid #64748b;
+  color: #334155;
+}
+
+.rfp-wc-men {
+  left: 67%;
+  width: 31%;
+  background: #eff6ff;
+  border: 1.5px solid #60a5fa;
+  color: #1e40af;
+}
+
+/* Mesas 2.5D */
+.rfp-table-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.rfp-table-node:hover {
+  transform: translate(-50%, calc(-50% - 2px));
+  filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.18));
+}
+
+.rfp-table-node.is-dragging {
+  transition: none;
+  transform: translate(-50%, calc(-50% - 4px)) scale(1.04);
+  filter: drop-shadow(0 12px 20px rgba(15, 23, 42, 0.28));
+}
+
+.rfp-chairs-row {
+  display: flex;
+  justify-content: space-evenly;
+  width: 82%;
+  pointer-events: none;
+}
+
+.rfp-chair {
+  width: 18px;
+  height: 6px;
+  border-radius: 4px;
+  border: 1.5px solid currentColor;
+  background: #ffffff;
+}
+
+.rfp-table-surface {
+  width: 100%;
+  border-radius: 11px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.14), 0 4px 10px rgba(15, 23, 42, 0.08);
+}
+
+.rfp-table-node.is-bar .rfp-table-surface {
+  border-radius: 999px;
+  padding: 5px 8px;
+}
+
+.rfp-table-node.is-free {
+  color: #16a34a;
+}
+
+.rfp-table-node.is-free .rfp-table-surface {
+  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
+  border: 2px solid #16a34a;
+  color: #0f172a;
+}
+
+.rfp-table-node.is-occupied {
+  color: #d97706;
+}
+
+.rfp-table-node.is-occupied .rfp-table-surface {
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  border: 2.5px solid #d97706;
+  color: #0f172a;
+}
+
+.rfp-table-node.is-selected .rfp-table-surface {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35), 0 4px 10px rgba(15, 23, 42, 0.12);
+}
+
+.rfp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.rfp-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.rfp-legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
