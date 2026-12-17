@@ -26,6 +26,7 @@ import { useStaffSession } from '../hooks/useStaffSession';
 import { useLanguage } from '../i18n/LanguageContext';
 import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
 import { TAX_CATEGORIES, validateSpanishTaxId } from '../lib/fiscalUtils';
+import { DEFAULT_FLOORPLAN_LAYOUT, normalizeFloorplanLayout } from '../lib/appSettingsDefaults';
 import RestaurantFloorPlan, { DEFAULT_FLOORPLAN_COORDS } from '../components/POS/RestaurantFloorPlan';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import UsersRolesSettingsTab from '../components/Settings/UsersRolesSettingsTab';
@@ -180,6 +181,8 @@ export default function CatalogSettings() {
   const [editTableForm, setEditTableForm] = useState({ label: '', zone: 'interior', seats: 4 });
   const [floorPlanEditMode, setFloorPlanEditMode] = useState(false);
   const [restoringFloorPlan, setRestoringFloorPlan] = useState(false);
+  const [selectedFloorLabelId, setSelectedFloorLabelId] = useState(null);
+  const [showFloorDimsPanel, setShowFloorDimsPanel] = useState(false);
   const [printSettings, setPrintSettings] = useState(() => getPrintSettings());
 
   // ── Estado: Categorías (100% intacto) ────────────────────────────
@@ -2150,6 +2153,14 @@ export default function CatalogSettings() {
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
+                    onClick={() => setShowFloorDimsPanel((v) => !v)}
+                    className="settings-btn-ghost"
+                    style={{ fontSize: '0.76rem', padding: '6px 10px' }}
+                  >
+                    {showFloorDimsPanel ? '▾ Dimensiones y Divisiones' : '▸ Dimensiones y Divisiones'}
+                  </button>
+                  <button
+                    type="button"
                     disabled={restoringFloorPlan}
                     onClick={async () => {
                       setRestoringFloorPlan(true);
@@ -2160,7 +2171,11 @@ export default function CatalogSettings() {
                             await updateRestaurantTable(t.id, { pos_x: preset.pos_x, pos_y: preset.pos_y });
                           }
                         }
-                        showToast('Plano base del local restaurado');
+                        const nextCfg = { ...businessDraft, floorplanLayout: DEFAULT_FLOORPLAN_LAYOUT };
+                        setBusinessDraft(nextCfg);
+                        await updateSetting('business_config', nextCfg);
+                        setSelectedFloorLabelId(null);
+                        showToast('Plano base vertical restaurado');
                       } finally {
                         setRestoringFloorPlan(false);
                       }
@@ -2168,7 +2183,7 @@ export default function CatalogSettings() {
                     className="settings-btn-ghost"
                     style={{ fontSize: '0.76rem', padding: '6px 10px' }}
                   >
-                    Restaurar plano base del local
+                    Restaurar plano base vertical
                   </button>
                   <button
                     type="button"
@@ -2176,14 +2191,122 @@ export default function CatalogSettings() {
                     className={floorPlanEditMode ? 'settings-btn-primary' : 'settings-btn-ghost'}
                     style={{ fontSize: '0.76rem', padding: '6px 10px' }}
                   >
-                    {floorPlanEditMode ? '✓ Finalizar ajuste' : 'Ajustar posiciones (Arrastrar mesas)'}
+                    {floorPlanEditMode ? '✓ Finalizar ajuste' : 'Ajustar posiciones (Arrastrar)'}
                   </button>
                 </div>
               </div>
+
+              {showFloorDimsPanel && (() => {
+                const fp = normalizeFloorplanLayout(businessDraft.floorplanLayout);
+                const patchFp = async (patch) => {
+                  const nextFp = normalizeFloorplanLayout({ ...fp, ...patch });
+                  const nextCfg = { ...businessDraft, floorplanLayout: nextFp };
+                  setBusinessDraft(nextCfg);
+                  await updateSetting('business_config', nextCfg);
+                };
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', padding: '10px', marginBottom: '10px', background: '#ffffff', borderRadius: '10px', border: '1px solid #cbd5e1' }}>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#334155' }}>
+                      Ancho ({fp.canvasWidth}px)
+                      <input type="range" min="560" max="860" step="10" value={fp.canvasWidth} onChange={(e) => patchFp({ canvasWidth: Number(e.target.value) })} style={{ width: '100%' }} />
+                    </label>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#334155' }}>
+                      Alto ({fp.canvasHeight}px)
+                      <input type="range" min="720" max="1150" step="10" value={fp.canvasHeight} onChange={(e) => patchFp({ canvasHeight: Number(e.target.value) })} style={{ width: '100%' }} />
+                    </label>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#334155' }}>
+                      Terraza ({fp.terraceHeightPct}%)
+                      <input type="range" min="10" max="28" value={fp.terraceHeightPct} onChange={(e) => patchFp({ terraceHeightPct: Number(e.target.value) })} style={{ width: '100%' }} />
+                    </label>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#334155' }}>
+                      Sala / Barra ({fp.salaWidthPct}%)
+                      <input type="range" min="45" max="75" value={fp.salaWidthPct} onChange={(e) => patchFp({ salaWidthPct: Number(e.target.value) })} style={{ width: '100%' }} />
+                    </label>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#334155' }}>
+                      Altura Barra ({fp.barHeightPct}%)
+                      <input type="range" min="20" max="48" value={fp.barHeightPct} onChange={(e) => patchFp({ barHeightPct: Number(e.target.value) })} style={{ width: '100%' }} />
+                    </label>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#334155' }}>
+                      Fondo ({fp.backHeightPct}%)
+                      <input type="range" min="8" max="22" value={fp.backHeightPct} onChange={(e) => patchFp({ backHeightPct: Number(e.target.value) })} style={{ width: '100%' }} />
+                    </label>
+                  </div>
+                );
+              })()}
+
+              {floorPlanEditMode && (() => {
+                const fp = normalizeFloorplanLayout(businessDraft.floorplanLayout);
+                const selectedLbl = fp.labels.find((l) => l.id === selectedFloorLabelId) || null;
+                const updateLabels = async (nextLabels) => {
+                  const nextCfg = { ...businessDraft, floorplanLayout: { ...fp, labels: nextLabels } };
+                  setBusinessDraft(nextCfg);
+                  await updateSetting('business_config', nextCfg);
+                };
+                return (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 10px', marginBottom: '10px', background: '#eff6ff', borderRadius: '10px', border: '1px solid #bfdbfe' }}>
+                    {selectedLbl ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', flex: 1 }}>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#1e3a8a' }}>Etiqueta:</span>
+                        <input
+                          type="text"
+                          className="settings-input"
+                          value={selectedLbl.text}
+                          onChange={(e) => updateLabels(fp.labels.map((l) => (l.id === selectedLbl.id ? { ...l, text: e.target.value } : l)))}
+                          style={{ width: '160px', padding: '4px 8px', fontSize: '0.76rem' }}
+                        />
+                        <select
+                          className="settings-input"
+                          value={selectedLbl.arrowDirection}
+                          onChange={(e) => updateLabels(fp.labels.map((l) => (l.id === selectedLbl.id ? { ...l, arrowDirection: e.target.value } : l)))}
+                          style={{ width: 'auto', padding: '4px 6px', fontSize: '0.75rem' }}
+                        >
+                          <option value="none">Sin flecha</option>
+                          <option value="left">← Izquierda</option>
+                          <option value="right">→ Derecha</option>
+                          <option value="up">↑ Arriba</option>
+                          <option value="down">↓ Abajo</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="settings-btn-ghost"
+                          style={{ padding: '4px 8px', fontSize: '0.74rem' }}
+                          onClick={() => updateLabels(fp.labels.map((l) => (l.id === selectedLbl.id ? { ...l, visible: !l.visible } : l)))}
+                        >
+                          {selectedLbl.visible ? 'Ocultar' : 'Mostrar'}
+                        </button>
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: '0.75rem', color: '#1e40af', fontWeight: 600 }}>
+                        Pulsa cualquier etiqueta o arrastra mesas/divisores sobre el plano.
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="settings-btn-ghost"
+                      style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                      onClick={() => {
+                        const newId = `lbl_custom_${Date.now()}`;
+                        updateLabels([...fp.labels, { id: newId, text: 'Nueva etiqueta', x: 50, y: 50, visible: true, arrowDirection: 'none', variant: 'zone' }]);
+                        setSelectedFloorLabelId(newId);
+                      }}
+                    >
+                      + Añadir etiqueta
+                    </button>
+                  </div>
+                );
+              })()}
+
               <RestaurantFloorPlan
                 tables={restaurantTables}
+                layout={businessDraft.floorplanLayout}
                 editable={floorPlanEditMode}
-                minHeight={440}
+                selectedLabelId={selectedFloorLabelId}
+                onSelectLabel={setSelectedFloorLabelId}
+                onLayoutChange={async (nextFp) => {
+                  const nextCfg = { ...businessDraft, floorplanLayout: nextFp };
+                  setBusinessDraft(nextCfg);
+                  await updateSetting('business_config', nextCfg);
+                }}
                 onMoveTable={async (table, x, y) => {
                   const res = await updateRestaurantTable(table.id, { pos_x: x, pos_y: y });
                   if (res.success) showToast(`${table.code} movida`);

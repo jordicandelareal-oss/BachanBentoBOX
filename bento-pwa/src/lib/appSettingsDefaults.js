@@ -175,7 +175,65 @@ export const DEFAULT_BUSINESS_CONFIG = {
   verifactuLegend: 'Factura verificable en la sede electrónica de la AEAT (VERI*FACTU · RD 1007/2023)',
   verifactuMode: 'prepared',
   priceSurgeThresholdPct: 5,
+  floorplanLayout: DEFAULT_FLOORPLAN_LAYOUT,
 };
+
+export const DEFAULT_FLOORPLAN_LABELS = [
+  { id: 'lbl_terrace', text: 'TERRAZA EXTERIOR', x: 14, y: 4, visible: true, arrowDirection: 'none', variant: 'zone' },
+  { id: 'lbl_entrance', text: 'Entrada Principal', x: 24, y: 18, visible: true, arrowDirection: 'down', variant: 'badge' },
+  { id: 'lbl_sala', text: 'SALA INTERIOR', x: 32, y: 22.5, visible: true, arrowDirection: 'none', variant: 'zone' },
+  { id: 'lbl_bar', text: 'BARRA', x: 78, y: 22.5, visible: true, arrowDirection: 'none', variant: 'zone' },
+  { id: 'lbl_bar_staff', text: 'Zona Camarero', x: 81, y: 45, visible: true, arrowDirection: 'none', variant: 'subtle' },
+  { id: 'lbl_kitchen', text: 'COCINA', x: 83, y: 56, visible: true, arrowDirection: 'none', variant: 'zone' },
+  { id: 'lbl_pass', text: 'Ventana / Pase', x: 77, y: 74, visible: true, arrowDirection: 'left', variant: 'highlight' },
+  { id: 'lbl_wc_women', text: 'Baño Señoras', x: 17, y: 91, visible: true, arrowDirection: 'none', variant: 'room' },
+  { id: 'lbl_storage', text: 'Almacén Privado', x: 49, y: 91, visible: true, arrowDirection: 'none', variant: 'room' },
+  { id: 'lbl_wc_men', text: 'Baño Hombres', x: 82, y: 91, visible: true, arrowDirection: 'none', variant: 'room' },
+];
+
+export const DEFAULT_FLOORPLAN_LAYOUT = {
+  canvasWidth: 680,
+  canvasHeight: 900,
+  terraceHeightPct: 16,
+  salaWidthPct: 63,
+  barHeightPct: 33, // within the total canvas (between terrace end and kitchen start)
+  backHeightPct: 14,
+  wcWomenWidthPct: 30,
+  storageWidthPct: 34,
+  labels: DEFAULT_FLOORPLAN_LABELS,
+};
+
+export function normalizeFloorplanLayout(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawLabels = Array.isArray(src.labels) && src.labels.length > 0
+    ? src.labels
+    : DEFAULT_FLOORPLAN_LABELS;
+  const labels = rawLabels
+    .filter((l) => l && typeof l === 'object' && l.id)
+    .map((l) => ({
+      id: String(l.id),
+      text: typeof l.text === 'string' ? l.text : '',
+      x: clampNumber(l.x, 2, 98, 50),
+      y: clampNumber(l.y, 2, 98, 50),
+      visible: l.visible !== false,
+      arrowDirection: ['none', 'left', 'right', 'up', 'down'].includes(l.arrowDirection) ? l.arrowDirection : 'none',
+      variant: ['zone', 'badge', 'subtle', 'highlight', 'room'].includes(l.variant) ? l.variant : 'zone',
+    }));
+
+  return {
+    canvasWidth: Math.round(clampNumber(src.canvasWidth, 560, 860, DEFAULT_FLOORPLAN_LAYOUT.canvasWidth)),
+    canvasHeight: Math.round(clampNumber(src.canvasHeight, 720, 1150, DEFAULT_FLOORPLAN_LAYOUT.canvasHeight)),
+    terraceHeightPct: Math.round(clampNumber(src.terraceHeightPct, 10, 28, DEFAULT_FLOORPLAN_LAYOUT.terraceHeightPct)),
+    salaWidthPct: Math.round(clampNumber(src.salaWidthPct, 45, 75, DEFAULT_FLOORPLAN_LAYOUT.salaWidthPct)),
+    barHeightPct: Math.round(clampNumber(src.barHeightPct, 20, 48, DEFAULT_FLOORPLAN_LAYOUT.barHeightPct)),
+    backHeightPct: Math.round(clampNumber(src.backHeightPct, 8, 22, DEFAULT_FLOORPLAN_LAYOUT.backHeightPct)),
+    wcWomenWidthPct: Math.round(clampNumber(src.wcWomenWidthPct, 18, 45, DEFAULT_FLOORPLAN_LAYOUT.wcWomenWidthPct)),
+    storageWidthPct: Math.round(clampNumber(src.storageWidthPct, 20, 50, DEFAULT_FLOORPLAN_LAYOUT.storageWidthPct)),
+    labels,
+  };
+}
+
+
 
 export const DEFAULT_OPERATIONS_UX_CONFIG = {
   requirePositiveMinStock: true,
@@ -374,6 +432,7 @@ export function normalizeBusinessConfig(raw) {
       100,
       DEFAULT_BUSINESS_CONFIG.priceSurgeThresholdPct
     ),
+    floorplanLayout: normalizeFloorplanLayout(src.floorplanLayout),
   };
 }
 

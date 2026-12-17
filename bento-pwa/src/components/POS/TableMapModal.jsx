@@ -15,6 +15,7 @@ import {
   Map as MapIcon,
 } from 'lucide-react';
 import { TABLE_ZONES } from '../../hooks/useRestaurantTables';
+import { useAppSettings } from '../../hooks/useAppSettings';
 import { useLanguage } from '../../i18n/LanguageContext';
 import RestaurantFloorPlan from './RestaurantFloorPlan';
 import './TableMapModal.css';
@@ -50,6 +51,8 @@ export default function TableMapModal({
   onSelectQuickBar,
 }) {
   const { t, isJa } = useLanguage();
+  const { settings } = useAppSettings();
+  const floorplanLayout = settings?.business_config?.floorplanLayout;
   const getZoneLabel = (zoneId, fallback) => {
     if (zoneId === 'interior') return t('tables.interior');
     if (zoneId === 'terrace') return t('tables.terrace');
@@ -249,8 +252,8 @@ export default function TableMapModal({
           {viewMode === 'plan' ? (
             <RestaurantFloorPlan
               tables={zoneFilter === 'all' ? tables : tables.filter((tItem) => tItem.zone === zoneFilter)}
+              layout={floorplanLayout}
               editable={false}
-              minHeight={500}
               activeTableCode={
                 tables.find((tItem) => tItem.id === activeTableRefId)?.code || null
               }
