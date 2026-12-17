@@ -1835,6 +1835,22 @@ export default function CatalogSettings() {
 
             <div className="settings-toggle-row">
               <div>
+                <strong>Mostrar alérgenos en cartas del TPV</strong>
+                <p>Muestra los iconos de alérgenos sobre cada plato en la parrilla del TPV (si se desactiva, el cálculo interno y el filtro de barra siguen activos).</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={businessDraft.tpvShowAllergens !== false}
+                className={`settings-switch ${businessDraft.tpvShowAllergens !== false ? 'is-on' : ''}`}
+                onClick={() => setBusinessDraft(prev => ({ ...prev, tpvShowAllergens: prev.tpvShowAllergens === false }))}
+              >
+                <span className="settings-switch-thumb" />
+              </button>
+            </div>
+
+            <div className="settings-toggle-row">
+              <div>
                 <strong>Mostrar platos sin stock / agotados en carta</strong>
                 <p>Si está desactivado, los artículos marcados sin stock quedan ocultos al cliente.</p>
               </div>

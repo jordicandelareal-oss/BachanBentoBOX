@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { supabase } from '../lib/supabaseClient';
 import { useRecipes } from '../hooks/useRecipes';
 import useBentoMaker, { normalizeUnit } from '../hooks/useBentoMaker';
 import { useIngredients } from '../hooks/useIngredients';
@@ -29,6 +30,33 @@ import './Ingredients.css';
 import './Preparations.css';
 
 const VIEW_MODE_STORAGE_KEY = 'bachan_preparations_view_mode';
+
+const RECIPE_STATUS_META = {
+  borrador: {
+    label: 'Borrador',
+    color: '#475569',
+    bg: '#f1f5f9',
+    border: '#cbd5e1',
+    dot: '#64748b',
+    next: 'en_pruebas',
+  },
+  en_pruebas: {
+    label: 'En pruebas',
+    color: '#b45309',
+    bg: '#fef3c7',
+    border: '#fde68a',
+    dot: '#f59e0b',
+    next: 'validada',
+  },
+  validada: {
+    label: 'Validada',
+    color: '#047857',
+    bg: '#d1fae5',
+    border: '#a7f3d0',
+    dot: '#10b981',
+    next: 'borrador',
+  },
+};
 
 const normalizeSearchText = (text) =>
   (text || '')
@@ -115,6 +143,19 @@ function RecipeMedia({ recipe, mode, isPublished, pvp, categoryBadge, onOpenLigh
         )}
 
         <div className="prep-media-badges">
+          {!isBento && (() => {
+            const st = RECIPE_STATUS_META[recipe?.recipe_status] || RECIPE_STATUS_META.borrador;
+            return (
+              <span
+                className="prep-media-badge"
+                style={{ backgroundColor: st.bg, color: st.color, border: `1px solid ${st.border}` }}
+                title={`Estado: ${st.label}`}
+              >
+                <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: st.dot, display: 'inline-block', marginRight: 4 }} />
+                {st.label}
+              </span>
+            );
+          })()}
           {isPublished && (
             <span className="prep-media-badge tpv">
               <Store size={11} />
@@ -160,6 +201,25 @@ function RecipeMedia({ recipe, mode, isPublished, pvp, categoryBadge, onOpenLigh
           <span className="prep-thumb-initials">{getRecipeInitials(recipe?.name)}</span>
         </div>
       )}
+      {!isBento && (() => {
+        const st = RECIPE_STATUS_META[recipe?.recipe_status] || RECIPE_STATUS_META.borrador;
+        return (
+          <span
+            style={{
+              position: 'absolute',
+              top: 4,
+              left: 4,
+              width: 9,
+              height: 9,
+              borderRadius: '50%',
+              backgroundColor: st.dot,
+              border: '1.5px solid #ffffff',
+              boxShadow: '0 1px 2px rgba(0,0,0,0.25)',
+            }}
+            title={`Estado: ${st.label}`}
+          />
+        );
+      })()}
     </div>
   );
 }
@@ -238,6 +298,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
   const [publishAction, setPublishAction] = useState(null);
   const [saving, setSaving] = useState(false);
   const [pvpModalOpen, setPvpModalOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all');
   
   const activeTabName = useMemo(() => {
     if (activeTabId === 'ALL') return 'Todos';
@@ -310,12 +371,17 @@ export function Preparations({ mode = 'elaboraciones' }) {
       return [...startsWithMatches, ...containsMatches];
     }
 
-    if (isBentoMode && activeTabId === 'ALL') {
-      return recipes;
+    let baseList = recipes;
+    if (!isBentoMode && statusFilter !== 'all') {
+      baseList = recipes.filter(r => (r.recipe_status || 'borrador') === statusFilter);
     }
 
-    return recipes.filter(r => r.preparation_category_Id === activeTabId);
-  }, [recipes, activeTabId, isBentoMode, isSearching, normalizedQuery]);
+    if (isBentoMode && activeTabId === 'ALL') {
+      return baseList;
+    }
+
+    return baseList.filter(r => r.preparation_category_Id === activeTabId);
+  }, [recipes, activeTabId, isBentoMode, isSearching, normalizedQuery, statusFilter]);
 
   const handleRequestDelete = useCallback(async (id) => {
     if (operationsUxConfig?.confirmBeforeDelete === false) {
@@ -550,6 +616,44 @@ export function Preparations({ mode = 'elaboraciones' }) {
           </p>
         )}
       </div>
+
+      {!isBentoMode && (
+        <div className="flex flex-wrap items-center gap-1.5 px-1 pb-3">
+          {[
+            { id: 'all', label: 'Todos' },
+            { id: 'borrador', label: 'Borrador', dot: RECIPE_STATUS_META.borrador.dot },
+            { id: 'en_pruebas', label: 'En pruebas', dot: RECIPE_STATUS_META.en_pruebas.dot },
+            { id: 'validada', label: 'Validada', dot: RECIPE_STATUS_META.validada.dot },
+          ].map((opt) => {
+            const active = statusFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setStatusFilter(opt.id)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-all border ${
+                  active
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                {opt.dot && (
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      backgroundColor: opt.dot,
+                      display: 'inline-block',
+                    }}
+                  />
+                )}
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className={`category-tabs-wrapper ${isSearching ? 'preparations-tabs-dimmed' : ''}`}>
         <div className="category-tabs">
@@ -1014,7 +1118,135 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
   const { costingConfig, businessConfig } = useAppSettings();
   const { activeStaff, permissions } = useStaffSession();
   const nanaAllowed = canUseNana(activeStaff);
+  const canViewCommercialTpv = ['admin', 'head_chef'].includes(activeStaff?.role_id);
   const [translatingJa, setTranslatingJa] = useState(false);
+  const [linkedMenuItem, setLinkedMenuItem] = useState(null);
+  const [tpvUnitsPerSale, setTpvUnitsPerSale] = useState(1);
+  const [savingTpvInline, setSavingTpvInline] = useState(false);
+  const [tpvInlineSavedMsg, setTpvInlineSavedMsg] = useState('');
+  const [recipeStatus, setRecipeStatus] = useState(recipe?.recipe_status || 'borrador');
+  const [savingStatus, setSavingStatus] = useState(false);
+
+  const handleCycleRecipeStatus = async () => {
+    if (!canEditRecipes || savingStatus) return;
+    const currentMeta = RECIPE_STATUS_META[recipeStatus] || RECIPE_STATUS_META.borrador;
+    const nextStatus = currentMeta.next;
+    setRecipeStatus(nextStatus);
+    if (!recipe?.id) return;
+    setSavingStatus(true);
+    try {
+      const { error } = await supabase
+        .from('recipes')
+        .update({ recipe_status: nextStatus })
+        .eq('id', recipe.id);
+      if (error) throw error;
+    } catch (err) {
+      setRecipeStatus(recipeStatus);
+      alert('No se pudo actualizar el estado: ' + (err?.message || 'Error'));
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (!recipe?.id || !canViewCommercialTpv) {
+      setLinkedMenuItem(null);
+      setTpvUnitsPerSale(1);
+      return;
+    }
+    supabase
+      .from('menu_items')
+      .select('id, price, cost, quantity_multiplier, active')
+      .eq('recipe_id', recipe.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        setLinkedMenuItem(data || null);
+        setTpvUnitsPerSale(Math.max(1, Number(data?.quantity_multiplier || 1)));
+      });
+    return () => { active = false; };
+  }, [recipe?.id, canViewCommercialTpv]);
+
+  const isPublishedInTpv = Boolean(recipe?.is_published) && Number(salePrice || 0) > 0;
+  const effectiveServingG =
+    Number(servingWeightG) > 0 ? Number(servingWeightG) : Number(totals.finalNetYield || 0);
+  const soldDishCost =
+    yieldScenario === 'weight'
+      ? (Number(totals.costPerPortion || 0) / 1000) * effectiveServingG
+      : Number(totals.costPerPortion || 0) * Math.max(1, Number(tpvUnitsPerSale || 1));
+  const tpvPvp = Number(salePrice || 0);
+  const tpvProfitEur = tpvPvp - soldDishCost;
+  const tpvProfitPct = tpvPvp > 0 ? (tpvProfitEur / tpvPvp) * 100 : 0;
+
+  const syncLinkedMenuItem = async () => {
+    if (!recipe?.id || !canViewCommercialTpv) return;
+    const validServing =
+      yieldScenario === 'weight' && Number(servingWeightG) > 0 ? Number(servingWeightG) : null;
+    const nextUnits = yieldScenario === 'units' ? Math.max(1, Number(tpvUnitsPerSale || 1)) : 1;
+    const nextCost = Number(soldDishCost.toFixed(4));
+
+    if (linkedMenuItem?.id) {
+      await supabase
+        .from('menu_items')
+        .update({
+          price: tpvPvp,
+          cost: nextCost,
+          quantity_multiplier: nextUnits,
+        })
+        .eq('id', linkedMenuItem.id);
+    } else if (recipe?.is_published) {
+      const { data: existing } = await supabase
+        .from('menu_items')
+        .select('id')
+        .eq('recipe_id', recipe.id)
+        .maybeSingle();
+      if (existing?.id) {
+        await supabase
+          .from('menu_items')
+          .update({
+            price: tpvPvp,
+            cost: nextCost,
+            quantity_multiplier: nextUnits,
+          })
+          .eq('id', existing.id);
+        setLinkedMenuItem({ id: existing.id, price: tpvPvp, cost: nextCost, quantity_multiplier: nextUnits });
+      }
+    }
+    return { validServing, nextUnits, nextCost };
+  };
+
+  const handleQuickSaveTpvCommercial = async () => {
+    if (!recipe?.id || !canViewCommercialTpv || savingTpvInline) return;
+    setSavingTpvInline(true);
+    setTpvInlineSavedMsg('');
+    try {
+      const validServing =
+        yieldScenario === 'weight' && Number(servingWeightG) > 0 ? Number(servingWeightG) : null;
+      const recipePatch = {
+        sale_price: tpvPvp,
+      };
+      if (yieldScenario === 'weight') {
+        recipePatch.serving_weight_g = validServing;
+        if (totals.autoPlatosEstimados > 0) {
+          recipePatch.platos_estimados = totals.autoPlatosEstimados;
+        }
+      }
+      const { error: recErr } = await supabase
+        .from('recipes')
+        .update(recipePatch)
+        .eq('id', recipe.id);
+      if (recErr) throw recErr;
+
+      await syncLinkedMenuItem();
+      setTpvInlineSavedMsg('Guardado en TPV');
+      setTimeout(() => setTpvInlineSavedMsg(''), 2400);
+    } catch (err) {
+      alert('Error actualizando venta TPV: ' + (err.message || err));
+    } finally {
+      setSavingTpvInline(false);
+    }
+  };
 
   const handleTranslateWithNana = async () => {
     if (!nanaAllowed || !bentoName?.trim() || translatingJa) return;
@@ -1366,6 +1598,7 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
     setIsSaving(true);
     try {
       await saveBento();
+      await syncLinkedMenuItem();
       // Eliminar de Storage fotos anteriores reemplazadas o descartadas en esta sesión
       const finalUrl = imageUrl || '';
       const toCleanup = new Set(
@@ -1403,6 +1636,30 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
         <h2 className="cockpit-topbar-title" title={bentoName || 'Nueva Elaboración'}>
           {bentoName || 'Nueva Elaboración'}
         </h2>
+
+        {(() => {
+          const st = RECIPE_STATUS_META[recipeStatus] || RECIPE_STATUS_META.borrador;
+          return (
+            <button
+              type="button"
+              onClick={handleCycleRecipeStatus}
+              disabled={!canEditRecipes || savingStatus}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all"
+              style={{
+                backgroundColor: st.bg,
+                color: st.color,
+                border: `1px solid ${st.border}`,
+                cursor: canEditRecipes ? 'pointer' : 'default',
+                opacity: savingStatus ? 0.7 : 1,
+                flexShrink: 0,
+              }}
+              title={canEditRecipes ? 'Pulsa para cambiar el estado de seguimiento' : `Estado: ${st.label}`}
+            >
+              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: st.dot, display: 'inline-block' }} />
+              <span>{st.label}</span>
+            </button>
+          );
+        })()}
 
         {canEditRecipes && (
           <div className="editor-topbar-actions">
@@ -1652,96 +1909,134 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
                 </div>
               </div>
 
-              {/* DOBLE USO (SOLO WEIGHT): RACIÓN DE VENTA INDIVIDUAL EN CARTA / TPV */}
-              {yieldScenario === 'weight' && (
+              {/* BLOQUE COMERCIAL TPV (SOLO ADMIN Y JEFE DE COCINA) */}
+              {canViewCommercialTpv && (
                 <div className="prep-serving-divider">
-                  {!showServingBox ? (
-                    <button
-                      type="button"
-                      className="prep-serving-activate-btn"
-                      onClick={() => setShowServingBox(true)}
+                  {!isPublishedInTpv ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '6px 2px 2px',
+                        fontSize: '0.76rem',
+                        color: 'rgba(226, 232, 240, 0.72)',
+                        fontWeight: 600,
+                      }}
                     >
-                      <Plus size={14} />
-                      <span>Definir ración para venta en carta (g)</span>
-                    </button>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <Store size={13} /> No publicada en TPV
+                      </span>
+                      <span style={{ fontSize: '0.7rem', opacity: 0.75 }}>Uso interno / mise en place</span>
+                    </div>
                   ) : (
                     <>
                       <div className="prep-serving-header">
                         <span className="prep-serving-title">
-                          <Store size={12} /> Venta en Carta / Ración
+                          <Store size={12} /> Venta en Carta / TPV (c/IVA)
                         </span>
                         <div className="flex items-center gap-1.5">
-                          {totals.autoPlatosEstimados > 0 && (
+                          {yieldScenario === 'weight' && totals.autoPlatosEstimados > 0 && (
                             <span className="prep-serving-badge">
                               {totals.autoPlatosEstimados} platos/lote
                             </span>
                           )}
-                          {!recipe?.is_published && (
+                          {recipe?.id && (
                             <button
                               type="button"
-                              className="prep-serving-clear-btn"
-                              onClick={() => {
-                                setServingWeightG('');
-                                setShowServingBox(false);
+                              disabled={savingTpvInline}
+                              onClick={handleQuickSaveTpvCommercial}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '3px 9px',
+                                borderRadius: '999px',
+                                border: '1px solid rgba(56, 189, 248, 0.5)',
+                                background: tpvInlineSavedMsg ? 'rgba(16, 185, 129, 0.25)' : 'rgba(56, 189, 248, 0.16)',
+                                color: tpvInlineSavedMsg ? '#6ee7b7' : '#bae6fd',
+                                fontSize: '0.7rem',
+                                fontWeight: 800,
+                                cursor: savingTpvInline ? 'wait' : 'pointer',
                               }}
-                              title="Ocultar y limpiar gramaje de ración"
-                              aria-label="Quitar gramaje de ración"
                             >
-                              <X size={12} />
+                              {savingTpvInline ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
+                              <span>{tpvInlineSavedMsg || 'Guardar TPV'}</span>
                             </button>
                           )}
                         </div>
                       </div>
 
-                      <div className="prep-serving-input-row">
-                        <div className="prep-serving-gram-box">
-                          <input
-                            type="number"
-                            min="1"
-                            step="5"
-                            value={servingWeightG}
-                            onChange={e => setServingWeightG(e.target.value)}
-                            className="prep-serving-gram-input"
-                            placeholder={totals.finalNetYield > 0 ? String(Math.round(totals.finalNetYield)) : '150'}
-                            aria-label="Gramaje de ración en carta (gramos)"
-                          />
-                          <span className="prep-serving-gram-unit">g</span>
+                      {yieldScenario === 'weight' ? (
+                        <div className="prep-serving-input-row">
+                          <div className="prep-serving-gram-box">
+                            <input
+                              type="number"
+                              min="1"
+                              step="5"
+                              value={servingWeightG}
+                              onChange={e => setServingWeightG(e.target.value)}
+                              className="prep-serving-gram-input"
+                              placeholder={totals.finalNetYield > 0 ? String(Math.round(totals.finalNetYield)) : '150'}
+                              aria-label="Gramaje de ración en carta (gramos)"
+                            />
+                            <span className="prep-serving-gram-unit">g</span>
+                          </div>
+                          {(Array.isArray(costingConfig?.servingWeightPresets) && costingConfig.servingWeightPresets.length > 0
+                            ? costingConfig.servingWeightPresets
+                            : [100, 150, 200]
+                          ).map(preset => (
+                            <button
+                              key={preset}
+                              type="button"
+                              className={`prep-serving-preset-btn ${Number(servingWeightG) === preset ? 'active' : ''}`}
+                              onClick={() => setServingWeightG(String(preset))}
+                            >
+                              {preset}g
+                            </button>
+                          ))}
+                          {totals.finalNetYield > 0 && (
+                            <button
+                              type="button"
+                              className={`prep-serving-preset-btn ${Number(servingWeightG) === Math.round(totals.finalNetYield) ? 'active' : ''}`}
+                              onClick={() => setServingWeightG(String(Math.round(totals.finalNetYield)))}
+                              title={`Usar el lote completo (${Math.round(totals.finalNetYield)} g)`}
+                            >
+                              Lote
+                            </button>
+                          )}
                         </div>
-                        {(Array.isArray(costingConfig?.servingWeightPresets) && costingConfig.servingWeightPresets.length > 0
-                          ? costingConfig.servingWeightPresets
-                          : [100, 150, 200]
-                        ).map(preset => (
-                          <button
-                            key={preset}
-                            type="button"
-                            className={`prep-serving-preset-btn ${Number(servingWeightG) === preset ? 'active' : ''}`}
-                            onClick={() => setServingWeightG(String(preset))}
-                          >
-                            {preset}g
-                          </button>
-                        ))}
-                        {totals.finalNetYield > 0 && (
-                          <button
-                            type="button"
-                            className={`prep-serving-preset-btn ${Number(servingWeightG) === Math.round(totals.finalNetYield) ? 'active' : ''}`}
-                            onClick={() => setServingWeightG(String(Math.round(totals.finalNetYield)))}
-                            title={`Usar el lote completo (${Math.round(totals.finalNetYield)} g)`}
-                          >
-                            Lote
-                          </button>
-                        )}
-                      </div>
+                      ) : (
+                        <div className="prep-serving-input-row">
+                          <span style={{ fontSize: '0.72rem', color: 'rgba(226, 232, 240, 0.8)', fontWeight: 700 }}>
+                            Uds por venta TPV:
+                          </span>
+                          <div className="prep-serving-gram-box">
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={tpvUnitsPerSale}
+                              onChange={e => setTpvUnitsPerSale(Math.max(1, Number(e.target.value) || 1))}
+                              className="prep-serving-gram-input"
+                              aria-label="Unidades por venta en TPV"
+                            />
+                            <span className="prep-serving-gram-unit">uds</span>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="prep-serving-kpis">
                         <div className="prep-serving-kpi">
-                          <span className="prep-serving-kpi-label">Coste Ración</span>
+                          <span className="prep-serving-kpi-label">Coste Plato TPV</span>
                           <span className="prep-serving-kpi-value">
-                            {totals.saleCostPerPortion.toFixed(2)} €
+                            {soldDishCost.toFixed(2).replace('.', ',')} {currency}
                           </span>
                         </div>
 
                         <div className="prep-serving-kpi">
-                          <span className="prep-serving-kpi-label">PVP Carta</span>
+                          <span className="prep-serving-kpi-label">PVP (c/IVA)</span>
                           <div className="prep-serving-pvp-wrap">
                             <input
                               type="number"
@@ -1751,26 +2046,24 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
                               onChange={e => setSalePrice(e.target.value === '' ? 0 : e.target.value)}
                               className="prep-serving-pvp-input"
                               placeholder="0.00"
-                              aria-label="PVP en carta (€)"
+                              aria-label="PVP en carta (€ con IVA)"
                             />
-                            <span className="prep-serving-gram-unit">€</span>
+                            <span className="prep-serving-gram-unit">{currency}</span>
                           </div>
                         </div>
 
-                        <div className="prep-serving-kpi">
-                          <span className="prep-serving-kpi-label">Margen Real</span>
+                        <div className="prep-serving-kpi" style={{ gridColumn: '1 / -1' }}>
+                          <span className="prep-serving-kpi-label">Beneficio Bruto (sobre PVP c/IVA)</span>
                           <span
                             className={`prep-serving-kpi-value ${
-                              Number(salePrice) <= 0
-                                ? ''
-                                : totals.saleMargin >= targetMarginPct
+                              tpvProfitEur <= 0
+                                ? 'danger'
+                                : tpvProfitPct >= targetMarginPct
                                   ? 'accent'
-                                  : totals.saleMargin > 0
-                                    ? 'warn'
-                                    : 'danger'
+                                  : 'warn'
                             }`}
                           >
-                            {Number(salePrice) > 0 ? `${totals.saleMargin.toFixed(1)}%` : '—'}
+                            {`${tpvProfitEur >= 0 ? '+' : ''}${tpvProfitEur.toFixed(2).replace('.', ',')} ${currency} · ${tpvProfitPct.toFixed(1).replace('.', ',')} %`}
                           </span>
                         </div>
                       </div>

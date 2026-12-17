@@ -2468,8 +2468,8 @@ export default function POS() {
                                      </button>
                                    )}
 
-                                   {/* Iconos de alérgenos en cabecera de tarjeta */}
-                                   {productAllergens.length > 0 && (
+                                   {/* Iconos de alérgenos en cabecera de tarjeta (opcional desde Ajustes) */}
+                                   {businessConfig?.tpvShowAllergens !== false && productAllergens.length > 0 && (
                                      <div className="pos-card-allergens" onClick={(e) => e.stopPropagation()}>
                                        <AllergenBadges allergens={productAllergens} size="xs" maxVisible={4} darkTheme />
                                      </div>

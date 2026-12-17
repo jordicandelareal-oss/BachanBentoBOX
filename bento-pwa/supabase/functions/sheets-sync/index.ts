@@ -1208,14 +1208,14 @@ async function syncRecipeEvent(
   const clearHeaderRow = (r: number) => {
     // Borrado visual limpio de O:W y AA:AE sin usar deleteRow() (no desplaza B:M)
     batch.raw.push({ range: `Recetas!O${r}:W${r}`, values: [["", "", "", "", "", "", "", "", ""]] });
-    batch.raw.push({ range: `Recetas!AA${r}:AE${r}`, values: [["", "", "", "", ""]] });
+    batch.raw.push({ range: `Recetas!AA${r}:AF${r}`, values: [["", "", "", "", "", ""]] });
     index.recetaHeadersByRecipeId.delete(entityId);
     index.freeRecetaHeaderRows.push(r);
   };
 
   const clearSubRow = (r: number) => {
     batch.raw.push({ range: `Subrecetas_Ref!A${r}:F${r}`, values: [["", "", "", "", "", ""]] });
-    batch.raw.push({ range: `Subrecetas_Ref!H${r}:I${r}`, values: [["", ""]] });
+    batch.raw.push({ range: `Subrecetas_Ref!H${r}:J${r}`, values: [["", "", ""]] });
     index.subrecetasById.delete(entityId);
     index.freeSubrecetaRows.push(r);
   };
@@ -1276,7 +1276,13 @@ async function syncRecipeEvent(
     if (isNewSub) {
       batch.userEntered.push({ range: `Subrecetas_Ref!G${subRow}:G${subRow}`, values: [[formulas.subrecetaPerGram(subRow)]] });
     }
-    batch.raw.push({ range: `Subrecetas_Ref!H${subRow}:I${subRow}`, values: [[ts, allergensText]] });
+    const statusLabel =
+      rec.recipe_status === "validada"
+        ? "Validada"
+        : rec.recipe_status === "en_pruebas"
+        ? "En pruebas"
+        : "Borrador";
+    batch.raw.push({ range: `Subrecetas_Ref!H${subRow}:J${subRow}`, values: [[ts, allergensText, statusLabel]] });
   } else if (existingSubRow) {
     // Si una ficha pasó de 'elaboracion' a 'bento', retirarla limpiamente de Subrecetas_Ref
     clearSubRow(existingSubRow);
@@ -1312,9 +1318,20 @@ async function syncRecipeEvent(
   const costRefText = formatRecipeCostRef(rec);
   const sheetSaleCostCell = computeRecipeSheetSaleCostCell(rec);
 
+  const recipeStatusLabel =
+    rec.recipe_status === "validada"
+      ? "Validada"
+      : rec.recipe_status === "en_pruebas"
+      ? "En pruebas"
+      : "Borrador";
+
   batch.raw.push({
     range: `Recetas!AA${hRow}:AD${hRow}`,
     values: [[rec.id, costRefText, ts, cookingTypeText]],
+  });
+  batch.raw.push({
+    range: `Recetas!AF${hRow}:AF${hRow}`,
+    values: [[recipeStatusLabel]],
   });
   if (typeof sheetSaleCostCell === "number") {
     batch.userEntered.push({
