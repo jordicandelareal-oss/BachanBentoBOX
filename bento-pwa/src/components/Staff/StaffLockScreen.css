@@ -35,8 +35,7 @@
 }
 
 .sls-pin-veil.is-active {
-  background: rgba(7, 11, 20, 0.58);
-  backdrop-filter: blur(6px);
+  background: rgba(7, 11, 20, 0.45);
 }
 
 .sls-topbar {
@@ -196,72 +195,127 @@
 }
 
 /* Teclado PIN */
-.sls-pin-card {
-  width: 100%;
-  max-width: 340px;
-  padding: 18px 20px;
-  border-radius: 20px;
-  background: rgba(16, 25, 42, 0.86);
+.sls-pin-stage {
+  max-width: 380px;
+  width: 92%;
+  margin: 0 auto;
+  padding: 24px 22px;
+  border-radius: 22px;
+  background: rgba(14, 22, 38, 0.84);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(229, 193, 123, 0.28);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
+  text-align: center;
 }
 
-.sls-pin-dots {
+.sls-pin-header {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.sls-pin-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid #e5c17b;
+  background: var(--tile-color, #1e293b);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.sls-pin-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sls-pin-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.sls-pin-name {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.sls-dots {
+  display: flex;
+  justify-content: center;
   gap: 14px;
   margin: 4px 0;
 }
 
-.sls-pin-dot {
+.sls-dot {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid rgba(229, 193, 123, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.35);
   background: transparent;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
-.sls-pin-dot.is-filled {
+.sls-dot.is-filled {
   background: #e5c17b;
   border-color: #e5c17b;
+  box-shadow: 0 0 10px rgba(229, 193, 123, 0.55);
+}
+
+.sls-error {
+  color: #f87171;
+  font-size: 0.8rem;
+  font-weight: 700;
+  min-height: 18px;
 }
 
 .sls-keypad {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 
 .sls-key {
-  height: 50px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  color: #ffffff;
-  font-size: 1.15rem;
-  font-weight: 700;
+  height: 62px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f8fafc;
+  font-size: 1.35rem;
+  font-weight: 600;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.sls-key.is-muted {
+  font-size: 0.95rem;
+  color: #cbd5e1;
 }
 
 .sls-key:active {
-  background: rgba(229, 193, 123, 0.25);
-}
-
-.sls-pin-error {
-  color: #f87171;
-  font-size: 0.8rem;
-  font-weight: 700;
-  min-height: 18px;
+  background: rgba(229, 193, 123, 0.28);
+  border-color: #e5c17b;
 }
 
 .sls-back-btn {
