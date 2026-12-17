@@ -1,0 +1,68 @@
+
+/* Píldora oscura de usuario en cabecera y enlace activo */
+.staff-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.staff-header-pill:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: #d8b878;
+}
+
+.staff-header-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #f8fafc;
+  flex-shrink: 0;
+}
+
+.staff-header-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.staff-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.staff-header-name {
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: #f8fafc;
+}
+
+.staff-header-role {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #d8b878;
+}
+
+.staff-header-role::before {
+  content: '· ';
+  color: #94a3b8;
+}
+
+.nav-link.active {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
