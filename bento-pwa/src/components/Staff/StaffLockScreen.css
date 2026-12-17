@@ -222,11 +222,13 @@
 }
 
 .sls-pin-avatar {
-  width: 72px;
-  height: 72px;
+  width: 76px;
+  height: 76px;
   border-radius: 16px;
   overflow: hidden;
+  margin: 0 auto 10px;
   border: 1.5px solid #e5c17b;
+  flex-shrink: 0;
   background: var(--tile-color, #1e293b);
   display: flex;
   align-items: center;
@@ -237,8 +239,8 @@
 }
 
 .sls-pin-avatar img {
-  width: 100%;
-  height: 100%;
+  width: 100% !important;
+  height: 100% !important;
   object-fit: cover;
   display: block;
 }

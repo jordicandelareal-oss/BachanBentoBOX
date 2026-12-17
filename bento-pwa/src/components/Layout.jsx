@@ -174,7 +174,7 @@ export default function Layout() {
         color: 'white', padding: '24px', textAlign: 'center', boxSizing: 'border-box', position: 'relative'
       }}>
         <div style={{ position: 'absolute', top: '18px', right: '18px' }}>
-          <LanguageToggle variant="dark" />
+          
         </div>
         <div style={{ marginBottom: '12px', animation: 'float 3s ease-in-out infinite' }}>
           <img src="/logo-bachan-teishoku.png" alt="BaChan Teishoku & Izakaya" style={{ width: '148px', filter: 'drop-shadow(0 0 24px rgba(245,230,200,0.32))' }} />
@@ -448,7 +448,7 @@ export default function Layout() {
             )}
             {activeStaff && (
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                <LanguageToggle variant="dark" />
+                
                 <button
                   type="button"
                   onClick={() => setIsTimeClockOpen(true)}
@@ -493,9 +493,6 @@ export default function Layout() {
                   </span>
                   <span className="staff-header-meta">
                     <span className="staff-header-name">{activeStaff.name}</span>
-                    <span className="staff-header-role">
-                      {lang === 'ja' ? t(`roles.${activeStaff.role_id}`, activeStaff.role_label) : activeStaff.role_label}
-                    </span>
                   </span>
                   <ArrowLeftRight size={13} style={{ color: '#94a3b8', marginLeft: '2px' }} />
                 </button>

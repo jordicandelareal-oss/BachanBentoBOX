@@ -211,7 +211,7 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
 
       {/* Barra superior discreta (Idioma + Fichaje siempre accesible + bloqueo/volver si es modal) */}
       <div className="sls-topbar">
-        <LanguageToggle variant="dark" />
+
         <button
           type="button"
           className="sls-top-action"
