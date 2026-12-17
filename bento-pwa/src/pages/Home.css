@@ -231,11 +231,15 @@
 }
 
 
+.home-menu-container {
+  padding-bottom: 88px;
+}
+
 .home-section-custom-icon {
-  width: clamp(58px, 6.5vw, 72px);
-  height: clamp(58px, 6.5vw, 72px);
+  width: clamp(92px, 10vw, 124px);
+  height: clamp(92px, 10vw, 124px);
   object-fit: contain;
-  margin: 0 auto 10px;
+  margin: 4px auto 12px;
   display: block;
   mix-blend-mode: multiply;
   transition: transform 0.22s ease;

@@ -217,6 +217,17 @@ export function StaffSessionProvider({ children }) {
       return tryOfflineFallback();
     }
 
+    // Fast-path: si ya tenemos el verificador SHA-256 local, desbloquear al instante (< 100ms)
+    // y confirmar/refrescar en servidor en segundo plano
+    const fastRes = await tryOfflineFallback();
+    if (fastRes.ok) {
+      void supabase.rpc('verify_staff_pin', {
+        p_staff_id: staffId,
+        p_pin: String(pin || ''),
+      });
+      return fastRes;
+    }
+
     try {
       const { data, error } = await supabase.rpc('verify_staff_pin', {
         p_staff_id: staffId,

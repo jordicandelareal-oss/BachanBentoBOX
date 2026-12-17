@@ -41,9 +41,12 @@ const HOME_ICONS = {
 
 const CUSTOM_SECTION_ICONS = {
   pos: '/assets/icons/icon-tpv.png',
+  'bento-teishoku': '/assets/icons/icon-bento.png',
   bento: '/assets/icons/icon-bento.png',
   preparations: '/assets/icons/icon-elaboraciones.png',
+  warehouse: '/assets/icons/icon-almacen.png',
   almacen: '/assets/icons/icon-almacen.png',
+  contacts: '/assets/icons/icon-contactos.png',
   contactos: '/assets/icons/icon-contactos.png',
   flyers: '/assets/icons/icon-flyers.png',
   analytics: '/assets/icons/icon-analitica.png',
@@ -101,11 +104,13 @@ export default function Home() {
           {visibleHomeItems.map((item) => {
             const IconRenderer = HOME_ICONS[item.iconName] || HOME_ICONS.LayoutGrid;
             const customIconSrc = CUSTOM_SECTION_ICONS[item.id];
+            const itemDesc = isJa ? t(`home.cards.${item.id}.desc`, item.homeDesc) : item.homeDesc;
             return (
               <button
                 key={item.id}
                 onClick={() => navigate(item.path)}
                 className="home-menu-card"
+                title={itemDesc || undefined}
               >
                 <div className="menu-card-icon">
                   {customIconSrc ? (
@@ -125,9 +130,6 @@ export default function Home() {
                       ? t(`home.cards.${item.id}.title`, t(`nav.${item.id}`, item.homeTitle || item.label))
                       : (item.homeTitle || item.label)}
                   </h3>
-                  <p className="menu-card-desc">
-                    {isJa ? t(`home.cards.${item.id}.desc`, item.homeDesc) : item.homeDesc}
-                  </p>
                 </div>
                 <ArrowIcon />
               </button>
