@@ -14,6 +14,11 @@ import ConfirmationModal from '../components/Common/ConfirmationModal';
 import './Providers.css';
 
 // ─── Helpers de formato ───────────────────────────────────────
+const DELIVERY_DAY_OPTIONS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const PHONE_LABELS = ['Comercial', 'Reparto', 'Centralita', 'Administración'];
+const EMAIL_LABELS = ['Pedidos / Comercial', 'Facturación / Administración', 'General'];
+const PAYMENT_METHODS = ['Transferencia', 'Domiciliación bancaria', 'Tarjeta', 'Efectivo', 'Otro'];
+
 const formatEur = (value) => {
   const num = Number(value || 0);
   return `${num.toFixed(2).replace('.', ',')} €`;
@@ -187,12 +192,23 @@ export default function Providers({ embedded = false }) {
   const filteredProviders = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return providers;
-    return providers.filter(p =>
-      (p.name || '').toLowerCase().includes(q) ||
-      (p.contact_person || '').toLowerCase().includes(q) ||
-      (p.phone || '').toLowerCase().includes(q) ||
-      (p.contact_info || '').toLowerCase().includes(q)
-    );
+    return providers.filter((p) => {
+      const phonesStr = Array.isArray(p.phones) ? p.phones.map((x) => `${x?.label || ''} ${x?.number || ''}`).join(' ') : '';
+      const emailsStr = Array.isArray(p.emails) ? p.emails.map((x) => `${x?.label || ''} ${x?.email || ''}`).join(' ') : '';
+      return (
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.legal_name || '').toLowerCase().includes(q) ||
+        (p.tax_id || '').toLowerCase().includes(q) ||
+        (p.customer_code || '').toLowerCase().includes(q) ||
+        (p.contact_person || '').toLowerCase().includes(q) ||
+        (p.phone || '').toLowerCase().includes(q) ||
+        (p.landline_phone || '').toLowerCase().includes(q) ||
+        (p.email || '').toLowerCase().includes(q) ||
+        phonesStr.toLowerCase().includes(q) ||
+        emailsStr.toLowerCase().includes(q) ||
+        (p.contact_info || '').toLowerCase().includes(q)
+      );
+    });
   }, [providers, searchTerm]);
 
   const hydrateDrafts = useCallback((ingredientsList) => {
@@ -223,16 +239,33 @@ export default function Providers({ embedded = false }) {
     if (res.success) {
       setDetails(res);
       setDetailsError(null);
+      const initEmails =
+        Array.isArray(res.provider.emails) && res.provider.emails.length > 0
+          ? res.provider.emails
+          : res.provider.email
+            ? [{ label: 'Pedidos / Comercial', email: res.provider.email }]
+            : [];
       setEditForm({
         name: res.provider.name || '',
         contact_person: res.provider.contact_person || '',
         phone: res.provider.phone || '',
+        landline_phone: res.provider.landline_phone || '',
+        phones: Array.isArray(res.provider.phones) ? res.provider.phones : [],
         email: res.provider.email || '',
+        emails: initEmails,
         address: res.provider.address || '',
         website: res.provider.website || '',
         contact_info: res.provider.contact_info || '',
         min_order: res.provider.min_order ?? 0,
         logo_url: res.provider.logo_url || '',
+        legal_name: res.provider.legal_name || '',
+        tax_id: res.provider.tax_id || '',
+        customer_code: res.provider.customer_code || '',
+        delivery_days: Array.isArray(res.provider.delivery_days) ? res.provider.delivery_days : [],
+        lead_time_days: res.provider.lead_time_days ?? 1,
+        payment_method: res.provider.payment_method || '',
+        payment_terms_days: res.provider.payment_terms_days ?? 0,
+        notes: res.provider.notes || '',
       });
       hydrateDrafts(res.ingredients);
     } else {
@@ -290,16 +323,36 @@ export default function Providers({ embedded = false }) {
       setToast({ message: 'El nombre del proveedor es obligatorio', type: 'error' });
       return;
     }
+    const cleanEmails = (editForm.emails || [])
+      .map((em) => ({ label: em.label || 'General', email: String(em.email || '').trim() }))
+      .filter((em) => em.email);
+    const cleanPhones = (editForm.phones || [])
+      .map((ph) => ({ label: ph.label || 'Comercial', number: String(ph.number || '').trim() }))
+      .filter((ph) => ph.number);
+    const primaryEmail = cleanEmails[0]?.email || editForm.email.trim() || null;
+
     setSavingProvider(true);
     const res = await updateProvider(selectedId, {
       name: editForm.name.trim(),
       contact_person: editForm.contact_person.trim() || null,
       phone: editForm.phone.trim() || null,
-      email: editForm.email.trim() || null,
+      landline_phone: editForm.landline_phone?.trim() || null,
+      phones: cleanPhones,
+      email: primaryEmail,
+      emails: cleanEmails,
       address: editForm.address.trim() || null,
       website: editForm.website.trim() || null,
       contact_info: editForm.contact_info.trim() || null,
       min_order: parseFloat(editForm.min_order) || 0,
+      logo_url: editForm.logo_url || null,
+      legal_name: editForm.legal_name?.trim() || null,
+      tax_id: editForm.tax_id?.trim().toUpperCase() || null,
+      customer_code: editForm.customer_code?.trim() || null,
+      delivery_days: Array.isArray(editForm.delivery_days) ? editForm.delivery_days : [],
+      lead_time_days: Math.max(0, parseInt(editForm.lead_time_days, 10) || 1),
+      payment_method: editForm.payment_method || null,
+      payment_terms_days: Math.max(0, parseInt(editForm.payment_terms_days, 10) || 0),
+      notes: editForm.notes?.trim() || null,
     });
     setSavingProvider(false);
 
@@ -600,7 +653,26 @@ export default function Providers({ embedded = false }) {
                       <Euro size={12} />
                       <span>Mín: {formatEur(p.min_order)}</span>
                     </div>
+                    {p.landline_phone && (
+                      <div className="bit">
+                        <Phone size={12} />
+                        <span>Fijo: {p.landline_phone}</span>
+                      </div>
+                    )}
+                    {Array.isArray(p.emails) && p.emails.length > 1 && (
+                      <div className="bit">
+                        <Mail size={12} />
+                        <span>{p.emails.length} correos</span>
+                      </div>
+                    )}
                   </div>
+                  {Array.isArray(p.delivery_days) && p.delivery_days.length > 0 && (
+                    <div className="provider-delivery-pills">
+                      {p.delivery_days.map((d) => (
+                        <span key={d} className="provider-day-badge">{d}</span>
+                      ))}
+                    </div>
+                  )}
 
                   {(hasLowStock || hasPriceChanges || Number(p.restock_30d_cost || 0) > 0) && (
                     <div className="provider-card-kpis">
@@ -887,7 +959,7 @@ export default function Providers({ embedded = false }) {
                               </div>
 
                               <div className="provider-field">
-                                <label><Phone size={13} /> Teléfono / WhatsApp</label>
+                                <label><Phone size={13} /> Móvil / WhatsApp Principal</label>
                                 <input
                                   className="provider-input"
                                   value={editForm.phone}
@@ -897,14 +969,133 @@ export default function Providers({ embedded = false }) {
                               </div>
 
                               <div className="provider-field">
-                                <label><Mail size={13} /> Correo Electrónico</label>
+                                <label><Phone size={13} /> Teléfono Fijo</label>
                                 <input
-                                  type="email"
                                   className="provider-input"
-                                  value={editForm.email}
-                                  onChange={e => setEditForm({ ...editForm, email: e.target.value })}
-                                  placeholder="pedidos@proveedor.com"
+                                  value={editForm.landline_phone || ''}
+                                  onChange={e => setEditForm({ ...editForm, landline_phone: e.target.value })}
+                                  placeholder="965 000 000"
                                 />
+                              </div>
+
+                              {/* Teléfonos Adicionales (JSONB) */}
+                              <div className="provider-field is-full">
+                                <div className="provider-dynamic-head">
+                                  <label><Phone size={13} /> Teléfonos Adicionales</label>
+                                  <button
+                                    type="button"
+                                    className="provider-add-row-btn"
+                                    onClick={() =>
+                                      setEditForm((prev) => ({
+                                        ...prev,
+                                        phones: [...(prev.phones || []), { label: 'Comercial', number: '' }],
+                                      }))
+                                    }
+                                  >
+                                    <Plus size={12} /> Añadir teléfono
+                                  </button>
+                                </div>
+                                {(editForm.phones || []).map((ph, idx) => (
+                                  <div key={idx} className="provider-dynamic-row">
+                                    <select
+                                      className="provider-input"
+                                      value={ph.label || 'Comercial'}
+                                      onChange={(e) => {
+                                        const next = [...(editForm.phones || [])];
+                                        next[idx] = { ...next[idx], label: e.target.value };
+                                        setEditForm({ ...editForm, phones: next });
+                                      }}
+                                    >
+                                      {PHONE_LABELS.map((lbl) => <option key={lbl} value={lbl}>{lbl}</option>)}
+                                    </select>
+                                    <input
+                                      className="provider-input"
+                                      value={ph.number || ''}
+                                      onChange={(e) => {
+                                        const next = [...(editForm.phones || [])];
+                                        next[idx] = { ...next[idx], number: e.target.value };
+                                        setEditForm({ ...editForm, phones: next });
+                                      }}
+                                      placeholder="Número de teléfono"
+                                    />
+                                    <button
+                                      type="button"
+                                      className="provider-remove-row-btn"
+                                      onClick={() =>
+                                        setEditForm((prev) => ({
+                                          ...prev,
+                                          phones: (prev.phones || []).filter((_, i) => i !== idx),
+                                        }))
+                                      }
+                                      title="Eliminar teléfono"
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {/* Correos Electrónicos (JSONB) */}
+                              <div className="provider-field is-full">
+                                <div className="provider-dynamic-head">
+                                  <label><Mail size={13} /> Correos Electrónicos</label>
+                                  <button
+                                    type="button"
+                                    className="provider-add-row-btn"
+                                    onClick={() =>
+                                      setEditForm((prev) => ({
+                                        ...prev,
+                                        emails: [...(prev.emails || []), { label: 'Pedidos / Comercial', email: '' }],
+                                      }))
+                                    }
+                                  >
+                                    <Plus size={12} /> Añadir correo
+                                  </button>
+                                </div>
+                                {(editForm.emails || []).map((em, idx) => (
+                                  <div key={idx} className="provider-dynamic-row">
+                                    <select
+                                      className="provider-input"
+                                      value={em.label || 'General'}
+                                      onChange={(e) => {
+                                        const next = [...(editForm.emails || [])];
+                                        next[idx] = { ...next[idx], label: e.target.value };
+                                        setEditForm({ ...editForm, emails: next });
+                                      }}
+                                    >
+                                      {EMAIL_LABELS.map((lbl) => <option key={lbl} value={lbl}>{lbl}</option>)}
+                                    </select>
+                                    <input
+                                      type="email"
+                                      className="provider-input"
+                                      value={em.email || ''}
+                                      onChange={(e) => {
+                                        const next = [...(editForm.emails || [])];
+                                        next[idx] = { ...next[idx], email: e.target.value };
+                                        setEditForm({ ...editForm, emails: next });
+                                      }}
+                                      placeholder="correo@proveedor.com"
+                                    />
+                                    {em.email && (
+                                      <a href={`mailto:${em.email}`} className="provider-quick-link" title="Enviar correo">
+                                        <Mail size={14} />
+                                      </a>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="provider-remove-row-btn"
+                                      onClick={() =>
+                                        setEditForm((prev) => ({
+                                          ...prev,
+                                          emails: (prev.emails || []).filter((_, i) => i !== idx),
+                                        }))
+                                      }
+                                      title="Eliminar correo"
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  </div>
+                                ))}
                               </div>
 
                               <div className="provider-field is-full">
@@ -937,6 +1128,111 @@ export default function Providers({ embedded = false }) {
                                   value={editForm.min_order}
                                   onChange={e => setEditForm({ ...editForm, min_order: e.target.value })}
                                   placeholder="0.00"
+                                />
+                              </div>
+
+                              {/* Bloque B — Datos Fiscales y Condiciones de Pago */}
+                              <div className="provider-field">
+                                <label>Razón Social</label>
+                                <input
+                                  className="provider-input"
+                                  value={editForm.legal_name || ''}
+                                  onChange={e => setEditForm({ ...editForm, legal_name: e.target.value })}
+                                  placeholder="Nombre fiscal S.L."
+                                />
+                              </div>
+
+                              <div className="provider-field">
+                                <label>CIF / NIF</label>
+                                <input
+                                  className="provider-input"
+                                  style={{ textTransform: 'uppercase' }}
+                                  value={editForm.tax_id || ''}
+                                  onChange={e => setEditForm({ ...editForm, tax_id: e.target.value.toUpperCase() })}
+                                  placeholder="B00000000"
+                                />
+                              </div>
+
+                              <div className="provider-field">
+                                <label>Código de Cliente</label>
+                                <input
+                                  className="provider-input"
+                                  value={editForm.customer_code || ''}
+                                  onChange={e => setEditForm({ ...editForm, customer_code: e.target.value })}
+                                  placeholder="Nuestro nº de cliente"
+                                />
+                              </div>
+
+                              <div className="provider-field">
+                                <label>Forma de Pago Habitual</label>
+                                <select
+                                  className="provider-input"
+                                  value={editForm.payment_method || ''}
+                                  onChange={e => setEditForm({ ...editForm, payment_method: e.target.value })}
+                                >
+                                  <option value="">Sin definir</option>
+                                  {PAYMENT_METHODS.map((pm) => <option key={pm} value={pm}>{pm}</option>)}
+                                </select>
+                              </div>
+
+                              <div className="provider-field">
+                                <label>Días de Vencimiento</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  className="provider-input"
+                                  value={editForm.payment_terms_days ?? 0}
+                                  onChange={e => setEditForm({ ...editForm, payment_terms_days: e.target.value })}
+                                  placeholder="0, 15, 30, 60"
+                                />
+                              </div>
+
+                              {/* Bloque C — Logística y Notas Operativas */}
+                              <div className="provider-field">
+                                <label>Plazo de Entrega (días)</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  className="provider-input"
+                                  value={editForm.lead_time_days ?? 1}
+                                  onChange={e => setEditForm({ ...editForm, lead_time_days: e.target.value })}
+                                  placeholder="1"
+                                />
+                              </div>
+
+                              <div className="provider-field is-full">
+                                <label>Días de Reparto</label>
+                                <div className="provider-days-selector">
+                                  {DELIVERY_DAY_OPTIONS.map((day) => {
+                                    const active = (editForm.delivery_days || []).includes(day);
+                                    return (
+                                      <button
+                                        key={day}
+                                        type="button"
+                                        className={`provider-day-pill ${active ? 'is-active' : ''}`}
+                                        onClick={() => {
+                                          const curr = editForm.delivery_days || [];
+                                          const next = active ? curr.filter((d) => d !== day) : [...curr, day];
+                                          setEditForm({ ...editForm, delivery_days: next });
+                                        }}
+                                      >
+                                        {day}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="provider-field is-full">
+                                <label><AlertCircle size={13} /> Observaciones / Horario límite / IBAN</label>
+                                <textarea
+                                  rows={3}
+                                  className="provider-input"
+                                  value={editForm.notes || ''}
+                                  onChange={e => setEditForm({ ...editForm, notes: e.target.value })}
+                                  placeholder="Ej: Pedidos antes de las 14h, IBAN ES00..., acuerdos especiales..."
                                 />
                               </div>
 

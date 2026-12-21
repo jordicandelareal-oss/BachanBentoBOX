@@ -722,7 +722,17 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], i
                               <Mail size={12} /> {group.provider.email}
                             </a>
                           )}
+                          {Array.isArray(group.provider.delivery_days) && group.provider.delivery_days.length > 0 && (
+                            <span className="som-contact-chip" style={{ background: '#eff6ff', color: '#1d4ed8', fontWeight: 700 }}>
+                              Reparto: {group.provider.delivery_days.join(', ')}
+                            </span>
+                          )}
                         </div>
+                        {group.provider.notes && (
+                          <div style={{ marginTop: '4px', fontSize: '0.73rem', color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '4px 8px' }}>
+                            {group.provider.notes}
+                          </div>
+                        )}
                       </div>
                     </div>
 

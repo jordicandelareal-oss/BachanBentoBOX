@@ -1821,3 +1821,126 @@
   font-weight: 700;
   cursor: pointer;
 }
+
+/* ── Campos Dinámicos, Días de Reparto y Responsive ───────────────────────── */
+.provider-dynamic-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.provider-add-row-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.provider-dynamic-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.provider-dynamic-row select {
+  flex: 0 0 155px;
+}
+
+.provider-dynamic-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.provider-remove-row-btn,
+.provider-quick-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.provider-remove-row-btn:hover {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.provider-days-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.provider-day-pill {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 800;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.provider-day-pill.is-active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #f5e6c8;
+}
+
+.provider-delivery-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.provider-day-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #0f172a;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+@media (max-width: 767px) {
+  .provider-edit-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .provider-dynamic-row {
+    flex-wrap: wrap;
+  }
+  .provider-dynamic-row select {
+    flex: 1 1 100%;
+  }
+  .provider-input {
+    font-size: 16px !important;
+    min-height: 44px;
+    border-radius: 12px;
+  }
+}

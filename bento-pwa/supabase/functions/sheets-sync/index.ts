@@ -693,7 +693,7 @@ async function syncProviderEvent(
   const clearProviderRow = (r: number) => {
     // Borrado visual limpio: vaciar A:I y K:P preservando fórmula protegida en J
     batch.raw.push({ range: `Proveedores!A${r}:I${r}`, values: [["", "", "", "", "", "", "", "", ""]] });
-    batch.raw.push({ range: `Proveedores!K${r}:Q${r}`, values: [["", "", "", "", "", "", ""]] });
+    batch.raw.push({ range: `Proveedores!K${r}:AB${r}`, values: [[...Array(18)].map(() => "")] });
     index.providersById.delete(entityId);
     index.freeProviderRows.push(r);
   };
@@ -756,6 +756,29 @@ async function syncProviderEvent(
   batch.raw.push({
     range: `Proveedores!Q${row}:Q${row}`,
     values: [[cleanStr(p.logo_url)]],
+  });
+  const phonesExtra = Array.isArray(p.phones)
+    ? p.phones.filter((ph) => ph?.number).map((ph) => `${ph.label || 'Tel'}: ${ph.number}`).join(' | ')
+    : '';
+  const emailsExtra = Array.isArray(p.emails)
+    ? p.emails.filter((em) => em?.email).map((em) => `${em.label || 'Email'}: ${em.email}`).join(' | ')
+    : '';
+  const deliveryDaysStr = Array.isArray(p.delivery_days) ? p.delivery_days.join(', ') : '';
+  batch.raw.push({
+    range: `Proveedores!R${row}:AB${row}`,
+    values: [[
+      cleanStr(p.landline_phone),
+      phonesExtra,
+      emailsExtra,
+      cleanStr(p.legal_name),
+      cleanStr(p.tax_id),
+      cleanStr(p.customer_code),
+      deliveryDaysStr,
+      toNum(p.lead_time_days, 1),
+      cleanStr(p.payment_method),
+      toNum(p.payment_terms_days, 0),
+      cleanStr(p.notes),
+    ]],
   });
 
   // Propagar renombrado del proveedor hacia Insumos!N
@@ -2231,8 +2254,24 @@ serve(async (req) => {
       }
 
       batch.raw.push({
-        range: "Proveedores!N1:Q1",
-        values: [["Consumo Reposición 30d (€)", "Insumos Bajo Mínimo", "Variación Precio (%)", "Logo URL"]],
+        range: "Proveedores!N1:AB1",
+        values: [[
+          "Consumo Reposición 30d (€)",
+          "Insumos Bajo Mínimo",
+          "Variación Precio (%)",
+          "Logo URL",
+          "Teléfono Fijo",
+          "Teléfonos Extra",
+          "Correos Adicionales",
+          "Razón Social",
+          "CIF / NIF",
+          "Cód. Cliente",
+          "Días Reparto",
+          "Plazo Entrega (días)",
+          "Forma Pago",
+          "Vencimiento (días)",
+          "Notas Operativas",
+        ]],
       });
       batch.userEntered.push({ range: `Proveedores!N2:P${maxProv}`, values: kpiRows });
 
@@ -2357,8 +2396,24 @@ serve(async (req) => {
       batch.raw.push({ range: "Recetas!AD4:AD4", values: [["Tipo de cocción"]] });
       batch.raw.push({ range: "Recetas!AE4:AE4", values: [["Coste Ración Carta (€)"]] });
       batch.raw.push({
-        range: "Proveedores!N1:Q1",
-        values: [["Consumo Reposición 30d (€)", "Insumos Bajo Mínimo", "Variación Precio (%)", "Logo URL"]],
+        range: "Proveedores!N1:AB1",
+        values: [[
+          "Consumo Reposición 30d (€)",
+          "Insumos Bajo Mínimo",
+          "Variación Precio (%)",
+          "Logo URL",
+          "Teléfono Fijo",
+          "Teléfonos Extra",
+          "Correos Adicionales",
+          "Razón Social",
+          "CIF / NIF",
+          "Cód. Cliente",
+          "Días Reparto",
+          "Plazo Entrega (días)",
+          "Forma Pago",
+          "Vencimiento (días)",
+          "Notas Operativas",
+        ]],
       });
 
       const [{ data: provs }, { data: ings }, { data: recs }] = await Promise.all([

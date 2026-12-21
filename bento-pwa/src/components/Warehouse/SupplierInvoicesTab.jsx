@@ -23,6 +23,25 @@ import { compressImage, blobToBase64 } from '../../lib/imageUtils';
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
 
+const mapProviderPaymentMethod = (raw) => {
+  if (!raw) return null;
+  const s = String(raw).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (s.includes('domicilia')) return 'domiciliacion';
+  if (s.includes('tarjeta')) return 'tarjeta';
+  if (s.includes('efectivo')) return 'efectivo';
+  if (s.includes('transfer')) return 'transferencia';
+  return null;
+};
+
+const addDaysIso = (isoDate, days) => {
+  const n = parseInt(days, 10);
+  if (!isoDate || Number.isNaN(n) || n < 0) return '';
+  const d = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
 const EMPTY_FORM = {
   id: null,
   document_type: 'factura',
@@ -775,11 +794,20 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                     value={form.supplier_id}
                     onChange={(e) => {
                       const p = providers.find((x) => x.id === e.target.value);
-                      setForm((prev) => ({
-                        ...prev,
-                        supplier_id: e.target.value,
-                        supplier_name: p?.name || prev.supplier_name,
-                      }));
+                      setForm((prev) => {
+                        const mappedMethod = mapProviderPaymentMethod(p?.payment_method);
+                        const computedDue =
+                          p && p.payment_terms_days !== null && p.payment_terms_days !== undefined && prev.issue_date
+                            ? addDaysIso(prev.issue_date, p.payment_terms_days)
+                            : '';
+                        return {
+                          ...prev,
+                          supplier_id: e.target.value,
+                          supplier_name: p?.name || prev.supplier_name,
+                          payment_method: mappedMethod || prev.payment_method,
+                          due_date: computedDue || prev.due_date,
+                        };
+                      });
                     }}
                     style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
                   >
