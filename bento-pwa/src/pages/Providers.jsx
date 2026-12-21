@@ -560,9 +560,9 @@ export default function Providers({ embedded = false }) {
           <span className="hub-embedded-summary">
             {providers.length} proveedores registrados · Pulsa una tarjeta para abrir ficha, precios y KPIs
           </span>
-          <button className="btn-primary" onClick={() => setShowAdd(true)}>
-            <Plus size={18} />
-            Nuevo Proveedor
+          <button type="button" className="provider-new-btn" onClick={() => setShowAdd(true)}>
+            <Plus size={18} strokeWidth={2.5} />
+            <span>Nuevo Proveedor</span>
           </button>
         </div>
       ) : (
@@ -571,9 +571,9 @@ export default function Providers({ embedded = false }) {
             <h1 className="page-title">Proveedores</h1>
             <p className="page-subtitle">Gestiona tu red de suministros, precios y KPIs de compra</p>
           </div>
-          <button className="btn-primary" onClick={() => setShowAdd(true)}>
-            <Plus size={20} />
-            Nuevo Proveedor
+          <button type="button" className="provider-new-btn" onClick={() => setShowAdd(true)}>
+            <Plus size={18} strokeWidth={2.5} />
+            <span>Nuevo Proveedor</span>
           </button>
         </div>
       )}
