@@ -3194,6 +3194,7 @@ export default function POS() {
       </button>
 
       {/* BARRA INFERIOR PERMANENTE EN MÓVIL (< 768px): MESAS + TICKET PARA TODOS LOS PERFILES */}
+      {!showCheckout && (
       <div className="pos-mobile-bottom-bar" role="region" aria-label="Accesos rápidos TPV móvil">
         <button
           type="button"
@@ -3222,6 +3223,7 @@ export default function POS() {
           </span>
         </button>
       </div>
+      )}
 
       {/* 3. MODALES */}
       

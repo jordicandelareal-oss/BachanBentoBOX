@@ -1,13 +1,14 @@
 {
   "name": "bachan-bento-box",
   "private": true,
-  "version": "2.15.96",
+  "version": "2.15.97",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
     "build": "npx vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "verify:mobile": "node scripts/verify-tpv-mobile.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

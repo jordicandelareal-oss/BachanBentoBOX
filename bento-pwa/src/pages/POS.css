@@ -1,5 +1,11 @@
 /* POS.css - BaChan TPV Premium Styles (v2.1.1) */
 
+:root {
+  --tpv-mob-header-h: calc(56px + max(8px, env(safe-area-inset-top)));
+  --tpv-mob-cats-h: 46px;
+  --tpv-mob-bottom-h: calc(64px + max(10px, env(safe-area-inset-bottom)));
+}
+
 .pos-app {
   display: flex !important;
   flex-direction: row !important;
@@ -887,7 +893,7 @@
 .pos-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: 3500;
   background-color: rgba(15, 23, 42, 0.6);
   backdrop-filter: blur(12px);
   display: flex;
@@ -897,7 +903,7 @@
   animation: fadeIn 0.3s ease-out;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .pos-modal-overlay {
     padding: 0;
     align-items: flex-end;
@@ -909,6 +915,7 @@
   border-radius: 40px;
   width: 100%;
   max-width: 600px;
+  max-height: 92dvh;
   position: relative;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
   animation: modalScaleUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
@@ -917,12 +924,12 @@
   flex-direction: column;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .pos-modal-content {
-    height: 100%;
-    max-height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
     border-radius: 0;
-    padding-top: env(safe-area-inset-top, 44px);
+    padding-top: max(8px, env(safe-area-inset-top));
   }
 }
 
@@ -995,6 +1002,36 @@
 
 .pos-modal-body {
   padding: 40px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) {
+  .pos-modal-body {
+    padding: 18px 16px max(28px, calc(20px + env(safe-area-inset-bottom)));
+  }
+
+  .pos-modal-title {
+    font-size: 1.65rem;
+  }
+
+  .pos-modal-subtitle {
+    font-size: 0.88rem;
+  }
+
+  .pos-payment-grid {
+    gap: 10px;
+    margin: 16px 0;
+  }
+
+  .pos-payment-btn {
+    padding: 18px 8px;
+    border-radius: 16px;
+    min-height: 82px;
+    gap: 6px;
+  }
 }
 
 .pos-modal-title {
@@ -2167,17 +2204,30 @@
   display: none;
 }
 
+/* PROTECTED MOBILE TPV LAYOUT - DO NOT OVERRIDE < 768px */
 @media (max-width: 767px) {
+  .pos-app {
+    height: calc(100dvh - var(--tpv-mob-header-h)) !important;
+    max-height: calc(100dvh - var(--tpv-mob-header-h)) !important;
+  }
+
+  .pos-sidebar {
+    top: var(--tpv-mob-header-h) !important;
+    bottom: 0 !important;
+    height: auto !important;
+    padding-bottom: calc(var(--tpv-mob-bottom-h) + 12px) !important;
+  }
+
   .pos-floating-cart-btn {
     display: none !important;
   }
 
   .pos-grid-main {
-    padding-bottom: 84px !important;
+    padding-bottom: calc(var(--tpv-mob-bottom-h) + 16px) !important;
   }
 
   .pos-sidebar.mobile-visible {
-    padding-bottom: 72px !important;
+    padding-bottom: calc(var(--tpv-mob-bottom-h) + 16px) !important;
   }
 
   .pos-mobile-bottom-bar {
@@ -2273,9 +2323,13 @@
   }
 
   .pos-category-nav {
-    height: 52px;
-    padding: 6px 10px;
-    gap: 8px;
+    height: var(--tpv-mob-cats-h);
+    min-height: var(--tpv-mob-cats-h);
+    max-height: var(--tpv-mob-cats-h);
+    padding: 4px 10px;
+    gap: 6px;
+    flex-shrink: 0;
+    overflow: hidden;
   }
 
   .pos-category-tabs.is-mobile-hidden {

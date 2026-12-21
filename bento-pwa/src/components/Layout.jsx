@@ -9,7 +9,7 @@ import { useOrderNotifications } from '../hooks/useOrderNotifications'
 import { supabase } from '../lib/supabaseClient'
 import { processCommand, executeNanaAction } from '../lib/geminiClient'
 import { canUseNana } from '../lib/staffPermissions'
-import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight, Bell, X, Clock } from 'lucide-react'
+import { CookingPot, Carrot, Sparkles, Settings, BarChart3, LayoutGrid, ShoppingBag, Truck, Users, Palette, UtensilsCrossed, ClipboardList, Package, Lock, KeyRound, Mail, Loader2, ArrowLeftRight, ArrowLeft, Bell, X, Clock } from 'lucide-react'
 import pkg from '../../package.json'
 import NanaOverlay from './Nana/NanaOverlay'
 import AIActionSheet from './Nana/AIActionSheet'
@@ -407,11 +407,23 @@ export default function Layout() {
       <header className={`nav-header ${isPosRoute && !mobileModulesOpen ? 'is-pos-mobile-collapsed' : ''}`}>
         <div className="container nav-content-wrapper">
           <div className="nav-top-row">
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+              {isMaster && isPosRoute && (
+                <button
+                  type="button"
+                  className="mobile-pos-back-btn"
+                  onClick={() => navigate('/')}
+                  aria-label="Volver al inicio"
+                  title="Volver al inicio"
+                >
+                  <ArrowLeft size={18} />
+                  <span>Inicio</span>
+                </button>
+              )}
               <NavLink
                 to="/"
                 onClick={handleLogoClick}
-                className="nav-brand"
+                className={`nav-brand ${isPosRoute ? 'is-pos-mobile-hidden' : ''}`}
                 aria-label="BaChan — Ir al inicio"
               >
                 <img
@@ -451,8 +463,10 @@ export default function Layout() {
                 
                 <button
                   type="button"
+                  className="header-clockin-btn"
                   onClick={() => setIsTimeClockOpen(true)}
                   title={t('auth.clockInTitle')}
+                  aria-label={t('auth.clockInBtn')}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -469,7 +483,7 @@ export default function Layout() {
                   }}
                 >
                   <Clock size={14} />
-                  <span>{t('auth.clockInBtn')}</span>
+                  <span className="header-clockin-label">{t('auth.clockInBtn')}</span>
                 </button>
                 <button
                   type="button"
