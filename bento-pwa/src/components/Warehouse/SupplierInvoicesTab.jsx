@@ -576,7 +576,36 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                           <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '2px' }}>Agrupado</div>
                         )}
                       </td>
-                      <td style={{ padding: '11px 12px', fontWeight: 700, color: '#0f172a' }}>{inv.supplier_name}</td>
+                      <td style={{ padding: '11px 12px', fontWeight: 700, color: '#0f172a' }}>
+                        {(() => {
+                          const provMatch = (providers || []).find(
+                            (p) =>
+                              (inv.supplier_id && p.id === inv.supplier_id) ||
+                              (inv.supplier_name && p.name?.toLowerCase() === inv.supplier_name.toLowerCase())
+                          );
+                          return (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                              {provMatch?.logo_url && (
+                                <img
+                                  src={provMatch.logo_url}
+                                  alt={inv.supplier_name}
+                                  style={{
+                                    width: '26px',
+                                    height: '26px',
+                                    background: '#ffffff',
+                                    border: '1px solid #e2e8f0',
+                                    borderRadius: '6px',
+                                    padding: '2px',
+                                    objectFit: 'contain',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                              )}
+                              <span>{inv.supplier_name}</span>
+                            </div>
+                          );
+                        })()}
+                      </td>
                       <td style={{ padding: '11px 12px', fontFamily: 'monospace' }}>{inv.invoice_number}</td>
                       {canViewPrices && <td style={{ padding: '11px 12px' }}>{fmtEur(inv.base_amount)}</td>}
                       {canViewPrices && <td style={{ padding: '11px 12px', color: '#64748b' }}>{fmtEur(inv.vat_amount)} ({inv.vat_rate}%)</td>}

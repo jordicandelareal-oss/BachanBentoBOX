@@ -1747,3 +1747,77 @@
   from { transform: scale(1); opacity: 1; }
   to { transform: scale(0.95); opacity: 0; }
 }
+
+/* ── Logos de Empresa en Proveedores ───────────────────────────────────────── */
+.provider-logo-box {
+  width: 52px;
+  height: 44px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.provider-logo-box.is-modal {
+  width: 56px;
+  height: 48px;
+}
+
+.provider-logo-box.is-editor {
+  width: 64px;
+  height: 52px;
+}
+
+.provider-logo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.provider-logo-editor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.provider-logo-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.provider-logo-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.provider-logo-remove-btn {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}

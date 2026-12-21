@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { supabase } from '../lib/supabaseClient';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import {
@@ -7,7 +8,7 @@ import {
   ChevronDown, Search, Plus, X, Euro, CheckCircle2,
   AlertTriangle, User, ArrowRight, Trash2, MapPin, Globe,
   Save, MessageCircle, TrendingUp, TrendingDown, BarChart3,
-  Link2, Unlink, Sparkles, Check, History
+  Link2, Unlink, Sparkles, Check, History, Upload
 } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import './Providers.css';
@@ -38,6 +39,61 @@ const computeNetCostPreview = (price, format, wastePct, calculationType) => {
   const waste = Math.min(Math.max(Number(wastePct) || 0, 0), 99);
   const multiplier = calculationType === 'unidad' ? 1 : 1000;
   return ((p / f) * multiplier) / (1 - waste / 100);
+};
+
+const optimizeProviderLogo = (file) =>
+  new Promise((resolve, reject) => {
+    if (file.type === 'image/svg+xml') {
+      return resolve({ blob: file, ext: 'svg', contentType: 'image/svg+xml' });
+    }
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = 400;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) return resolve({ blob, ext: 'webp', contentType: 'image/webp' });
+          canvas.toBlob(
+            (pngBlob) => {
+              if (!pngBlob) return reject(new Error('No se pudo optimizar el logo'));
+              resolve({ blob: pngBlob, ext: 'png', contentType: 'image/png' });
+            },
+            'image/png'
+          );
+        },
+        'image/webp',
+        0.9
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Archivo de imagen no válido'));
+    };
+    img.src = objectUrl;
+  });
+
+const uploadProviderLogoFile = async (file, keyPrefix = 'provider') => {
+  const { blob, ext, contentType } = await optimizeProviderLogo(file);
+  const path = `${keyPrefix}_${Date.now()}.${ext}`;
+  const { error } = await supabase.storage
+    .from('provider-logos')
+    .upload(path, blob, { contentType, upsert: true });
+  if (error) throw error;
+  const { data } = supabase.storage.from('provider-logos').getPublicUrl(path);
+  return data?.publicUrl || '';
 };
 
 // ─── Componente Toast Interno (Vanilla CSS) ──────────────────
@@ -119,7 +175,10 @@ export default function Providers({ embedded = false }) {
     website: '',
     contact_info: '',
     min_order: 0,
+    logo_url: '',
   });
+  const [failedLogos, setFailedLogos] = useState({});
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   const toggleSection = useCallback((key) => {
     setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
@@ -173,6 +232,7 @@ export default function Providers({ embedded = false }) {
         website: res.provider.website || '',
         contact_info: res.provider.contact_info || '',
         min_order: res.provider.min_order ?? 0,
+        logo_url: res.provider.logo_url || '',
       });
       hydrateDrafts(res.ingredients);
     } else {
@@ -510,9 +570,19 @@ export default function Providers({ embedded = false }) {
                 </button>
 
                 <div className="card-top">
-                  <div className="icon-box">
-                    <Truck size={24} />
-                  </div>
+                  {p.logo_url && !failedLogos[p.id] ? (
+                    <div className="provider-logo-box">
+                      <img
+                        src={p.logo_url}
+                        alt={p.name}
+                        onError={() => setFailedLogos((prev) => ({ ...prev, [p.id]: true }))}
+                      />
+                    </div>
+                  ) : (
+                    <div className="icon-box">
+                      <Truck size={24} />
+                    </div>
+                  )}
                   <div className="badge-count">
                     <Package size={12} />
                     <span>{p.ingredients_count} insumos</span>
@@ -585,9 +655,19 @@ export default function Providers({ embedded = false }) {
             {/* Header Fijo */}
             <div className="provider-modal-header">
               <div className="provider-modal-header-main">
-                <div className="provider-modal-avatar">
-                  <Truck size={26} />
-                </div>
+                {details?.provider?.logo_url && !failedLogos[details.provider.id] ? (
+                  <div className="provider-logo-box is-modal">
+                    <img
+                      src={details.provider.logo_url}
+                      alt={details.provider.name}
+                      onError={() => setFailedLogos((prev) => ({ ...prev, [details.provider.id]: true }))}
+                    />
+                  </div>
+                ) : (
+                  <div className="provider-modal-avatar">
+                    <Truck size={26} />
+                  </div>
+                )}
                 <div className="provider-modal-title-wrap">
                   <h2>{details?.provider?.name || 'Cargando proveedor...'}</h2>
                   <div className="provider-modal-subtitle">
@@ -738,6 +818,52 @@ export default function Providers({ embedded = false }) {
                       <div className="provider-accordion-inner">
                         {editForm && (
                           <form className="provider-edit-form" onSubmit={handleEditSubmit}>
+                            <div className="provider-logo-editor">
+                              <div className="provider-logo-box is-editor">
+                                {editForm.logo_url ? (
+                                  <img src={editForm.logo_url} alt={editForm.name || 'Logo'} />
+                                ) : (
+                                  <Truck size={22} style={{ color: '#94a3b8' }} />
+                                )}
+                              </div>
+                              <div className="provider-logo-editor-actions">
+                                <label className="provider-logo-upload-btn">
+                                  <Upload size={13} />
+                                  <span>{uploadingLogo ? 'Subiendo...' : (editForm.logo_url ? 'Cambiar logo' : 'Subir logo')}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                                    hidden
+                                    disabled={uploadingLogo}
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+                                      setUploadingLogo(true);
+                                      try {
+                                        const url = await uploadProviderLogoFile(file, selectedId || 'provider');
+                                        setEditForm((prev) => (prev ? { ...prev, logo_url: url } : prev));
+                                        setFailedLogos((prev) => ({ ...prev, [selectedId]: false }));
+                                        setToast({ message: 'Logo optimizado y listo. Pulsa Guardar cambios.', type: 'success' });
+                                      } catch (err) {
+                                        setToast({ message: err?.message || 'Error subiendo logo', type: 'error' });
+                                      } finally {
+                                        setUploadingLogo(false);
+                                        e.target.value = '';
+                                      }
+                                    }}
+                                  />
+                                </label>
+                                {editForm.logo_url && (
+                                  <button
+                                    type="button"
+                                    className="provider-logo-remove-btn"
+                                    onClick={() => setEditForm((prev) => (prev ? { ...prev, logo_url: '' } : prev))}
+                                  >
+                                    Quitar
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                             <div className="provider-edit-grid">
                               <div className="provider-field">
                                 <label><Truck size={13} /> Nombre de la Empresa *</label>

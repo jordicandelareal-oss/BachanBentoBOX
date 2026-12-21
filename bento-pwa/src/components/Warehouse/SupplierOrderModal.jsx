@@ -679,9 +679,33 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], i
                 <section key={group.key} className="som-provider-card">
                   <div className="som-provider-head">
                     <div className="som-provider-id">
-                      <div className="som-provider-avatar">
-                        <Truck size={20} />
-                      </div>
+                      {group.provider.logo_url ? (
+                        <div
+                          className="som-provider-avatar"
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            background: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '8px',
+                            padding: '3px',
+                            overflow: 'hidden',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <img
+                            src={group.provider.logo_url}
+                            alt={group.provider.name}
+                            style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                          />
+                        </div>
+                      ) : (
+                        <div className="som-provider-avatar">
+                          <Truck size={20} />
+                        </div>
+                      )}
                       <div>
                         <h3 className="som-provider-name">{group.provider.name}</h3>
                         <div className="som-contact-links">

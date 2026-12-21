@@ -693,7 +693,7 @@ async function syncProviderEvent(
   const clearProviderRow = (r: number) => {
     // Borrado visual limpio: vaciar A:I y K:P preservando fórmula protegida en J
     batch.raw.push({ range: `Proveedores!A${r}:I${r}`, values: [["", "", "", "", "", "", "", "", ""]] });
-    batch.raw.push({ range: `Proveedores!K${r}:P${r}`, values: [["", "", "", "", "", ""]] });
+    batch.raw.push({ range: `Proveedores!K${r}:Q${r}`, values: [["", "", "", "", "", "", ""]] });
     index.providersById.delete(entityId);
     index.freeProviderRows.push(r);
   };
@@ -752,6 +752,10 @@ async function syncProviderEvent(
   batch.userEntered.push({
     range: `Proveedores!N${row}:P${row}`,
     values: [[restock30d, lowStockCount, avgPriceVarDecimal]],
+  });
+  batch.raw.push({
+    range: `Proveedores!Q${row}:Q${row}`,
+    values: [[cleanStr(p.logo_url)]],
   });
 
   // Propagar renombrado del proveedor hacia Insumos!N
@@ -2227,8 +2231,8 @@ serve(async (req) => {
       }
 
       batch.raw.push({
-        range: "Proveedores!N1:P1",
-        values: [["Consumo Reposición 30d (€)", "Insumos Bajo Mínimo", "Variación Precio (%)"]],
+        range: "Proveedores!N1:Q1",
+        values: [["Consumo Reposición 30d (€)", "Insumos Bajo Mínimo", "Variación Precio (%)", "Logo URL"]],
       });
       batch.userEntered.push({ range: `Proveedores!N2:P${maxProv}`, values: kpiRows });
 
@@ -2353,8 +2357,8 @@ serve(async (req) => {
       batch.raw.push({ range: "Recetas!AD4:AD4", values: [["Tipo de cocción"]] });
       batch.raw.push({ range: "Recetas!AE4:AE4", values: [["Coste Ración Carta (€)"]] });
       batch.raw.push({
-        range: "Proveedores!N1:P1",
-        values: [["Consumo Reposición 30d (€)", "Insumos Bajo Mínimo", "Variación Precio (%)"]],
+        range: "Proveedores!N1:Q1",
+        values: [["Consumo Reposición 30d (€)", "Insumos Bajo Mínimo", "Variación Precio (%)", "Logo URL"]],
       });
 
       const [{ data: provs }, { data: ings }, { data: recs }] = await Promise.all([
