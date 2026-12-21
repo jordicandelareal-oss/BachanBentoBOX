@@ -213,20 +213,26 @@
   text-align: center;
 }
 
+.sls-pin-avatar-wrap,
 .sls-pin-header {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
 }
 
+.sls-pin-avatar-square,
 .sls-pin-avatar {
   width: 76px;
   height: 76px;
+  min-width: 76px;
+  max-width: 76px;
+  min-height: 76px;
+  max-height: 76px;
   border-radius: 16px;
   overflow: hidden;
-  margin: 0 auto 10px;
+  margin: 0 auto 4px;
   border: 1.5px solid #e5c17b;
   flex-shrink: 0;
   background: var(--tile-color, #1e293b);
@@ -238,9 +244,12 @@
   color: #f8fafc;
 }
 
+.sls-pin-avatar-square img,
 .sls-pin-avatar img {
   width: 100% !important;
   height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
   object-fit: cover;
   display: block;
 }
@@ -343,6 +352,13 @@
 @media (max-width: 767px) {
   .sls-stage {
     padding: 28vh 14px 20px;
+  }
+  .sls-pin-stage {
+    padding: 18px 18px;
+    gap: 10px;
+  }
+  .sls-key {
+    height: 54px;
   }
   .sls-profiles-row {
     gap: 10px;
