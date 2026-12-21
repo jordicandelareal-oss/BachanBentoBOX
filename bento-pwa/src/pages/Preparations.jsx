@@ -2351,6 +2351,8 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
           <div className="form-group mb-5">
             <div 
               className="platos-sugeridos-premium-banner"
+              data-keypad-trigger="true"
+              tabIndex={0}
               onClick={() => {
                 if (yieldScenario === 'weight' && Number(servingWeightG) > 0) {
                   setShowServingBox(true);

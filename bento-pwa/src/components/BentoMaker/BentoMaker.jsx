@@ -555,6 +555,8 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
                 <label className="form-label">PVP Sugerido</label>
                 <div 
                   className="numpad-control bg-white pr-10 relative"
+                  data-keypad-trigger="true"
+                  tabIndex={0}
                   onClick={() => openNumPad('salePrice', 'PVP Sugerido (€)')}
                 >
                   {salePrice || <span className="numpad-placeholder">0.00</span>}
@@ -566,6 +568,8 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
                 <div className="flex gap-2">
                   <div 
                     className="numpad-control bg-white flex-1"
+                    data-keypad-trigger="true"
+                    tabIndex={0}
                     onClick={() => openNumPad('portions', 'Rinde (Unid/Porciones)')}
                   >
                     {portions || <span className="numpad-placeholder">1</span>}
@@ -670,7 +674,7 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
 
                           {/* Centro */}
                           <div className="bento-component-center">
-                            <div className="bento-qty-input-wrapper" onClick={() => openNumPad(item._key, `${item.name} (${item.unit || 'g/ml'})`)}>
+                            <div className="bento-qty-input-wrapper" data-keypad-trigger="true" tabIndex={0} onClick={() => openNumPad(item._key, `${item.name} (${item.unit || 'g/ml'})`)}>
                               <input 
                                 type="text" 
                                 readOnly 

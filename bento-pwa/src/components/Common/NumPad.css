@@ -140,3 +140,15 @@
     padding-bottom: calc(env(safe-area-inset-bottom) + 8px);
   }
 }
+
+/* Hybrid keyboard support: pristine selection highlight & touch-action safety */
+.numpad-value.is-pristine {
+  background: rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  padding: 2px 10px;
+}
+
+.numpad-key,
+.numpad-done-btn {
+  touch-action: manipulation;
+}

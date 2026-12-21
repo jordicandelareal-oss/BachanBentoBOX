@@ -856,6 +856,8 @@ export default function IngredientDetailModal({
               </label>
               <div
                 className="numpad-control bg-slate-50"
+                data-keypad-trigger="true"
+                tabIndex={0}
                 onClick={() => setNumPad({ field: 'purchase_format', label: 'Formato de Compra', value: form.purchase_format })}
               >
                 {form.purchase_format || <span className="numpad-placeholder">Ej: 5.000</span>}
@@ -867,6 +869,8 @@ export default function IngredientDetailModal({
                 <label className="form-label text-slate-500">Precio de Compra (€)</label>
                 <div
                   className="numpad-control bg-slate-50"
+                  data-keypad-trigger="true"
+                  tabIndex={0}
                   onClick={() => setNumPad({ field: 'purchase_price', label: 'Precio de Compra', value: form.purchase_price })}
                 >
                   {form.purchase_price !== '' && form.purchase_price !== null
