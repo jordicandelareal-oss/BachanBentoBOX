@@ -153,6 +153,30 @@ export default function IngredientDetailModal({
   const [showAddProvider, setShowAddProvider] = useState(false);
   const [newProviderName, setNewProviderName] = useState('');
   const [showHistory, setShowHistory] = useState(false);
+  const [brandSuggestions, setBrandSuggestions] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    supabase
+      .from('ingredients')
+      .select('brand')
+      .not('brand', 'is', null)
+      .then(({ data }) => {
+        if (!active || !Array.isArray(data)) return;
+        const map = new Map();
+        for (const row of data) {
+          const clean = String(row?.brand || '').trim();
+          if (!clean) continue;
+          const key = clean.toLocaleLowerCase('es');
+          if (!map.has(key)) map.set(key, clean);
+        }
+        const sorted = Array.from(map.values()).sort((a, b) =>
+          a.localeCompare(b, 'es', { sensitivity: 'base' })
+        );
+        setBrandSuggestions(sorted);
+      });
+    return () => { active = false; };
+  }, []);
   const [showImpactModal, setShowImpactModal] = useState(false);
 
   const isNew = !ingredient?.id;
@@ -600,19 +624,10 @@ export default function IngredientDetailModal({
               </span>
               <input
                 type="text"
+                className="idm-modern-input idm-modern-input--ja"
                 value={form.japanese_name}
                 onChange={(e) => set('japanese_name', e.target.value)}
                 placeholder={t('common.japaneseNamePlaceholder')}
-                style={{
-                  flex: 1,
-                  padding: '6px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid #e2e8f0',
-                  background: '#f8fafc',
-                  fontSize: '0.84rem',
-                  color: '#0f172a',
-                  outline: 'none',
-                }}
               />
             </div>
             {!isNew && <p className="text-xs text-slate-400 mt-1">ID: {ingredient.id.substring(0, 8)}</p>}
@@ -713,35 +728,39 @@ export default function IngredientDetailModal({
           )}
 
           {/* Fila: Marca, Proveedor y Código de Barras */}
-          <div className="form-row flex gap-2 mb-4" style={{ display: 'flex', gap: '10px', flexWrap: 'nowrap' }}>
-            <div className="form-group" style={{ flex: 1, minWidth: 0 }}>
+          <div className="idm-meta-grid">
+            <div className="form-group" style={{ minWidth: 0 }}>
               <label className="form-label text-slate-500">Marca</label>
               <input
-                className="form-input bg-slate-50"
-                style={{ width: '100%', minWidth: 0 }}
+                className="idm-modern-input"
                 type="text"
+                list="idm-brand-suggestions"
                 placeholder="Ej: Gallo"
                 value={form.brand}
                 onChange={(e) => set('brand', e.target.value)}
               />
+              <datalist id="idm-brand-suggestions">
+                {brandSuggestions.map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
             </div>
-            <div className="form-group" style={{ flex: 1.2, minWidth: 0 }}>
+            <div className="form-group" style={{ minWidth: 0 }}>
               <label className="form-label text-slate-500">Ref. Proveedor</label>
               <input
-                className="form-input bg-slate-50"
-                style={{ width: '100%', minWidth: 0 }}
+                className="idm-modern-input"
                 type="text"
                 placeholder="Cód. Producto"
                 value={form.provider_product_code}
                 onChange={(e) => set('provider_product_code', e.target.value)}
               />
             </div>
-            <div className="form-group" style={{ flex: 1.8, minWidth: 0 }}>
+            <div className="form-group" style={{ minWidth: 0 }}>
               <label className="form-label text-slate-500">Código de Barras</label>
               <input
-                className="form-input bg-slate-50 uppercase"
-                style={{ width: '100%', minWidth: 0 }}
+                className="idm-modern-input uppercase"
                 type="text"
+                inputMode="numeric"
                 placeholder="EAN"
                 value={form.barcode}
                 onChange={(e) => set('barcode', e.target.value)}
@@ -819,8 +838,7 @@ export default function IngredientDetailModal({
             </div>
             <input
               type="text"
-              className="form-input bg-slate-50"
-              style={{ width: '100%' }}
+              className="idm-modern-input"
               placeholder="Ubicación personalizada (opcional, ej. Cámara 2 - Balda media)..."
               value={form.storage_location}
               onChange={(e) => set('storage_location', e.target.value)}

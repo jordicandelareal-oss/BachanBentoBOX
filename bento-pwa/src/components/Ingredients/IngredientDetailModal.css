@@ -395,3 +395,57 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
+
+/* ── Campos Modernos Unificados (Marca, Ref, EAN, Ubicación, Japonés) ── */
+.idm-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.idm-modern-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 14px;
+  background: var(--surface-input, #f8fafc);
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  color: #0f172a;
+  font-size: 0.9rem;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.idm-modern-input::placeholder {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.idm-modern-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #0f172a;
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08);
+}
+
+.idm-modern-input--ja {
+  flex: 1;
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 0.86rem;
+}
+
+@media (max-width: 767px) {
+  .idm-meta-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .idm-modern-input,
+  .idm-modern-input--ja {
+    font-size: 16px;
+  }
+}
