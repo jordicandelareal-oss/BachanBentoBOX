@@ -283,6 +283,13 @@ export const DEFAULT_EXTERNAL_CATALOGS_CONFIG = {
       spreadsheetId: '1TRVB68HLnwADlFxxWJhgBw7Z3r8dCBjmT_4F34kXsNs',
       sheetName: 'Catálogo Completo',
     },
+    {
+      id: 'exclusivas_ramirez',
+      providerName: 'Exclusivas Ramírez',
+      label: 'Catálogo Exclusivas Ramírez 2026 - Base Escandallo',
+      spreadsheetId: '1DeERwdMs2H8XLVyWjREMSGCBP34fQ_tF5p-F-B6QTMQ',
+      sheetName: 'Catálogo Completo',
+    },
   ],
 };
 

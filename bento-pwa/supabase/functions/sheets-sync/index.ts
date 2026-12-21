@@ -1432,7 +1432,7 @@ async function syncRecipeEvent(
   index.recetaLinesByRecipeId.set(entityId, targetRows);
 }
 
-// ─── Lectura de Catálogos Externos (Comminport / Tokio Ya) ───────────────────
+// ─── Lectura de Catálogos Externos (Comminport / Tokio Ya / Exclusivas Ramírez) ─
 
 const DEFAULT_EXTERNAL_CATALOGS = [
   {
@@ -1447,6 +1447,13 @@ const DEFAULT_EXTERNAL_CATALOGS = [
     providerName: "Tokio Ya",
     label: "Catálogo Tokyo-Ya 2026 - Base Escandallo",
     spreadsheetId: "1TRVB68HLnwADlFxxWJhgBw7Z3r8dCBjmT_4F34kXsNs",
+    sheetName: "Catálogo Completo",
+  },
+  {
+    id: "exclusivas_ramirez",
+    providerName: "Exclusivas Ramírez",
+    label: "Catálogo Exclusivas Ramírez 2026 - Base Escandallo",
+    spreadsheetId: "1DeERwdMs2H8XLVyWjREMSGCBP34fQ_tF5p-F-B6QTMQ",
     sheetName: "Catálogo Completo",
   },
 ];

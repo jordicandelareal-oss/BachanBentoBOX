@@ -79,7 +79,9 @@ export default function ImportExternalCatalogModal({
         return (
           pn === targetNorm ||
           (targetNorm.includes('comminport') && pn.includes('cominport')) ||
-          (targetNorm.includes('tokio') && pn.includes('tokyo'))
+          (targetNorm.includes('tokio') && pn.includes('tokyo')) ||
+          (targetNorm.includes('exclusivas') && pn.includes('exclusivas')) ||
+          (targetNorm.includes('ramirez') && pn.includes('ramirez'))
         );
       }) || null
     );
@@ -259,6 +261,7 @@ export default function ImportExternalCatalogModal({
           category_id: isUpdate
             ? item.existingMatch.category_id || guessCategoryId(item.section, categories)
             : guessCategoryId(item.section, categories),
+          storage_location: isUpdate ? item.existingMatch.storage_location || '' : '',
           formatRaw: item.formatRaw || '',
           purchasePrice:
             item.purchasePrice !== null && item.purchasePrice !== undefined
@@ -415,6 +418,8 @@ export default function ImportExternalCatalogModal({
               ...(sku ? { supplier_sku: sku, provider_product_code: sku } : {}),
               ...(jpName ? { japanese_name: jpName } : {}),
               ...(shouldSetPhoto ? { image_url: storedImageUrl } : {}),
+              ...(entry.edit.category_id ? { category_id: entry.edit.category_id } : {}),
+              ...(entry.edit.storage_location ? { storage_location: entry.edit.storage_location } : {}),
               ...(entry.providerId ? { provider_id: entry.providerId, provider: entry.providerName } : {}),
             },
           });
@@ -422,6 +427,7 @@ export default function ImportExternalCatalogModal({
           toInsert.push({
             name: cleanName,
             category_id: entry.edit.category_id || null,
+            storage_location: entry.edit.storage_location || null,
             provider_id: entry.providerId || null,
             provider: entry.providerName || null,
             supplier_sku: sku,
@@ -499,8 +505,8 @@ export default function ImportExternalCatalogModal({
               <h2 className="iec-title">{t('warehouse.importModal.title')}</h2>
               <p className="iec-subtitle">
                 {isJa
-                  ? 'Comminport・Tokio Yaの価格表から選択取込 · 重複自動検出・単価更新対応'
-                  : 'Selecciona referencias de Comminport o Tokio Ya · Detección automática de duplicados y actualización de tarifas'}
+                  ? 'Comminport・Tokio Ya・Exclusivas Ramírezの価格表から選択取込 · 重複自動検出・単価更新対応'
+                  : 'Selecciona referencias de Comminport, Tokio Ya o Exclusivas Ramírez · Detección automática de duplicados y actualización de tarifas'}
               </p>
             </div>
           </div>
@@ -786,6 +792,7 @@ export default function ImportExternalCatalogModal({
                       <th>Acción</th>
                       <th>Nombre Español</th>
                       <th>Categoría</th>
+                      <th>Ubicación</th>
                       <th>Formato</th>
                       <th>Precio (€)</th>
                       <th>Unidad</th>
@@ -905,6 +912,22 @@ export default function ImportExternalCatalogModal({
                                   {c.name}
                                 </option>
                               ))}
+                            </select>
+                          </td>
+                          <td>
+                            <select
+                              className="iec-cell-select"
+                              value={entry.edit.storage_location || ''}
+                              onChange={(e) =>
+                                updateSelectedEditField(entry.rowKey, 'storage_location', e.target.value)
+                              }
+                            >
+                              <option value="">Sin ubicación</option>
+                              <option value="Barra">Barra</option>
+                              <option value="Cámara Frío">Cámara Frío</option>
+                              <option value="Secos">Secos</option>
+                              <option value="Congelador">Congelador</option>
+                              <option value="Despensa Asiática">Despensa Asiática</option>
                             </select>
                           </td>
                           <td className="iec-cell-fmt">{entry.edit.formatRaw || '—'}</td>

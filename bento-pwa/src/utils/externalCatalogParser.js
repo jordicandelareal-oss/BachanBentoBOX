@@ -225,7 +225,7 @@ export function guessCategoryId(section, categories = []) {
     { keys: ['carne', 'pollo', 'cerdo', 'pescado', 'marisco', 'proteina', 'gyoza', 'surimi', 'tofu'], targets: ['proteina', 'carne', 'pescado', 'fresco'] },
     { keys: ['verdura', 'alga', 'seta', 'jengibre', 'encurtido', 'natto'], targets: ['verdura', 'fresco', 'vegetal'] },
     { keys: ['salsa', 'soja', 'condimento', 'especia', 'miso', 'aceite', 'vinagre', 'mirin', 'fideo', 'pasta', 'arroz', 'harina'], targets: ['despensa', 'salsa', 'seco', 'condimento'] },
-    { keys: ['sake', 'licor', 'bebida', 'cerveza', 'te', 'refresco'], targets: ['bebida', 'licor', 'barra'] },
+    { keys: ['sake', 'licor', 'bebida', 'cerveza', 'barril', 'alh', 'agua', 'zumo', 'batido', 'te', 'refresco', 'vino', 'tonica'], targets: ['bebida', 'licor', 'barra'] },
     { keys: ['material', 'envase', 'packaging', 'palillo', 'caja'], targets: ['packaging', 'envase', 'desechable', 'material'] },
   ];
 
