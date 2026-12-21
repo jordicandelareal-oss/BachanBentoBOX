@@ -2819,3 +2819,53 @@
   color: #64748b;
   margin-top: 2px;
 }
+
+/* ── Píldoras de Filtro de Estado en Elaboraciones ─────────────────────────── */
+.prep-status-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.prep-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  background-color: #ffffff;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  white-space: nowrap;
+}
+
+.prep-status-pill:hover {
+  border-color: #cbd5e1;
+  background-color: #f8fafc;
+}
+
+.prep-status-pill.is-active {
+  background-color: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+
+.prep-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.prep-status-pill.is-active .prep-status-dot {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}

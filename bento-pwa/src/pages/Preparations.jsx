@@ -450,9 +450,12 @@ export function Preparations({ mode = 'elaboraciones' }) {
     );
     await fetchRecipes();
     setSaving(false);
+    if (!res.success) {
+      alert(res.error || 'No se pudo publicar en el TPV');
+      return;
+    }
     setPvpModalOpen(false);
     setPublishAction(null);
-    if (!res.success) alert(res.error);
   };
 
   const existingRecipeNames = useMemo(
@@ -618,7 +621,7 @@ export function Preparations({ mode = 'elaboraciones' }) {
       </div>
 
       {!isBentoMode && (
-        <div className="flex flex-wrap items-center gap-1.5 px-1 pb-3">
+        <div className="prep-status-filters" role="group" aria-label="Filtrar por estado de elaboración">
           {[
             { id: 'all', label: 'Todos' },
             { id: 'borrador', label: 'Borrador', dot: RECIPE_STATUS_META.borrador.dot },
@@ -631,24 +634,16 @@ export function Preparations({ mode = 'elaboraciones' }) {
                 key={opt.id}
                 type="button"
                 onClick={() => setStatusFilter(opt.id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-all border ${
-                  active
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                }`}
+                className={`prep-status-pill ${active ? 'is-active' : ''}`}
               >
                 {opt.dot && (
                   <span
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: '50%',
-                      backgroundColor: opt.dot,
-                      display: 'inline-block',
-                    }}
+                    className="prep-status-dot"
+                    style={{ backgroundColor: opt.dot }}
+                    aria-hidden="true"
                   />
                 )}
-                {opt.label}
+                <span>{opt.label}</span>
               </button>
             );
           })}
