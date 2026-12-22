@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useIngredients } from '../hooks/useIngredients';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useStaffSession } from '../hooks/useStaffSession';
@@ -31,6 +31,7 @@ import {
   Camera,
   Loader2,
   Download,
+  Sparkles,
 } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import CategoryOrderModal from '../components/Common/CategoryOrderModal';
@@ -41,6 +42,7 @@ import { useProviders } from '../hooks/useProviders';
 import ShoppingListModal from '../components/Ingredients/ShoppingListModal';
 import IngredientDetailModal from '../components/Ingredients/IngredientDetailModal';
 import BulkActionsModal from '../components/Ingredients/BulkActionsModal';
+import BulkUpdateIngredientsModal from '../components/Ingredients/BulkUpdateIngredientsModal';
 import PriceImpactModal from '../components/Ingredients/PriceImpactModal';
 import ImportExternalCatalogModal from '../components/Warehouse/ImportExternalCatalogModal';
 import { compressImage, uploadImage } from '../lib/imageUtils';
@@ -154,6 +156,9 @@ export default function Ingredients({ embedded = false }) {
     [sortKey, handleSortChange]
   );
   const [bulkActionModal, setBulkActionModal] = useState(null); // null | 'provider' | 'category' | 'location' | 'minmax' | 'delete'
+  const [showBulkUpdateModal, setShowBulkUpdateModal] = useState(false);
+  const [bulkToast, setBulkToast] = useState('');
+  const lastSelectedIdRef = useRef(null);
   const [impactIngredient, setImpactIngredient] = useState(null);
   const [importCatalogOpen, setImportCatalogOpen] = useState(false);
   const [showShoppingList, setShowShoppingList] = useState(false);
@@ -436,9 +441,21 @@ export default function Ingredients({ embedded = false }) {
   const toggleSelection = (id, e) => {
     e.stopPropagation();
     if (!canEditCatalog) return;
+    if (e.shiftKey && lastSelectedIdRef.current && lastSelectedIdRef.current !== id) {
+      const idxA = visibleIds.indexOf(lastSelectedIdRef.current);
+      const idxB = visibleIds.indexOf(id);
+      if (idxA !== -1 && idxB !== -1) {
+        const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+        const rangeIds = visibleIds.slice(start, end + 1);
+        setSelectedIds((prev) => Array.from(new Set([...prev, ...rangeIds])));
+        lastSelectedIdRef.current = id;
+        return;
+      }
+    }
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
     );
+    lastSelectedIdRef.current = id;
   };
 
   const handleSave = async (payload) => {
@@ -511,7 +528,11 @@ export default function Ingredients({ embedded = false }) {
                   title={allVisibleSelected ? 'Deseleccionar visibles' : 'Seleccionar todos los visibles'}
                 >
                   {allVisibleSelected ? <CheckSquare size={17} /> : <Square size={17} />}
-                  <span>{allVisibleSelected ? 'Deseleccionar' : 'Seleccionar visibles'}</span>
+                  <span>
+                    {allVisibleSelected
+                      ? `Deseleccionar todos (${visibleIds.length})`
+                      : `Seleccionar todos (${visibleIds.length})`}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -585,11 +606,26 @@ export default function Ingredients({ embedded = false }) {
               <span className="bulk-count-label">
                 {selectedIds.length === 1 ? 'seleccionado' : 'seleccionados'}
               </span>
+              {!allVisibleSelected && visibleIds.length > 0 && (
+                <button
+                  type="button"
+                  className="bulk-pill-btn"
+                  style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                  onClick={() =>
+                    setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])))
+                  }
+                >
+                  <span>Seleccionar los {visibleIds.length} filtrados</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="bulk-clear-btn"
-                onClick={() => setSelectedIds([])}
-                title="Limpiar selección"
+                onClick={() => {
+                  setSelectedIds([]);
+                  lastSelectedIdRef.current = null;
+                }}
+                title="Deseleccionar todo"
               >
                 <X size={14} />
               </button>
@@ -599,34 +635,15 @@ export default function Ingredients({ embedded = false }) {
               <button
                 type="button"
                 className="bulk-pill-btn"
-                onClick={() => setBulkActionModal('provider')}
+                style={{
+                  background: '#0f172a',
+                  borderColor: '#0f172a',
+                  color: '#ffffff',
+                }}
+                onClick={() => setShowBulkUpdateModal(true)}
               >
-                <Truck size={14} />
-                <span>Proveedor</span>
-              </button>
-              <button
-                type="button"
-                className="bulk-pill-btn"
-                onClick={() => setBulkActionModal('category')}
-              >
-                <Tag size={14} />
-                <span>Categoría</span>
-              </button>
-              <button
-                type="button"
-                className="bulk-pill-btn"
-                onClick={() => setBulkActionModal('location')}
-              >
-                <MapPin size={14} />
-                <span>Ubicación</span>
-              </button>
-              <button
-                type="button"
-                className="bulk-pill-btn"
-                onClick={() => setBulkActionModal('minmax')}
-              >
-                <SlidersHorizontal size={14} />
-                <span>Mín/Máx</span>
+                <Sparkles size={14} />
+                <span>Actualizar en lote</span>
               </button>
               <button
                 type="button"
@@ -1082,6 +1099,48 @@ export default function Ingredients({ embedded = false }) {
           onSave={handleSave}
           loading={saving}
         />
+      )}
+
+      {showBulkUpdateModal && (
+        <BulkUpdateIngredientsModal
+          selectedIngredients={selectedIngredients}
+          providers={providers}
+          categories={categories}
+          onClose={() => setShowBulkUpdateModal(false)}
+          onApplied={async (count) => {
+            setShowBulkUpdateModal(false);
+            setSelectedIds([]);
+            lastSelectedIdRef.current = null;
+            await fetchIngredients();
+            loadUsageAndAnalytics();
+            setBulkToast(`${count} ${count === 1 ? 'insumo actualizado' : 'insumos actualizados'} correctamente`);
+            setTimeout(() => setBulkToast(''), 4000);
+          }}
+        />
+      )}
+
+      {bulkToast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            zIndex: 10050,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '12px 18px',
+            borderRadius: '14px',
+            background: '#059669',
+            color: '#ffffff',
+            fontWeight: 800,
+            fontSize: '0.88rem',
+            boxShadow: '0 16px 32px -12px rgba(5, 150, 105, 0.5)',
+          }}
+        >
+          <CheckCircle2 size={16} />
+          <span>{bulkToast}</span>
+        </div>
       )}
 
       {bulkActionModal && (
