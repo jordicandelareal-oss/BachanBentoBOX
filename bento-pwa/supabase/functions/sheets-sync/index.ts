@@ -1043,6 +1043,80 @@ async function syncFinancialControlSheet(
   });
 }
 
+async function syncSupplierInvoicesSheet(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  batch: BatchCollector
+) {
+  const { data: invoices, error } = await supabase
+    .from("supplier_invoices")
+    .select("*")
+    .order("issue_date", { ascending: false })
+    .limit(500);
+
+  if (error) throw error;
+
+  const invIds = (invoices || []).map((i: { id: string }) => i.id);
+  const itemsByInv = new Map<string, string[]>();
+  if (invIds.length > 0) {
+    const { data: invItems } = await supabase
+      .from("supplier_invoice_items")
+      .select("invoice_id, description, quantity, classification")
+      .in("invoice_id", invIds);
+    for (const it of invItems || []) {
+      const tag = it.classification === "general_expense" ? "Gasto" : "Insumo";
+      const label = `${it.quantity}× ${it.description} [${tag}]`;
+      const arr = itemsByInv.get(it.invoice_id) || [];
+      arr.push(label);
+      itemsByInv.set(it.invoice_id, arr);
+    }
+  }
+
+  batch.raw.push({
+    range: "Facturas!A1:N1",
+    values: [[
+      "ID",
+      "Fecha Emisión",
+      "Nº Factura",
+      "Tipo",
+      "Proveedor",
+      "CIF / NIF",
+      "Base Imponible (€)",
+      "IVA (%)",
+      "Cuota IVA (€)",
+      "Total (€)",
+      "Forma Pago",
+      "Estado",
+      "Resumen Líneas",
+      "PDF URL",
+    ]],
+  });
+
+  const rows = (invoices || []).map((inv: Record<string, unknown>) => [
+    String(inv.id || ""),
+    String(inv.issue_date || ""),
+    String(inv.invoice_number || ""),
+    String(inv.document_type || ""),
+    String(inv.supplier_name || ""),
+    String(inv.supplier_tax_id || ""),
+    Number(inv.base_amount || 0),
+    Number(inv.vat_rate || 0),
+    Number(inv.vat_amount || 0),
+    Number(inv.total_amount || 0),
+    String(inv.payment_method || ""),
+    String(inv.status || ""),
+    (itemsByInv.get(String(inv.id || "")) || []).join(" | "),
+    String(inv.attachment_url || ""),
+  ]);
+
+  if (rows.length > 0) {
+    batch.raw.push({
+      range: `Facturas!A2:N${rows.length + 1}`,
+      values: rows,
+    });
+  }
+}
+
 async function syncCashSessionsSheet(
   // deno-lint-ignore no-explicit-any
   supabase: any,
@@ -2489,6 +2563,8 @@ serve(async (req) => {
           await syncFinancialControlSheet(supabase, batch, ts);
         } else if (job.entity_type === "cash_session") {
           await syncCashSessionsSheet(supabase, batch);
+        } else if (job.entity_type === "supplier_invoice") {
+          await syncSupplierInvoicesSheet(supabase, batch);
         } else if (job.entity_type === "order") {
           await syncVentasSheet(supabase, batch);
         }

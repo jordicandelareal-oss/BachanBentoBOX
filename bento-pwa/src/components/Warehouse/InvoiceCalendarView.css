@@ -1,0 +1,303 @@
+/* ═══════════════════════════════════════════════════════════════
+   InvoiceCalendarView.css — Calendario mensual de facturas y drawer
+   ═══════════════════════════════════════════════════════════════ */
+
+.ical-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ical-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ical-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.ical-kpi-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.ical-kpi-val {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin-top: 3px;
+}
+
+.ical-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.ical-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ical-month-title {
+  margin: 0;
+  min-width: 160px;
+  text-align: center;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #0f172a;
+  text-transform: capitalize;
+}
+
+.ical-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ical-nav-btn:hover {
+  background: #f1f5f9;
+}
+
+.ical-grid-wrap {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.ical-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ical-weekday {
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.ical-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.ical-cell {
+  min-height: 98px;
+  padding: 7px 6px;
+  border-right: 1px solid #f1f5f9;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #ffffff;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+
+.ical-cell:nth-child(7n) {
+  border-right: none;
+}
+
+.ical-cell.is-outside {
+  background: #f8fafc;
+  opacity: 0.45;
+}
+
+.ical-cell.is-today {
+  background: #f0f9ff;
+}
+
+.ical-cell.has-invoices {
+  cursor: pointer;
+}
+
+.ical-cell.has-invoices:hover {
+  background: #eef2ff;
+}
+
+.ical-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ical-day-num {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #334155;
+}
+
+.ical-cell.is-today .ical-day-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.ical-day-total {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #059669;
+  white-space: nowrap;
+}
+
+.ical-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ical-chip {
+  display: block;
+  width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Drawer / Modal */
+.ical-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10030;
+  background: rgba(12, 28, 46, 0.5);
+  backdrop-filter: blur(3px);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ical-drawer {
+  width: min(500px, 96vw);
+  height: 100%;
+  background: #ffffff;
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+}
+
+.ical-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: #0c1c2e;
+  color: #ffffff;
+}
+
+.ical-drawer-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ical-inv-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ical-inv-items {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.ical-inv-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.78rem;
+}
+
+.ical-inv-item-row:last-child {
+  border-bottom: none;
+}
+
+.ical-kind-badge {
+  display: inline-flex;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.ical-kind-badge.is-stock {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.ical-kind-badge.is-expense {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+@media (max-width: 767px) {
+  .ical-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ical-cell {
+    min-height: 70px;
+    padding: 4px 3px;
+  }
+  .ical-day-total {
+    font-size: 0.62rem;
+  }
+  .ical-chip {
+    font-size: 0.6rem;
+    padding: 1px 4px;
+  }
+}

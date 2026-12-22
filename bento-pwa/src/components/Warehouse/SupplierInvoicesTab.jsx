@@ -13,6 +13,8 @@ import {
   ExternalLink,
   Layers,
   AlertCircle,
+  Calendar as CalendarIcon,
+  List as ListIcon,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useStaffSession } from '../../hooks/useStaffSession';
@@ -20,6 +22,10 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { canUseNana } from '../../lib/staffPermissions';
 import { scanSupplierInvoiceWithNana } from '../../lib/geminiClient';
 import { compressImage, blobToBase64 } from '../../lib/imageUtils';
+import { extractPdfTextLines } from '../../lib/invoiceTemplates/pdfTextExtractor';
+import { parseInvoiceWithTemplate } from '../../lib/invoiceTemplates/registry';
+import { WEIGHT_UNIT_ID, PIECE_UNIT_ID, normalizeText } from '../../utils/externalCatalogParser';
+import InvoiceCalendarView from './InvoiceCalendarView';
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
 
@@ -58,6 +64,9 @@ const EMPTY_FORM = {
   payment_method: 'transferencia',
   attachment_url: '',
   attachment_name: '',
+  supplier_tax_id: '',
+  template_key: '',
+  pdf_totals_balanced: null,
   notes: '',
 };
 
@@ -69,6 +78,9 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'calendar'
+  const [ingredientsList, setIngredientsList] = useState([]);
+  const [categoriesList, setCategoriesList] = useState([]);
 
   // Filtros
   const [filterProvider, setFilterProvider] = useState('ALL');
@@ -87,6 +99,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   const [uploadingFile, setUploadingFile] = useState(false);
   const [localFileData, setLocalFileData] = useState(null); // { base64, mimeType }
   const [scanningAi, setScanningAi] = useState(false);
+  const [detectedTemplateBadge, setDetectedTemplateBadge] = useState('');
+  const [invoiceItems, setInvoiceItems] = useState([]); // preview lines
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -102,6 +116,26 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   useEffect(() => {
     fetchInvoices();
   }, []);
+
+  useEffect(() => {
+    if (!modalOpen || ingredientsList.length > 0) return;
+    supabase
+      .from('ingredients')
+      .select('id, name, stock, purchase_price, purchase_format, unit_id, calculation_type, waste_percentage')
+      .order('name')
+      .then(({ data }) => {
+        if (Array.isArray(data)) setIngredientsList(data);
+      })
+      .catch(() => {});
+    supabase
+      .from('ingredient_categories')
+      .select('id, name')
+      .order('name')
+      .then(({ data }) => {
+        if (Array.isArray(data)) setCategoriesList(data);
+      })
+      .catch(() => {});
+  }, [modalOpen, ingredientsList.length]);
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const currentMonth = todayIso.slice(0, 7);
@@ -272,6 +306,54 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     try {
       let uploadBlob = file;
       let mimeType = file.type || 'application/octet-stream';
+      const isPdf = mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+      // 1. Detección determinista por plantilla PDF (sin Nana IA)
+      if (isPdf) {
+        try {
+          const text = await extractPdfTextLines(file);
+          const parsed = parseInvoiceWithTemplate(text);
+          if (parsed) {
+            const matchedProv = providers.find(
+              (p) =>
+                (parsed.provider_tax_id && String(p.tax_id || '').toUpperCase() === parsed.provider_tax_id.toUpperCase()) ||
+                normalizeText(p.name) === normalizeText(parsed.provider_name)
+            );
+            setDetectedTemplateBadge(parsed.badgeLabel || `Plantilla detectada: ${parsed.provider_name}`);
+            setForm((prev) => ({
+              ...prev,
+              document_type: parsed.document_type || 'factura',
+              supplier_id: matchedProv?.id || prev.supplier_id,
+              supplier_name: matchedProv?.name || parsed.provider_name || prev.supplier_name,
+              supplier_tax_id: parsed.provider_tax_id || '',
+              template_key: parsed.template_key || '',
+              pdf_totals_balanced: parsed.pdf_totals_balanced,
+              invoice_number: parsed.invoice_number || prev.invoice_number,
+              issue_date: parsed.issue_date || prev.issue_date,
+              payment_method: mapProviderPaymentMethod(matchedProv?.payment_method) || parsed.payment_method || prev.payment_method,
+              base_amount: Number(parsed.base_amount || 0).toFixed(2),
+              vat_rate: String(parsed.vat_rate ?? 21),
+              vat_amount: Number(parsed.vat_amount || 0).toFixed(2),
+              total_amount: Number(parsed.total_amount || 0).toFixed(2),
+            }));
+            setInvoiceItems(
+              (parsed.items || []).map((it, idx) => ({
+                ...it,
+                _key: `pdf-${idx}-${Date.now()}`,
+                new_category_id: '',
+                new_unit: 'UD',
+                new_waste: '0',
+              }))
+            );
+          } else {
+            setDetectedTemplateBadge('');
+          }
+        } catch (pdfErr) {
+          console.warn('[InvoicePDF] Error extrayendo texto con pdf.js:', pdfErr);
+          setDetectedTemplateBadge('');
+        }
+      }
+
       if (mimeType.startsWith('image/')) {
         uploadBlob = await compressImage(file);
         mimeType = 'image/jpeg';
@@ -279,11 +361,11 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       const b64 = await blobToBase64(uploadBlob);
       setLocalFileData({ base64: b64, mimeType });
 
-      const ext = mimeType === 'application/pdf' ? 'pdf' : 'jpg';
+      const ext = isPdf ? 'pdf' : 'jpg';
       const safeName = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
       const { error: upErr } = await supabase.storage
         .from('supplier-invoices')
-        .upload(safeName, uploadBlob, { contentType: mimeType, upsert: true });
+        .upload(safeName, uploadBlob, { contentType: isPdf ? 'application/pdf' : mimeType, upsert: true });
 
       if (upErr) throw upErr;
 
@@ -356,6 +438,12 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         payment_method: form.payment_method,
         attachment_url: form.attachment_url || null,
         attachment_name: form.attachment_name || null,
+        supplier_tax_id: form.supplier_tax_id || provObj?.tax_id || null,
+        template_key: form.template_key || null,
+        pdf_totals_balanced:
+          form.pdf_totals_balanced === null || form.pdf_totals_balanced === undefined
+            ? null
+            : Boolean(form.pdf_totals_balanced),
         notes: form.notes || null,
         updated_at: new Date().toISOString(),
       };
@@ -370,6 +458,75 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         savedId = data?.id;
       }
 
+      // Guardar líneas clasificadas (si provienen de plantilla PDF) y aplicar stock/precios solo a insumos
+      if (savedId && invoiceItems.length > 0) {
+        const dbItems = [];
+        for (let idx = 0; idx < invoiceItems.length; idx += 1) {
+          const it = invoiceItems[idx];
+          let resolvedIngId = it.ingredient_id || null;
+
+          if (it.classification === 'ingredient_existing' && resolvedIngId) {
+            const existing = ingredientsList.find((x) => x.id === resolvedIngId);
+            if (existing) {
+              const nextStock = Number(existing.stock || 0) + Number(it.quantity || 0);
+              await supabase
+                .from('ingredients')
+                .update({
+                  purchase_price: Number(it.unit_price_net || 0),
+                  stock: nextStock,
+                  ...(form.supplier_id ? { provider_id: form.supplier_id, provider: resolvedName } : {}),
+                })
+                .eq('id', resolvedIngId);
+            }
+          } else if (it.classification === 'ingredient_new') {
+            const isUnit = (it.new_unit || 'UD') === 'UD';
+            const { data: createdIng, error: insIngErr } = await supabase
+              .from('ingredients')
+              .insert([
+                {
+                  name: it.description.trim(),
+                  category_id: it.new_category_id || null,
+                  provider_id: form.supplier_id || null,
+                  provider: resolvedName || null,
+                  purchase_price: Number(it.unit_price_net || 0),
+                  purchase_format: isUnit ? 1 : 1000,
+                  calculation_type: isUnit ? 'unidad' : 'peso',
+                  unit_id: isUnit ? PIECE_UNIT_ID : WEIGHT_UNIT_ID,
+                  waste_percentage: Number(it.new_waste || 0),
+                  stock: Number(it.quantity || 0),
+                  min_stock: 0,
+                  max_stock: 0,
+                  stock_mode: 'auto',
+                  allergens: [],
+                  allergens_reviewed: false,
+                },
+              ])
+              .select('id')
+              .single();
+            if (!insIngErr && createdIng?.id) {
+              resolvedIngId = createdIng.id;
+            }
+          }
+
+          dbItems.push({
+            invoice_id: savedId,
+            line_order: idx,
+            description: it.description,
+            quantity: Number(it.quantity || 1),
+            unit_price_gross: it.unit_price_gross ?? null,
+            line_total_gross: it.line_total_gross ?? null,
+            vat_rate: Number(it.vat_rate ?? 21),
+            unit_price_net: Number(it.unit_price_net || 0),
+            line_total_net: Number(it.line_total_net || 0),
+            classification: it.classification || 'general_expense',
+            ingredient_id: resolvedIngId,
+          });
+        }
+
+        await supabase.from('supplier_invoice_items').delete().eq('invoice_id', savedId);
+        await supabase.from('supplier_invoice_items').insert(dbItems);
+      }
+
       if (consolidatingIds.length > 0 && savedId) {
         await supabase
           .from('supplier_invoices')
@@ -379,7 +536,10 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         setConsolidatingIds([]);
       }
 
+      setDetectedTemplateBadge('');
+      setInvoiceItems([]);
       setModalOpen(false);
+      Promise.resolve(supabase.rpc('trigger_manual_sheets_sync', { p_mode: 'drain' })).catch(() => {});
       await fetchInvoices();
     } catch (err) {
       alert('Error guardando documento: ' + (err.message || err));
@@ -476,7 +636,65 @@ export default function SupplierInvoicesTab({ providers = [] }) {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {/* Conmutador Listado | Calendario */}
+          <div
+            role="tablist"
+            style={{
+              display: 'inline-flex',
+              padding: '3px',
+              borderRadius: '10px',
+              background: '#f1f5f9',
+              border: '1px solid #e2e8f0',
+              gap: '2px',
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '6px 11px',
+                borderRadius: '7px',
+                border: 'none',
+                background: viewMode === 'list' ? '#0f172a' : 'transparent',
+                color: viewMode === 'list' ? '#ffffff' : '#475569',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+              }}
+            >
+              <ListIcon size={14} />
+              <span>Listado</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'calendar'}
+              onClick={() => setViewMode('calendar')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '6px 11px',
+                borderRadius: '7px',
+                border: 'none',
+                background: viewMode === 'calendar' ? '#0f172a' : 'transparent',
+                color: viewMode === 'calendar' ? '#ffffff' : '#475569',
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+              }}
+            >
+              <CalendarIcon size={14} />
+              <span>Calendario</span>
+            </button>
+          </div>
+
           {selectedDeliveryIds.size > 0 && (
             <button
               type="button"
@@ -525,7 +743,10 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         </div>
       </div>
 
-      {/* Tabla de Facturas y Albaranes */}
+      {viewMode === 'calendar' ? (
+        <InvoiceCalendarView invoices={invoices} providers={providers} />
+      ) : (
+      /* Tabla de Facturas y Albaranes */
       <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', overflow: 'hidden' }}>
         {loading ? (
           <div style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>Cargando facturas y albaranes...</div>
@@ -689,6 +910,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
           </div>
         )}
       </div>
+      )}
 
       {/* Modal Nueva / Editar Factura o Albarán */}
       {modalOpen && createPortal(
@@ -781,10 +1003,148 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                     }}
                   >
                     {scanningAi ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-                    <span>{t('invoices.nanaAutocomplete')}</span>
+                    <span>Intentar lectura con IA</span>
                   </button>
                 )}
               </div>
+
+              {detectedTemplateBadge && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    padding: '10px 14px',
+                    borderRadius: '12px',
+                    background: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    color: '#065f46',
+                    fontSize: '0.82rem',
+                    fontWeight: 800,
+                  }}
+                >
+                  <span>✅ {detectedTemplateBadge}</span>
+                  {form.pdf_totals_balanced !== null && (
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        fontSize: '0.72rem',
+                        background: form.pdf_totals_balanced ? '#dcfce7' : '#fef3c7',
+                        color: form.pdf_totals_balanced ? '#166534' : '#92400e',
+                      }}
+                    >
+                      {form.pdf_totals_balanced ? 'Cuadre fiscal exacto' : 'Revisar cuadre'}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {invoiceItems.length > 0 && (
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
+                  <div style={{ padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a' }}>
+                    Desglose de líneas detectadas (precios convertidos a NETO sin IVA)
+                  </div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                      <thead>
+                        <tr style={{ background: '#f8fafc', textAlign: 'left', color: '#475569' }}>
+                          <th style={{ padding: '7px 10px' }}>Descripción</th>
+                          <th style={{ padding: '7px 8px' }}>Ud.</th>
+                          <th style={{ padding: '7px 8px' }}>Neto s/IVA</th>
+                          <th style={{ padding: '7px 8px' }}>IVA</th>
+                          <th style={{ padding: '7px 10px' }}>Clasificación</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {invoiceItems.map((it) => (
+                          <tr key={it._key} style={{ borderTop: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '8px 10px', fontWeight: 700 }}>{it.description}</td>
+                            <td style={{ padding: '8px 8px' }}>{it.quantity}</td>
+                            <td style={{ padding: '8px 8px', fontWeight: 800 }}>{fmtEur(it.line_total_net)}</td>
+                            <td style={{ padding: '8px 8px' }}>{it.vat_rate}%</td>
+                            <td style={{ padding: '8px 10px', minWidth: '210px' }}>
+                              <select
+                                value={it.classification}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setInvoiceItems((prev) =>
+                                    prev.map((row) =>
+                                      row._key === it._key ? { ...row, classification: val } : row
+                                    )
+                                  );
+                                }}
+                                style={{ width: '100%', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.76rem' }}
+                              >
+                                <option value="general_expense">Gasto general / Equipamiento</option>
+                                <option value="ingredient_existing">Vincular a insumo existente</option>
+                                <option value="ingredient_new">Crear insumo nuevo</option>
+                              </select>
+                              {it.classification === 'ingredient_existing' && (
+                                <select
+                                  value={it.ingredient_id || ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setInvoiceItems((prev) =>
+                                      prev.map((row) =>
+                                        row._key === it._key ? { ...row, ingredient_id: val } : row
+                                      )
+                                    );
+                                  }}
+                                  style={{ width: '100%', marginTop: '4px', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
+                                >
+                                  <option value="">— Seleccionar insumo —</option>
+                                  {ingredientsList.map((ing) => (
+                                    <option key={ing.id} value={ing.id}>{ing.name}</option>
+                                  ))}
+                                </select>
+                              )}
+                              {it.classification === 'ingredient_new' && (
+                                <div style={{ display: 'flex', gap: '4px', marginTop: '4px' }}>
+                                  <select
+                                    value={it.new_category_id || ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setInvoiceItems((prev) =>
+                                        prev.map((row) =>
+                                          row._key === it._key ? { ...row, new_category_id: val } : row
+                                        )
+                                      );
+                                    }}
+                                    style={{ flex: 1, padding: '4px 6px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.72rem' }}
+                                  >
+                                    <option value="">Categoría</option>
+                                    {categoriesList.map((c) => (
+                                      <option key={c.id} value={c.id}>{c.name}</option>
+                                    ))}
+                                  </select>
+                                  <select
+                                    value={it.new_unit || 'UD'}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setInvoiceItems((prev) =>
+                                        prev.map((row) =>
+                                          row._key === it._key ? { ...row, new_unit: val } : row
+                                        )
+                                      );
+                                    }}
+                                    style={{ width: '64px', padding: '4px 6px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.72rem' }}
+                                  >
+                                    <option value="UD">UD</option>
+                                    <option value="KG">KG/L</option>
+                                  </select>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* Proveedor y Nº Documento */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
