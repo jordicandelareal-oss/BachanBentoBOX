@@ -42,10 +42,14 @@ const mapProviderPaymentMethod = (raw) => {
 const addDaysIso = (isoDate, days) => {
   const n = parseInt(days, 10);
   if (!isoDate || Number.isNaN(n) || n < 0) return '';
-  const d = new Date(`${isoDate}T00:00:00`);
+  const parts = String(isoDate).slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return '';
+  const d = new Date(parts[0], parts[1] - 1, parts[2] + n);
   if (Number.isNaN(d.getTime())) return '';
-  d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 };
 
 const EMPTY_FORM = {
@@ -103,6 +107,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   const [invoiceItems, setInvoiceItems] = useState([]); // preview lines
   const [readingPdf, setReadingPdf] = useState(false);
   const [pdfNotice, setPdfNotice] = useState(''); // error o aviso visible en modal
+  const [pdfDebugSnippet, setPdfDebugSnippet] = useState('');
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -202,6 +207,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     setDetectedTemplateBadge('');
     setInvoiceItems([]);
     setPdfNotice('');
+    setPdfDebugSnippet('');
     setReadingPdf(false);
     setForm({ ...EMPTY_FORM, issue_date: todayIso });
     setModalOpen(true);
@@ -318,10 +324,12 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       if (isPdf) {
         setReadingPdf(true);
         setPdfNotice('');
+        setPdfDebugSnippet('');
         setDetectedTemplateBadge('');
         try {
           const text = await extractPdfTextLines(file);
-          const parsed = parseInvoiceWithTemplate(text);
+          const cleanLen = String(text || '').trim().length;
+          const parsed = cleanLen > 0 ? parseInvoiceWithTemplate(text) : null;
           if (parsed) {
             const matchedProv = providers.find(
               (p) =>
@@ -354,9 +362,13 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                 new_waste: '0',
               }))
             );
+          } else if (cleanLen < 20) {
+            setInvoiceItems([]);
+            setPdfNotice('Este PDF parece ser una imagen escaneada (sin capa de texto seleccionable). Pulsa «Intentar lectura con IA» para leerlo con visión, o completa los campos manualmente.');
           } else {
             setInvoiceItems([]);
-            setPdfNotice('PDF adjuntado sin plantilla automática reconocida. Puedes completar los campos manualmente o pulsar «Intentar lectura con IA».');
+            setPdfDebugSnippet(String(text || '').slice(0, 600));
+            setPdfNotice('PDF adjuntado con texto pero sin plantilla automática reconocida. Puedes completar los campos manualmente o pulsar «Intentar lectura con IA».');
           }
         } catch (pdfErr) {
           console.error('[InvoicePDF] Error extrayendo texto con pdf.js:', pdfErr);
@@ -1042,7 +1054,15 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                   }}
                 >
                   <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <span>{pdfNotice}</span>
+                  <div style={{ flex: 1 }}>
+                    <div>{pdfNotice}</div>
+                    {pdfDebugSnippet && (
+                      <details style={{ marginTop: '6px', fontSize: '0.72rem', fontWeight: 500 }}>
+                        <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Ver texto extraído</summary>
+                        <pre style={{ marginTop: '4px', whiteSpace: 'pre-wrap', maxHeight: '110px', overflowY: 'auto', background: 'rgba(255,255,255,0.7)', padding: '6px', borderRadius: '6px' }}>{pdfDebugSnippet}</pre>
+                      </details>
+                    )}
+                  </div>
                 </div>
               )}
 

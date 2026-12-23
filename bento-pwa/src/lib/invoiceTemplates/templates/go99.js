@@ -74,10 +74,14 @@ export const go99Template = {
 
   matches(text) {
     const t = String(text || '').toUpperCase();
+    const compact = t.replace(/\s+/g, '');
     return (
-      t.includes('B02633972') ||
-      t.includes('GRUPO ORIENTAL 99') ||
-      /\bGO\s*99\b/.test(t)
+      compact.includes('B02633972') ||
+      compact.includes('GRUPOORIENTAL99') ||
+      compact.includes('SUPERMERCADOORIENTAL') ||
+      compact.includes('865820296') ||
+      /\bGO\s*99\b/.test(t) ||
+      compact.includes('GO99')
     );
   },
 
