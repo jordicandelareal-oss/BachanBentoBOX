@@ -101,6 +101,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   const [scanningAi, setScanningAi] = useState(false);
   const [detectedTemplateBadge, setDetectedTemplateBadge] = useState('');
   const [invoiceItems, setInvoiceItems] = useState([]); // preview lines
+  const [readingPdf, setReadingPdf] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState(''); // error o aviso visible en modal
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -197,6 +199,10 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   const openNewModal = () => {
     setConsolidatingIds([]);
     setLocalFileData(null);
+    setDetectedTemplateBadge('');
+    setInvoiceItems([]);
+    setPdfNotice('');
+    setReadingPdf(false);
     setForm({ ...EMPTY_FORM, issue_date: todayIso });
     setModalOpen(true);
   };
@@ -308,8 +314,11 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       let mimeType = file.type || 'application/octet-stream';
       const isPdf = mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
-      // 1. Detección determinista por plantilla PDF (sin Nana IA)
+      // 1. Detección determinista por plantilla PDF (sin Nana IA) — antes de subir para respuesta instantánea
       if (isPdf) {
+        setReadingPdf(true);
+        setPdfNotice('');
+        setDetectedTemplateBadge('');
         try {
           const text = await extractPdfTextLines(file);
           const parsed = parseInvoiceWithTemplate(text);
@@ -346,11 +355,16 @@ export default function SupplierInvoicesTab({ providers = [] }) {
               }))
             );
           } else {
-            setDetectedTemplateBadge('');
+            setInvoiceItems([]);
+            setPdfNotice('PDF adjuntado sin plantilla automática reconocida. Puedes completar los campos manualmente o pulsar «Intentar lectura con IA».');
           }
         } catch (pdfErr) {
-          console.warn('[InvoicePDF] Error extrayendo texto con pdf.js:', pdfErr);
+          console.error('[InvoicePDF] Error extrayendo texto con pdf.js:', pdfErr);
           setDetectedTemplateBadge('');
+          setInvoiceItems([]);
+          setPdfNotice(`No se pudo extraer texto automático del PDF: ${pdfErr?.message || pdfErr}. Puedes rellenar los datos manualmente o pulsar «Intentar lectura con IA».`);
+        } finally {
+          setReadingPdf(false);
         }
       }
 
@@ -978,8 +992,12 @@ export default function SupplierInvoicesTab({ providers = [] }) {
               {/* Subida de PDF / Foto + Botón Nana IA */}
               <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#f8fafc', border: '1px dashed #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: '10px', background: '#fff', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer' }}>
-                  {uploadingFile ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-                  <span>{form.attachment_name || t('invoices.uploadAttachment')}</span>
+                  {uploadingFile || readingPdf ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                  <span>
+                    {readingPdf
+                      ? 'Leyendo PDF...'
+                      : form.attachment_name || t('invoices.uploadAttachment')}
+                  </span>
                   <input type="file" accept="application/pdf,image/*" style={{ display: 'none' }} onChange={handleFileUpload} />
                 </label>
 
@@ -1007,6 +1025,26 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                   </button>
                 )}
               </div>
+
+              {pdfNotice && !detectedTemplateBadge && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '8px',
+                    padding: '10px 14px',
+                    borderRadius: '12px',
+                    background: '#fffbeb',
+                    border: '1px solid #fde68a',
+                    color: '#92400e',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <span>{pdfNotice}</span>
+                </div>
+              )}
 
               {detectedTemplateBadge && (
                 <div
@@ -1287,7 +1325,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                   >
                     <option value="transferencia">Transferencia</option>
                     <option value="domiciliacion">Domiciliación</option>
-                    <option value="tarjeta">Tarjeta</option>
+                    <option value="tarjeta">Tarjeta de crédito</option>
                     <option value="efectivo">Efectivo</option>
                   </select>
                 </div>

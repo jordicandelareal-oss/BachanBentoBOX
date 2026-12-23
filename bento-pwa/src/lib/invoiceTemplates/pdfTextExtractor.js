@@ -1,8 +1,23 @@
 import * as pdfjsLib from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-// Configurar worker local de pdf.js en Vite (sin dependencias externas)
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+// Worker local de pdf.js empaquetado por Vite (sin llamadas a CDN externo)
+try {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+    import.meta.url
+  ).toString();
+} catch {
+  // Se gestionará con fallback en extractPdfTextLines
+}
+
+async function openPdfDocument(uint8) {
+  try {
+    return await pdfjsLib.getDocument({ data: uint8 }).promise;
+  } catch (workerErr) {
+    console.warn('[pdfTextExtractor] Fallo worker pdf.js, reintentando sin worker:', workerErr);
+    return await pdfjsLib.getDocument({ data: uint8, useWorkerFetch: false, isEvalSupported: false, disableAutoFetch: true }).promise;
+  }
+}
 
 /**
  * Extrae el texto completo de un archivo PDF preservando el orden visual
@@ -14,9 +29,7 @@ export async function extractPdfTextLines(fileOrArrayBuffer) {
       ? fileOrArrayBuffer
       : await fileOrArrayBuffer.arrayBuffer();
 
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-  const pdf = await loadingTask.promise;
-
+  const pdf = await openPdfDocument(new Uint8Array(buffer));
   const allLines = [];
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {

@@ -153,15 +153,16 @@ export const go99Template = {
       });
     }
 
-    // 4. Pie fiscal (Imponible, IVA%, IVA, REQ, Total)
+    // 4. Pie fiscal (Imponible, IVA%, IVA, REQ [|] SubTotal/Total)
     let base_amount = null;
     let vat_rate = null;
     let vat_amount = null;
     let total_amount = null;
 
-    // Buscar fila de resumen fiscal típica: "111.57 21.00 23.43 0.00 135.00"
+    // Buscar fila de resumen fiscal típica con o sin separador "|":
+    // Ej: "111.57 21.00 23.43 0.00 | 135.00"
     const summaryMatch = raw.match(
-      /Imponible[\s\S]{0,120}?(\d+[.,]\d{2})\s+(\d+[.,]\d{1,2})\s+(\d+[.,]\d{2})\s+(\d+[.,]\d{2})\s+(\d+[.,]\d{2})/i
+      /Imponible[\s\S]{0,160}?(\d+[.,]\d{2})\s+(\d+[.,]\d{1,2})\s+(\d+[.,]\d{2})\s+(\d+[.,]\d{2})(?:\s*\|\s*|\s+)(\d+[.,]\d{2})/i
     );
     if (summaryMatch) {
       base_amount = parseNum(summaryMatch[1]);
