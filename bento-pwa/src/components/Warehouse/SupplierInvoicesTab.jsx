@@ -225,6 +225,9 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   const [docSignedUrl, setDocSignedUrl] = useState('');
   const [docCacheHit, setDocCacheHit] = useState(false);
   const [currentCacheKey, setCurrentCacheKey] = useState('');
+  const [expandedInvoiceId, setExpandedInvoiceId] = useState(null);
+  const [expandedItemsById, setExpandedItemsById] = useState({});
+  const [loadingExpandedId, setLoadingExpandedId] = useState(null);
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -263,36 +266,17 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const currentMonth = todayIso.slice(0, 7);
+  const currentMonthLabel = useMemo(() => {
+    const [y, m] = currentMonth.split('-').map(Number);
+    const monthsEs = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    return `${monthsEs[(m || 1) - 1]} ${y}`;
+  }, [currentMonth]);
 
-  // KPIs contables (excluye albaranes ya agrupados en factura mensual para no duplicar gasto)
-  const kpis = useMemo(() => {
-    let monthTotal = 0;
-    let pendingTotal = 0;
-    let overdueTotal = 0;
-    let unbilledDeliveries = 0;
-
-    for (const inv of invoices) {
-      const isGroupedChild = inv.document_type === 'albaran' && Boolean(inv.parent_invoice_id);
-      if (inv.document_type === 'albaran' && !inv.parent_invoice_id) {
-        unbilledDeliveries += 1;
-      }
-      if (isGroupedChild) continue;
-
-      const amt = Number(inv.total_amount || 0);
-      if (String(inv.issue_date || '').startsWith(currentMonth)) {
-        monthTotal += amt;
-      }
-      const isOverdue =
-        inv.status === 'vencida' ||
-        (inv.status === 'pendiente' && inv.due_date && inv.due_date < todayIso);
-      if (isOverdue) {
-        overdueTotal += amt;
-      } else if (inv.status === 'pendiente') {
-        pendingTotal += amt;
-      }
-    }
-    return { monthTotal, pendingTotal, overdueTotal, unbilledDeliveries };
-  }, [invoices, currentMonth, todayIso]);
+  const hasActiveFilters =
+    filterProvider !== 'ALL' ||
+    filterType !== 'ALL' ||
+    filterStatus !== 'ALL' ||
+    Boolean(filterMonth);
 
   const filtered = useMemo(() => {
     return invoices.filter((inv) => {
@@ -305,6 +289,77 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       return true;
     });
   }, [invoices, filterProvider, filterType, filterStatus, filterMonth, todayIso]);
+
+  // Totales exactos del listado visible (excluye albaranes agrupados para no duplicar gasto)
+  const visibleTotals = useMemo(() => {
+    let base = 0;
+    let vat = 0;
+    let total = 0;
+    for (const inv of filtered) {
+      if (inv.document_type === 'albaran' && Boolean(inv.parent_invoice_id)) continue;
+      base += Number(inv.base_amount || 0);
+      vat += Number(inv.vat_amount || 0);
+      total += Number(inv.total_amount || 0);
+    }
+    return { base, vat, total };
+  }, [filtered]);
+
+  // KPIs contables: si hay filtros activos, sobre el listado filtrado; si no, sobre el mes actual
+  const kpis = useMemo(() => {
+    const source = hasActiveFilters ? filtered : invoices;
+    let periodBase = 0;
+    let periodTotal = 0;
+    let pendingTotal = 0;
+    let overdueTotal = 0;
+    let unbilledDeliveries = 0;
+
+    for (const inv of source) {
+      const isGroupedChild = inv.document_type === 'albaran' && Boolean(inv.parent_invoice_id);
+      if (inv.document_type === 'albaran' && !inv.parent_invoice_id) {
+        unbilledDeliveries += 1;
+      }
+      if (isGroupedChild) continue;
+
+      const baseAmt = Number(inv.base_amount || 0);
+      const totalAmt = Number(inv.total_amount || 0);
+      const matchesPeriod = hasActiveFilters || String(inv.issue_date || '').startsWith(currentMonth);
+      if (matchesPeriod) {
+        periodBase += baseAmt;
+        periodTotal += totalAmt;
+      }
+      const isOverdue =
+        inv.status === 'vencida' ||
+        (inv.status === 'pendiente' && inv.due_date && inv.due_date < todayIso);
+      if (isOverdue) {
+        overdueTotal += totalAmt;
+      } else if (inv.status === 'pendiente') {
+        pendingTotal += totalAmt;
+      }
+    }
+    return { periodBase, periodTotal, pendingTotal, overdueTotal, unbilledDeliveries };
+  }, [invoices, filtered, hasActiveFilters, currentMonth, todayIso]);
+
+  const handleToggleExpandInvoice = async (invId) => {
+    if (expandedInvoiceId === invId) {
+      setExpandedInvoiceId(null);
+      return;
+    }
+    setExpandedInvoiceId(invId);
+    if (expandedItemsById[invId]) return;
+    setLoadingExpandedId(invId);
+    try {
+      const { data, error } = await supabase
+        .from('supplier_invoice_items')
+        .select('id, description, quantity, unit_price_net, line_total_net, vat_rate, conversion_factor, unit_label, classification, ingredient:ingredients(id, name, calculation_type)')
+        .eq('invoice_id', invId)
+        .order('line_order', { ascending: true });
+      if (!error) {
+        setExpandedItemsById((prev) => ({ ...prev, [invId]: data || [] }));
+      }
+    } finally {
+      setLoadingExpandedId(null);
+    }
+  };
 
   // Albaranes seleccionados para consolidar
   const selectedDeliveries = useMemo(
@@ -719,6 +774,15 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
     setSaving(true);
     try {
+      // Cálculo automático de vencimiento según plazo del proveedor (evitar marcar como vencida el mismo día)
+      let resolvedDueDate = form.due_date || null;
+      if (!resolvedDueDate && form.status !== 'pagada') {
+        const termsDays = Number(provObj?.payment_terms_days || 0);
+        if (termsDays > 0 && (form.issue_date || todayIso)) {
+          resolvedDueDate = addDaysIso(form.issue_date || todayIso, termsDays);
+        }
+      }
+
       const invoicePayload = {
         id: form.id || null,
         document_type: form.document_type,
@@ -727,7 +791,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         supplier_tax_id: form.supplier_tax_id || provObj?.tax_id || null,
         invoice_number: form.invoice_number.trim(),
         issue_date: form.issue_date || todayIso,
-        due_date: form.due_date || null,
+        due_date: resolvedDueDate,
         base_amount: parseFloat(form.base_amount) || 0,
         vat_rate: parseFloat(form.vat_rate) || 0,
         vat_amount: parseFloat(form.vat_amount) || 0,
@@ -839,10 +903,17 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* KPIs superiores */}
       {canViewPrices && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
           <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px 16px' }}>
-            <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 700 }}>{t('invoices.kpiMonth')}</div>
-            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>{fmtEur(kpis.monthTotal)}</div>
+            <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 700 }}>
+              {hasActiveFilters ? 'Facturado (Filtrado)' : `Facturado (${currentMonthLabel})`}
+            </div>
+            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>
+              {fmtEur(kpis.periodBase)} <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b' }}>base</span>
+            </div>
+            <div style={{ fontSize: '0.74rem', color: '#475569', fontWeight: 600, marginTop: '2px' }}>
+              Total c/IVA: {fmtEur(kpis.periodTotal)}
+            </div>
           </div>
           <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px 16px' }}>
             <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 700 }}>{t('invoices.kpiPending')}</div>
@@ -1025,7 +1096,6 @@ export default function SupplierInvoicesTab({ providers = [] }) {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
-                  <th style={{ padding: '11px 12px', width: '36px' }}></th>
                   <th style={{ padding: '11px 12px' }}>{t('invoices.colDate')}</th>
                   <th style={{ padding: '11px 12px' }}>{t('invoices.colType')}</th>
                   <th style={{ padding: '11px 12px' }}>{t('invoices.colProvider')}</th>
@@ -1045,6 +1115,15 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                   const canCheck = isDelivery && !inv.parent_invoice_id;
                   const effectiveStatus =
                     inv.status === 'pendiente' && inv.due_date && inv.due_date < todayIso ? 'vencida' : inv.status;
+                  const breakdown = Array.isArray(inv.tax_breakdown) ? inv.tax_breakdown : [];
+                  const distinctRates = Array.from(new Set(breakdown.map((b) => Number(b.rate))));
+                  const isMixedVat = distinctRates.length > 1;
+                  const vatTooltip = isMixedVat
+                    ? breakdown.map((b) => `IVA ${b.rate}%: ${fmtEur(b.vat)}`).join(' · ')
+                    : undefined;
+                  const isExpanded = expandedInvoiceId === inv.id;
+                  const expandedLines = expandedItemsById[inv.id] || [];
+                  const colSpan = canViewPrices ? 11 : 8;
 
                   const statusColors =
                     effectiveStatus === 'pagada'
@@ -1054,17 +1133,28 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                       : { bg: '#fffbeb', color: '#b45309', border: '#fde68a', label: t('invoices.statusPending') };
 
                   return (
-                    <tr key={inv.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '11px 12px' }}>
-                        {canCheck && (
-                          <input
-                            type="checkbox"
-                            checked={selectedDeliveryIds.has(inv.id)}
-                            onChange={() => toggleDeliveryCheck(inv.id)}
-                          />
-                        )}
+                    <React.Fragment key={inv.id}>
+                    <tr
+                      onClick={() => handleToggleExpandInvoice(inv.id)}
+                      style={{
+                        borderBottom: isExpanded ? 'none' : '1px solid #f1f5f9',
+                        cursor: 'pointer',
+                        background: isExpanded ? '#f8fafc' : '#fff',
+                      }}
+                    >
+                      <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                          {canCheck && (
+                            <input
+                              type="checkbox"
+                              checked={selectedDeliveryIds.has(inv.id)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleDeliveryCheck(inv.id)}
+                            />
+                          )}
+                          <span>{inv.issue_date}</span>
+                        </div>
                       </td>
-                      <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>{inv.issue_date}</td>
                       <td style={{ padding: '11px 12px' }}>
                         <span
                           style={{
@@ -1114,13 +1204,20 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                       </td>
                       <td style={{ padding: '11px 12px', fontFamily: 'monospace' }}>{inv.invoice_number}</td>
                       {canViewPrices && <td style={{ padding: '11px 12px' }}>{fmtEur(inv.base_amount)}</td>}
-                      {canViewPrices && <td style={{ padding: '11px 12px', color: '#64748b' }}>{fmtEur(inv.vat_amount)} ({inv.vat_rate}%)</td>}
+                      {canViewPrices && (
+                        <td style={{ padding: '11px 12px', color: '#64748b' }} title={vatTooltip}>
+                          {fmtEur(inv.vat_amount)} {isMixedVat ? '(Mixto)' : `(${inv.vat_rate}%)`}
+                        </td>
+                      )}
                       {canViewPrices && <td style={{ padding: '11px 12px', fontWeight: 800 }}>{fmtEur(inv.total_amount)}</td>}
                       <td style={{ padding: '11px 12px', whiteSpace: 'nowrap', color: '#64748b' }}>{inv.due_date || '—'}</td>
                       <td style={{ padding: '11px 12px' }}>
                         <button
                           type="button"
-                          onClick={() => handleTogglePaid(inv)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleTogglePaid(inv);
+                          }}
                           style={{
                             padding: '4px 10px',
                             borderRadius: '999px',
@@ -1139,7 +1236,10 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                         {inv.storage_path || inv.attachment_url ? (
                           <button
                             type="button"
-                            onClick={() => openAttachment(inv)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openAttachment(inv);
+                            }}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0284c7', fontWeight: 700, padding: 0 }}
                             title="Ver PDF / Foto original"
                           >
@@ -1153,7 +1253,21 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                       <td style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <button
                           type="button"
-                          onClick={() => openEditModal(inv)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleExpandInvoice(inv.id);
+                          }}
+                          style={{ background: 'none', border: 'none', color: isExpanded ? '#0284c7' : '#475569', cursor: 'pointer', padding: '4px 6px' }}
+                          title={isExpanded ? 'Ocultar líneas' : 'Ver productos de la factura'}
+                        >
+                          {isExpanded ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditModal(inv);
+                          }}
                           style={{ background: 'none', border: 'none', color: '#475569', cursor: 'pointer', padding: '4px 6px' }}
                           title="Editar"
                         >
@@ -1161,7 +1275,10 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDelete(inv)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(inv);
+                          }}
                           style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', padding: '4px 6px' }}
                           title="Eliminar"
                         >
@@ -1169,9 +1286,77 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                         </button>
                       </td>
                     </tr>
+                    {isExpanded && (
+                      <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                        <td colSpan={colSpan} style={{ padding: '8px 18px 14px' }}>
+                          {loadingExpandedId === inv.id ? (
+                            <div style={{ fontSize: '0.78rem', color: '#64748b', padding: '6px 0' }}>Cargando líneas de la factura...</div>
+                          ) : expandedLines.length === 0 ? (
+                            <div style={{ fontSize: '0.78rem', color: '#64748b', padding: '6px 0' }}>No hay líneas detalladas registradas para este documento.</div>
+                          ) : (
+                            <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', overflowX: 'auto' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                                <thead>
+                                  <tr style={{ background: '#f1f5f9', textAlign: 'left', color: '#475569' }}>
+                                    <th style={{ padding: '6px 10px' }}>Descripción</th>
+                                    <th style={{ padding: '6px 10px' }}>Insumo vinculado</th>
+                                    <th style={{ padding: '6px 10px' }}>Cant.</th>
+                                    <th style={{ padding: '6px 10px' }}>Envase</th>
+                                    <th style={{ padding: '6px 10px' }}>Neto u.</th>
+                                    <th style={{ padding: '6px 10px' }}>Stock sumado</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {expandedLines.map((ln) => {
+                                    const ing = Array.isArray(ln.ingredient) ? ln.ingredient[0] : ln.ingredient;
+                                    const isW = ing?.calculation_type === 'peso';
+                                    const cf = Number(ln.conversion_factor || 1);
+                                    const delta = Number(ln.quantity || 0) * cf;
+                                    return (
+                                      <tr key={ln.id} style={{ borderTop: '1px solid #f1f5f9' }}>
+                                        <td style={{ padding: '6px 10px', fontWeight: 600 }}>{ln.description}</td>
+                                        <td style={{ padding: '6px 10px', color: '#334155' }}>
+                                          {ing?.name
+                                            ? `${ing.name} (${isW ? 'Gr' : 'Ud'})`
+                                            : ln.classification === 'general_expense'
+                                            ? 'Gasto general'
+                                            : '—'}
+                                        </td>
+                                        <td style={{ padding: '6px 10px' }}>{ln.quantity}</td>
+                                        <td style={{ padding: '6px 10px', color: '#64748b' }}>{formatPackLabel(cf, isW)}</td>
+                                        <td style={{ padding: '6px 10px', fontWeight: 700 }}>{fmtEur(ln.unit_price_net)}</td>
+                                        <td style={{ padding: '6px 10px', color: ln.classification === 'general_expense' ? '#94a3b8' : '#0369a1', fontWeight: 700 }}>
+                                          {ln.classification === 'general_expense'
+                                            ? 'No va a stock'
+                                            : `+${delta.toLocaleString('es-ES', { maximumFractionDigits: 2 })} ${isW ? 'g' : 'ud'}`}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
+              {canViewPrices && (
+                <tfoot>
+                  <tr style={{ background: '#f8fafc', borderTop: '2px solid #cbd5e1', fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>
+                    <td colSpan={4} style={{ padding: '11px 12px', textAlign: 'right' }}>
+                      Total del listado visible ({filtered.length} doc.):
+                    </td>
+                    <td style={{ padding: '11px 12px' }}>{fmtEur(visibleTotals.base)}</td>
+                    <td style={{ padding: '11px 12px', color: '#475569' }}>{fmtEur(visibleTotals.vat)}</td>
+                    <td style={{ padding: '11px 12px' }}>{fmtEur(visibleTotals.total)}</td>
+                    <td colSpan={4}></td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         )}

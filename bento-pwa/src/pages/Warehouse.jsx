@@ -12,7 +12,7 @@ import {
 import Ingredients from './Ingredients';
 import Operations from './Operations';
 import SupplierOrderModal from '../components/Warehouse/SupplierOrderModal';
-import ScanDeliveryNoteModal from '../components/Warehouse/ScanDeliveryNoteModal';
+import SupplierInvoicesTab from '../components/Warehouse/SupplierInvoicesTab';
 import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
@@ -43,21 +43,23 @@ export default function Warehouse() {
   const { t, isJa } = useLanguage();
 
   const [orderModalOpen, setOrderModalOpen] = useState(false);
-  const [scanNoteOpen, setScanNoteOpen] = useState(false);
   const nanaAllowed = canUseNana(activeStaff);
 
   const canSeeCatalog = Boolean(permissions?.warehouse_tabs?.catalog);
   const canSeeStock = Boolean(permissions?.warehouse_tabs?.stock);
+  const canSeeInvoices = canSeeStock || nanaAllowed;
   const canCreateOrders = Boolean(permissions?.can_create_supplier_orders);
   const canSeeMrp = Boolean(permissions?.analytics_tabs?.mrp);
 
   const tabParam = searchParams.get('tab');
   const activeTab =
-    tabParam === 'stock'
+    tabParam === 'invoices'
+      ? canSeeInvoices ? 'invoices' : 'catalog'
+      : tabParam === 'stock'
       ? canSeeStock ? 'stock' : 'catalog'
       : tabParam === 'catalog'
       ? canSeeCatalog ? 'catalog' : 'stock'
-      : canSeeCatalog ? 'catalog' : 'stock';
+      : canSeeCatalog ? 'catalog' : canSeeStock ? 'stock' : 'invoices';
 
   const setTab = (nextTab) => {
     setSearchParams({ tab: nextTab }, { replace: true });
@@ -93,18 +95,6 @@ export default function Warehouse() {
         </div>
 
         <div className="hub-actions">
-          {nanaAllowed && (
-            <button
-              type="button"
-              className="hub-btn-order"
-              style={{ background: '#0f172a', borderColor: '#38bdf8', color: '#f8fafc' }}
-              onClick={() => setScanNoteOpen(true)}
-            >
-              <FileText size={17} color="#38bdf8" />
-              <span>{t('nana.scanDeliveryNote')}</span>
-            </button>
-          )}
-
           {canCreateOrders && (
             <button
               type="button"
@@ -177,11 +167,30 @@ export default function Warehouse() {
             )}
           </button>
         )}
+
+        {canSeeInvoices && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'invoices'}
+            className={`hub-tab-btn ${activeTab === 'invoices' ? 'is-active' : ''}`}
+            onClick={() => setTab('invoices')}
+          >
+            <FileText size={17} />
+            <span>{isJa ? '請求書・納品書' : 'Facturas'}</span>
+          </button>
+        )}
       </div>
 
       {/* Contenido de la pestaña activa */}
       <div className="hub-embedded-body">
-        {activeTab === 'catalog' ? <Ingredients embedded /> : <Operations embedded />}
+        {activeTab === 'catalog' ? (
+          <Ingredients embedded />
+        ) : activeTab === 'invoices' ? (
+          <SupplierInvoicesTab providers={providers} />
+        ) : (
+          <Operations embedded />
+        )}
       </div>
 
       {orderModalOpen && (
@@ -190,15 +199,6 @@ export default function Warehouse() {
           providers={providers}
           onUpdateIngredient={updateIngredient}
           onClose={() => setOrderModalOpen(false)}
-        />
-      )}
-
-      {nanaAllowed && (
-        <ScanDeliveryNoteModal
-          isOpen={scanNoteOpen}
-          onClose={() => setScanNoteOpen(false)}
-          ingredients={ingredients}
-          onCompleted={() => fetchIngredients?.()}
         />
       )}
     </div>
