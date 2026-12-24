@@ -32,6 +32,7 @@ import {
   Loader2,
   Download,
   Sparkles,
+  Utensils,
 } from 'lucide-react';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import CategoryOrderModal from '../components/Common/CategoryOrderModal';
@@ -309,18 +310,23 @@ export default function Ingredients({ embedded = false }) {
   // Contadores de saneamiento
   const counts = useMemo(() => {
     let orphans = 0;
+    let inUse = 0;
     let incomplete = 0;
     let priceSurge = 0;
     let pendingAllergens = 0;
     let noPhoto = 0;
     for (const ing of ingredients) {
-      if (analyticsData.loaded && !(usageById[ing.id]?.recipe_count > 0)) orphans += 1;
+      const hasRecipes = Boolean(usageById[ing.id]?.recipe_count > 0);
+      if (analyticsData.loaded) {
+        if (hasRecipes) inUse += 1;
+        else orphans += 1;
+      }
       if (getIncompleteInfo(ing).isIncomplete) incomplete += 1;
       if (canViewPrices && isPriceSurge(ing, priceSurgeThresholdPct)) priceSurge += 1;
       if (ing.allergens_reviewed === false) pendingAllergens += 1;
       if (!String(ing.image_url || '').trim()) noPhoto += 1;
     }
-    return { orphans, incomplete, priceSurge, pendingAllergens, noPhoto };
+    return { orphans, inUse, incomplete, priceSurge, pendingAllergens, noPhoto };
   }, [ingredients, usageById, analyticsData.loaded, canViewPrices, priceSurgeThresholdPct]);
 
   const filteredIngredients = useMemo(() => {
@@ -345,7 +351,9 @@ export default function Ingredients({ embedded = false }) {
             : loc.toLowerCase() === activeLocation.toLowerCase();
 
       let matchesSmart = true;
-      if (smartFilter === 'orphans') {
+      if (smartFilter === 'in_use') {
+        matchesSmart = Boolean(usageById[ing.id]?.recipe_count > 0);
+      } else if (smartFilter === 'orphans') {
         matchesSmart = !(usageById[ing.id]?.recipe_count > 0);
       } else if (smartFilter === 'incomplete') {
         matchesSmart = getIncompleteInfo(ing).isIncomplete;
@@ -737,6 +745,15 @@ export default function Ingredients({ embedded = false }) {
             onClick={() => setSmartFilter('all')}
           >
             {t('common.all')} ({ingredients.length})
+          </button>
+          <button
+            type="button"
+            className={`smart-chip ${smartFilter === 'in_use' ? 'is-active' : ''}`}
+            onClick={() => setSmartFilter((prev) => (prev === 'in_use' ? 'all' : 'in_use'))}
+            title="Insumos vinculados al menos a una receta (Elaboraciones o Bento&Teishoku)"
+          >
+            <Utensils size={13} />
+            <span>En uso ({counts.inUse})</span>
           </button>
           <button
             type="button"

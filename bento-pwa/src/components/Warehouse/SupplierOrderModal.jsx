@@ -129,6 +129,31 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], i
   const [copiedProviderKey, setCopiedProviderKey] = useState(null);
   const [selectedIngredientId, setSelectedIngredientId] = useState(null);
   const [savingDetail, setSavingDetail] = useState(false);
+  const [usageFilter, setUsageFilter] = useState('all'); // 'all' | 'in_use' | 'no_recipe'
+  const [recipeCountByIngId, setRecipeCountByIngId] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    supabase
+      .from('recipe_ingredients')
+      .select('ingredient_id, recipe_id')
+      .then(({ data }) => {
+        if (!active || !Array.isArray(data)) return;
+        const sets = {};
+        for (const row of data) {
+          if (!row.ingredient_id || !row.recipe_id) continue;
+          if (!sets[row.ingredient_id]) sets[row.ingredient_id] = new Set();
+          sets[row.ingredient_id].add(row.recipe_id);
+        }
+        const counts = {};
+        for (const [ingId, setObj] of Object.entries(sets)) {
+          counts[ingId] = setObj.size;
+        }
+        setRecipeCountByIngId(counts);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // Panel de Sugerencia por Rotación de Ventas Reales
   const [rotationOpen, setRotationOpen] = useState(false);
@@ -273,7 +298,6 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], i
 
   const activeItems = useMemo(() => {
     const base = scope === 'low' ? lowStockItems : belowMaxItems;
-    if (extraItemIds.length === 0) return base;
     const map = new Map(base.map((i) => [i.id, i]));
     for (const id of extraItemIds) {
       if (!map.has(id)) {
@@ -281,8 +305,15 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], i
         if (found) map.set(id, found);
       }
     }
-    return Array.from(map.values());
-  }, [scope, lowStockItems, belowMaxItems, extraItemIds, ingredients]);
+    const merged = Array.from(map.values());
+    if (usageFilter === 'in_use') {
+      return merged.filter((i) => (recipeCountByIngId[i.id] || 0) > 0);
+    }
+    if (usageFilter === 'no_recipe') {
+      return merged.filter((i) => (recipeCountByIngId[i.id] || 0) === 0);
+    }
+    return merged;
+  }, [scope, lowStockItems, belowMaxItems, extraItemIds, ingredients, usageFilter, recipeCountByIngId]);
 
   // Mapa de cálculos sugeridos por insumo (incluyendo los volcados por rotación)
   const suggestionsMap = useMemo(() => {
@@ -519,6 +550,23 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], i
               <Zap size={14} />
               <span>Sugerir por rotación de ventas</span>
             </button>
+          </div>
+
+          <div className="som-scope-pills" role="group" aria-label="Filtrar por uso en recetas">
+            {[
+              { id: 'all', label: 'Todos' },
+              { id: 'in_use', label: 'En uso (Recetas)' },
+              { id: 'no_recipe', label: 'Sin receta' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`som-scope-btn ${usageFilter === opt.id ? 'is-active' : ''}`}
+                onClick={() => setUsageFilter(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
 
           <div className="som-total-pill">
@@ -788,6 +836,46 @@ export default function SupplierOrderModal({ ingredients = [], providers = [], i
                               <span className="som-item-name">{ing.name}</span>
                               <FileText size={13} className="idm-trigger-icon" aria-hidden="true" />
                             </button>
+                            {(() => {
+                              const rCount = recipeCountByIngId[ing.id] || 0;
+                              return rCount > 0 ? (
+                                <span
+                                  title={`Usado en ${rCount} ${rCount === 1 ? 'receta' : 'recetas'}`}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    marginLeft: '6px',
+                                    padding: '2px 7px',
+                                    borderRadius: '999px',
+                                    background: '#dcfce7',
+                                    color: '#166534',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  En receta · {rCount}
+                                </span>
+                              ) : (
+                                <span
+                                  title="Consumible / auxiliar no vinculado a ninguna receta"
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    marginLeft: '6px',
+                                    padding: '2px 7px',
+                                    borderRadius: '999px',
+                                    background: '#f1f5f9',
+                                    color: '#475569',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 700,
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  Sin receta / Auxiliar
+                                </span>
+                              );
+                            })()}
                             <div className="som-item-meta">
                               <span className={`som-stock-pill ${isLow ? '' : 'is-soft'}`}>
                                 Stock: {formatQtyWithUnit(ing.stock, sugg.isUnit)}
