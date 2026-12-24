@@ -244,8 +244,25 @@ export default function StaffLockScreen({ isModal = false, onClose }) {
         )}
       </div>
 
-      {/* Escenario Principal (100dvh flexible: tercio superior despejado para el emblema de la plantilla, perfiles en mitad inferior) */}
+      {/* Escenario Principal (100dvh flexible: logo original nítido + firma arriba, perfiles abajo) */}
       <main className={`sls-stage ${inPinStage ? 'is-pin-mode' : ''}`}>
+
+        {!inPinStage && (
+          <div className="staff-lock-brand-lockup">
+            <div className="staff-lock-emblem-wrapper">
+              <img
+                src="/logo-bachan-bueno.jpeg"
+                alt="BaChan Teishoku & Izakaya"
+                className="staff-lock-emblem-img"
+              />
+            </div>
+            <div className="staff-lock-wordmark">
+              <span className="staff-lock-title">BACHAN</span>
+              <span className="staff-lock-subtitle">TEISHOKU &amp; IZAKAYA</span>
+              <span className="staff-lock-jp">ばぁちゃん</span>
+            </div>
+          </div>
+        )}
 
         {loadingDirectory && directory.length === 0 ? (
           <div className="sls-loading-wrap">

@@ -71,8 +71,67 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  padding: 36vh 20px 28px;
+  justify-content: center;
+  gap: clamp(20px, 4vh, 42px);
+  padding: 12px 20px 28px;
+}
+
+.staff-lock-brand-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.staff-lock-emblem-wrapper {
+  width: clamp(118px, 13vw, 156px);
+  height: clamp(118px, 13vw, 156px);
+  margin: 0 auto 4px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(229, 193, 123, 0.78);
+  box-shadow: 0 0 28px rgba(229, 193, 123, 0.34), 0 10px 28px rgba(0, 0, 0, 0.55);
+  background: #0d1626;
+  flex-shrink: 0;
+}
+
+.staff-lock-emblem-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.18);
+  display: block;
+}
+
+.staff-lock-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.staff-lock-title {
+  font-size: clamp(1.9rem, 3.6vw, 2.8rem);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+  line-height: 1.05;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+}
+
+.staff-lock-subtitle {
+  font-size: clamp(0.76rem, 1.15vw, 0.92rem);
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  color: #e5c17b;
+}
+
+.staff-lock-jp {
+  font-size: clamp(0.86rem, 1.25vw, 1.02rem);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: rgba(245, 230, 200, 0.88);
 }
 
 .sls-stage.is-pin-mode {
