@@ -137,11 +137,20 @@ body {
 }
 
 .nav-brand-logo {
-  height: 30px;
+  height: 36px;
   width: auto;
+  max-width: 145px;
   display: block;
   object-fit: contain;
+  flex-shrink: 0;
   transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+@media (max-width: 768px) {
+  .nav-brand-logo {
+    height: 28px;
+    max-width: 112px;
+  }
 }
 
 .nav-brand:hover .nav-brand-logo {
