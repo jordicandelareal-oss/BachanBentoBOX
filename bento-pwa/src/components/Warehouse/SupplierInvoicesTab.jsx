@@ -403,12 +403,17 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       }
 
       const ext = isPdf ? 'pdf' : 'jpg';
-      const storagePath = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-      const { error: upErr } = await supabase.storage
-        .from('supplier-invoices')
-        .upload(storagePath, uploadBlob, { contentType: mimeType, upsert: true });
+      const storagePath = `invoices/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
-      if (upErr) throw upErr;
+      try {
+        const { error: upErr } = await supabase.storage
+          .from('supplier-invoices')
+          .upload(storagePath, uploadBlob, { contentType: mimeType, upsert: true });
+        if (upErr) throw upErr;
+      } catch (storageErr) {
+        alert('Error subiendo archivo a Storage: ' + (storageErr?.message || storageErr));
+        return;
+      }
 
       // Enviar siempre storagePath (JSON ligero < 300 bytes) para que la Edge Function
       // descargue el archivo directamente desde el bucket privado supplier-invoices.
