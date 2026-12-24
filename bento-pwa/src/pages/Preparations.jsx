@@ -1122,8 +1122,13 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
   const [recipeStatus, setRecipeStatus] = useState(recipe?.recipe_status || 'borrador');
   const [savingStatus, setSavingStatus] = useState(false);
 
+  useEffect(() => {
+    setRecipeStatus(recipe?.recipe_status || 'borrador');
+  }, [recipe?.id, recipe?.recipe_status]);
+
   const handleCycleRecipeStatus = async () => {
     if (!canEditRecipes || savingStatus) return;
+    const prevStatus = recipeStatus;
     const currentMeta = RECIPE_STATUS_META[recipeStatus] || RECIPE_STATUS_META.borrador;
     const nextStatus = currentMeta.next;
     setRecipeStatus(nextStatus);
@@ -1136,7 +1141,7 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
         .eq('id', recipe.id);
       if (error) throw error;
     } catch (err) {
-      setRecipeStatus(recipeStatus);
+      setRecipeStatus(prevStatus);
       alert('No se pudo actualizar el estado: ' + (err?.message || 'Error'));
     } finally {
       setSavingStatus(false);
@@ -1592,7 +1597,7 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
 
     setIsSaving(true);
     try {
-      await saveBento();
+      await saveBento({ recipe_status: recipeStatus });
       await syncLinkedMenuItem();
       // Eliminar de Storage fotos anteriores reemplazadas o descartadas en esta sesión
       const finalUrl = imageUrl || '';
@@ -1639,18 +1644,14 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
               type="button"
               onClick={handleCycleRecipeStatus}
               disabled={!canEditRecipes || savingStatus}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all"
+              className={`prep-editor-status-pill is-${recipeStatus}`}
               style={{
-                backgroundColor: st.bg,
-                color: st.color,
-                border: `1px solid ${st.border}`,
                 cursor: canEditRecipes ? 'pointer' : 'default',
                 opacity: savingStatus ? 0.7 : 1,
-                flexShrink: 0,
               }}
               title={canEditRecipes ? 'Pulsa para cambiar el estado de seguimiento' : `Estado: ${st.label}`}
             >
-              <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: st.dot, display: 'inline-block' }} />
+              <span className="prep-status-dot" style={{ backgroundColor: st.dot }} aria-hidden="true" />
               <span>{st.label}</span>
             </button>
           );

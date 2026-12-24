@@ -2830,11 +2830,14 @@
 }
 
 .prep-status-pill {
+  appearance: none;
+  -webkit-appearance: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 6px 14px;
   border-radius: 999px;
+  font-family: inherit;
   font-size: 0.82rem;
   font-weight: 600;
   line-height: 1.2;
@@ -2868,4 +2871,46 @@
 
 .prep-status-pill.is-active .prep-status-dot {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
+/* ── Píldora interactiva de estado en cabecera de PreparationEditor ────────── */
+.prep-editor-status-pill {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: transform 0.14s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+
+.prep-editor-status-pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
+}
+
+.prep-editor-status-pill.is-borrador {
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+}
+
+.prep-editor-status-pill.is-en_pruebas {
+  background-color: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.prep-editor-status-pill.is-validada {
+  background-color: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
 }

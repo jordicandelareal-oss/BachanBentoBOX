@@ -27,7 +27,7 @@ export function useRecipes(type = null) {
       let recipesQuery = supabase
         .from('recipes')
         .select(`
-          id, name, recipe_type, cost_per_portion, portions, net_yield, yield_scenario, serving_weight_g,
+          id, name, recipe_type, recipe_status, cost_per_portion, portions, net_yield, yield_scenario, serving_weight_g,
           "Unid_Id", preparation_category_Id, menu_category_id, is_published, 
           image_url, reference_image_url, platos_estimados, sale_price,
           notes, prep_time_minutes, utensils, cooking_type,
@@ -49,11 +49,15 @@ export function useRecipes(type = null) {
 
       const merged = (recipesData || []).map(recipe => ({
         ...recipe,
+        recipe_status: recipe.recipe_status || 'borrador',
         unit_name: recipe.unit?.name || 'ud',
         cost_per_portion: parseFloat(recipe.cost_per_portion || 0)
       }))
 
       setRecipes(merged)
+      if (parsedType === 'elaboracion') {
+        idbSet(OFFLINE_KEYS.RECIPES || 'recipes', merged).catch(() => {})
+      }
       setError(null)
     } catch (err) {
       setError(err.message)
