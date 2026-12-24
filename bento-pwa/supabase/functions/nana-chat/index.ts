@@ -984,6 +984,395 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura:
       });
     }
 
+    // ── MODO: MOTOR HÍBRIDO UNIVERSAL DE FACTURAS Y ALBARANES ───────────────
+    if (mode === "parse_invoice_hybrid") {
+      const fileBase64 = String(body.fileBase64 || "").trim();
+      const mimeType = String(body.mimeType || "application/pdf").trim();
+      if (!fileBase64) {
+        return jsonResponse({ error: "Adjunta una factura o albarán (PDF o imagen) primero." }, 400);
+      }
+
+      const normStr = (s: unknown) =>
+        String(s || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+      const normCif = (s: unknown) =>
+        String(s || "")
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, "")
+          .trim();
+
+      const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+      const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
+
+      // PASO 1: Extracción Vision-LLM estructurada (gemini-2.5-flash)
+      const hybridPrompt = `Eres un experto contable de hostelería española. Analiza este documento (factura, albarán o ticket de proveedor, en PDF o foto).
+Extrae TODOS los datos fiscales y TODAS las líneas de producto con exactitud.
+Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin markdown ni texto extra):
+{
+  "supplier_cif": "NIF/CIF sin espacios ni guiones o null",
+  "supplier_name": "Nombre fiscal o comercial del proveedor",
+  "document_type": "factura" | "albaran" | "ticket",
+  "invoice_number": "Número de documento/factura/ticket",
+  "issue_date": "YYYY-MM-DD",
+  "prices_include_vat": true o false (true si los precios de línea incluyen IVA, como tickets de supermercado GO 99 / Mercadona),
+  "subtotal_net": numero_base_imponible_sin_iva,
+  "tax_breakdown": [
+    { "rate": 21, "base": 111.57, "vat": 23.43 }
+  ],
+  "total_gross": numero_total_con_iva,
+  "lines": [
+    {
+      "raw_description": "Descripción exacta de la línea",
+      "supplier_code": "Código/referencia del proveedor o null",
+      "ean": "Código de barras EAN o null",
+      "quantity": numero_unidades_o_cantidad,
+      "unit_label": "ud | kg | g | l | ml | caja | saco | etc.",
+      "unit_price": numero_precio_unitario_como_aparece_en_linea,
+      "discount_percent": numero_porcentaje_descuento_0_si_no_hay,
+      "tax_rate": numero_tipo_iva_ej_4_10_21,
+      "line_total": numero_importe_linea_como_aparece
+    }
+  ]
+}`;
+
+      const geminiRes = await callGemini({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: hybridPrompt },
+              { inline_data: { mime_type: mimeType, data: fileBase64 } },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.05,
+          maxOutputTokens: 2500,
+          responseMimeType: "application/json",
+        },
+      });
+
+      const rawText = geminiRes?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      // deno-lint-ignore no-explicit-any
+      let extracted: Record<string, any> = {};
+      try {
+        extracted = JSON.parse(rawText);
+      } catch {
+        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          try {
+            extracted = JSON.parse(jsonMatch[0]);
+          } catch {
+            extracted = {};
+          }
+        }
+      }
+
+      // PASO 2: Identificación determinista del proveedor (CIF exacto -> similitud nombre)
+      const { data: providers } = await supabaseAdmin
+        .from("providers")
+        .select("id, name, legal_name, tax_id, payment_method, payment_terms_days");
+
+      const cifClean = normCif(extracted.supplier_cif);
+      const supName = String(extracted.supplier_name || "").trim();
+      // deno-lint-ignore no-explicit-any
+      let matchedProvider: any = null;
+
+      if (cifClean && Array.isArray(providers)) {
+        matchedProvider = providers.find((p) => normCif(p.tax_id) === cifClean) || null;
+      }
+      if (!matchedProvider && supName && Array.isArray(providers)) {
+        const best = providers
+          .map((p) => ({
+            p,
+            score: Math.max(
+              similarityScore(supName, p.name || ""),
+              similarityScore(supName, p.legal_name || "")
+            ),
+          }))
+          .sort((a, b) => b.score - a.score)[0];
+        if (best && best.score >= 0.45) {
+          matchedProvider = best.p;
+        }
+      }
+
+      const pricesIncludeVat = Boolean(extracted.prices_include_vat);
+      const rawLines = Array.isArray(extracted.lines) ? extracted.lines : [];
+
+      // Preparar líneas con precio neto unitario y total neto sin IVA
+      // deno-lint-ignore no-explicit-any
+      const enrichedLines: any[] = rawLines.map((ln: any, idx: number) => {
+        const qty = Math.max(0.001, Number(ln.quantity ?? 1) || 1);
+        const taxRate = Number.isFinite(Number(ln.tax_rate)) ? Number(ln.tax_rate) : 21;
+        const disc = Math.max(0, Math.min(99, Number(ln.discount_percent ?? 0) || 0));
+        const rawUnit = Number(ln.unit_price ?? 0) || 0;
+        const rawTotal = Number(ln.line_total ?? rawUnit * qty) || rawUnit * qty;
+
+        const grossLine = pricesIncludeVat ? rawTotal : rawTotal * (1 + taxRate / 100);
+        const rawNetLine = pricesIncludeVat ? rawTotal / (1 + taxRate / 100) : rawTotal;
+        // Si rawTotal no traía el descuento aplicado, se respeta discount_percent sobre rawUnit * qty
+        const computedFromUnit = pricesIncludeVat
+          ? (rawUnit * qty * (1 - disc / 100)) / (1 + taxRate / 100)
+          : rawUnit * qty * (1 - disc / 100);
+        const lineTotalNet = round2(rawNetLine > 0 ? rawNetLine : computedFromUnit);
+        const unitPriceNet = round4(qty > 0 ? lineTotalNet / qty : 0);
+
+        return {
+          _idx: idx,
+          raw_description: String(ln.raw_description || "").trim(),
+          normalized_description: normStr(ln.raw_description),
+          supplier_code: ln.supplier_code ? String(ln.supplier_code).trim() : null,
+          ean: ln.ean ? String(ln.ean).trim() : null,
+          quantity: qty,
+          unit_label: ln.unit_label ? String(ln.unit_label).trim() : "ud",
+          unit_price_gross: round4(qty > 0 ? grossLine / qty : 0),
+          line_total_gross: round2(grossLine),
+          discount_percent: disc,
+          tax_rate: taxRate,
+          unit_price_net: unitPriceNet,
+          line_total_net: lineTotalNet,
+          conversion_factor: 1,
+          classification: "general_expense",
+          ingredient_id: null,
+          ingredient_name: null,
+          last_unit_price_net: null,
+          price_variation_pct: null,
+          match_source: "manual",
+          confidence: 0,
+        };
+      });
+
+      // PASO 3: Resolución de productos en 3 niveles
+      // Nivel 1: Memoria exacta (provider_product_mappings) — 0 tokens
+      if (matchedProvider?.id && enrichedLines.length > 0) {
+        const { data: mappings } = await supabaseAdmin
+          .from("provider_product_mappings")
+          .select("supplier_code, normalized_description, ingredient_id, classification, conversion_factor, last_unit_price_net, ingredient:ingredients(id, name, purchase_price)")
+          .eq("provider_id", matchedProvider.id);
+
+        if (Array.isArray(mappings) && mappings.length > 0) {
+          for (const ln of enrichedLines) {
+            const byCode = ln.supplier_code
+              ? mappings.find(
+                  (m) =>
+                    m.supplier_code &&
+                    m.supplier_code.trim().toLowerCase() === ln.supplier_code.toLowerCase()
+                )
+              : null;
+            const byDesc = !byCode
+              ? mappings.find((m) => m.normalized_description === ln.normalized_description)
+              : null;
+            const m = byCode || byDesc;
+            if (m) {
+              // deno-lint-ignore no-explicit-any
+              const ingObj = Array.isArray(m.ingredient) ? m.ingredient[0] : (m.ingredient as any);
+              const refPrice = Number(m.last_unit_price_net || ingObj?.purchase_price || 0);
+              const varPct =
+                refPrice > 0 && ln.unit_price_net > 0
+                  ? round2(((ln.unit_price_net - refPrice) / refPrice) * 100)
+                  : null;
+              ln.classification = m.classification || "ingredient_existing";
+              ln.ingredient_id = m.classification === "general_expense" ? null : m.ingredient_id;
+              ln.ingredient_name = ingObj?.name || null;
+              ln.conversion_factor = Number(m.conversion_factor || 1);
+              ln.last_unit_price_net = refPrice > 0 ? refPrice : null;
+              ln.price_variation_pct = varPct;
+              ln.match_source = "mapping";
+              ln.confidence = byCode ? 0.99 : 0.95;
+            }
+          }
+        }
+      }
+
+      // Nivel 2: Código de barras EAN directo contra public.ingredients.barcode — 0 tokens
+      const unresolvedWithEan = enrichedLines.filter(
+        (ln) => ln.match_source === "manual" && ln.ean
+      );
+      if (unresolvedWithEan.length > 0) {
+        const eanList = Array.from(new Set(unresolvedWithEan.map((ln) => ln.ean)));
+        const { data: byBarcode } = await supabaseAdmin
+          .from("ingredients")
+          .select("id, name, barcode, purchase_price")
+          .in("barcode", eanList);
+
+        if (Array.isArray(byBarcode) && byBarcode.length > 0) {
+          for (const ln of unresolvedWithEan) {
+            const ing = byBarcode.find((x) => x.barcode && x.barcode.trim() === ln.ean);
+            if (ing) {
+              const refPrice = Number(ing.purchase_price || 0);
+              ln.classification = "ingredient_existing";
+              ln.ingredient_id = ing.id;
+              ln.ingredient_name = ing.name;
+              ln.last_unit_price_net = refPrice > 0 ? refPrice : null;
+              ln.price_variation_pct =
+                refPrice > 0 && ln.unit_price_net > 0
+                  ? round2(((ln.unit_price_net - refPrice) / refPrice) * 100)
+                  : null;
+              ln.match_source = "ean";
+              ln.confidence = 0.98;
+            }
+          }
+        }
+      }
+
+      // Nivel 3: Deducción semántica acotada con Nana (SOLO líneas pendientes)
+      const pendingNanaLines = enrichedLines.filter((ln) => ln.match_source === "manual");
+      if (pendingNanaLines.length > 0) {
+        // Acotar catálogo al proveedor actual (nunca toda la BD)
+        let candidateQuery = supabaseAdmin
+          .from("ingredients")
+          .select("id, name, purchase_price, calculation_type, purchase_format");
+        if (matchedProvider?.id) {
+          candidateQuery = candidateQuery.eq("provider_id", matchedProvider.id).limit(120);
+        } else {
+          candidateQuery = candidateQuery.limit(60);
+        }
+        const { data: candidateIngredients } = await candidateQuery;
+
+        const compactCandidates = (candidateIngredients || []).map((c) => ({
+          id: c.id,
+          name: c.name,
+          unit: c.calculation_type === "unidad" ? "ud" : "g/ml",
+          format: c.purchase_format,
+        }));
+
+        try {
+          const matchPrompt = `Asigna cada línea de factura al ingrediente más probable de la lista de candidatos.
+Si es menaje, equipamiento, electrodoméstico (ej. olla arrocera, cuchillo, limpieza, papel) o gasto no inventariable, usa classification="general_expense".
+Si parece comida/bebida nueva que NO está en la lista de candidatos, usa classification="ingredient_new".
+Solo usa "ingredient_existing" con ingredient_id si hay coincidencia razonable.
+
+CANDIDATOS DEL PROVEEDOR:
+${JSON.stringify(compactCandidates)}
+
+LÍNEAS A CLASIFICAR:
+${JSON.stringify(
+  pendingNanaLines.map((l) => ({
+    idx: l._idx,
+    desc: l.raw_description,
+    unit: l.unit_label,
+    qty: l.quantity,
+  }))
+)}
+
+Devuelve ÚNICAMENTE un JSON válido:
+{ "matches": [ { "idx": 0, "classification": "ingredient_existing|ingredient_new|general_expense", "ingredient_id": "uuid o null", "conversion_factor": 1, "confidence": 0.0 } ] }`;
+
+          const mRes = await callGemini({
+            contents: [{ role: "user", parts: [{ text: matchPrompt }] }],
+            generationConfig: {
+              temperature: 0.05,
+              maxOutputTokens: 1200,
+              responseMimeType: "application/json",
+            },
+          });
+          const mRaw = mRes?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+          const mJson = JSON.parse(mRaw);
+          for (const item of Array.isArray(mJson.matches) ? mJson.matches : []) {
+            const target = enrichedLines.find((l) => l._idx === item.idx);
+            if (!target) continue;
+            const validCls = ["ingredient_existing", "ingredient_new", "general_expense"].includes(
+              item.classification
+            )
+              ? item.classification
+              : "general_expense";
+            const ingObj =
+              validCls === "ingredient_existing" && item.ingredient_id
+                ? (candidateIngredients || []).find((c) => c.id === item.ingredient_id)
+                : null;
+            target.classification = ingObj ? "ingredient_existing" : validCls === "ingredient_existing" ? "ingredient_new" : validCls;
+            target.ingredient_id = ingObj?.id || null;
+            target.ingredient_name = ingObj?.name || null;
+            target.conversion_factor = Math.max(0.0001, Number(item.conversion_factor || 1) || 1);
+            target.match_source = "nana";
+            target.confidence = Number(item.confidence || 0.7);
+            if (ingObj && Number(ingObj.purchase_price || 0) > 0 && target.unit_price_net > 0) {
+              const refPrice = Number(ingObj.purchase_price);
+              target.last_unit_price_net = refPrice;
+              target.price_variation_pct = round2(
+                ((target.unit_price_net - refPrice) / refPrice) * 100
+              );
+            }
+          }
+        } catch (nanaErr) {
+          console.warn("[parse_invoice_hybrid] Nivel 3 semantic match falló:", nanaErr);
+        }
+      }
+
+      // PASO 4: Guardarraíles matemáticos y detección de duplicados
+      const taxBreakdown = Array.isArray(extracted.tax_breakdown) ? extracted.tax_breakdown : [];
+      const sumVatFromBreakdown = taxBreakdown.reduce(
+        (s: number, t: { vat?: number }) => s + (Number(t?.vat) || 0),
+        0
+      );
+      const sumBaseFromLines = round2(
+        enrichedLines.reduce((s, ln) => s + Number(ln.line_total_net || 0), 0)
+      );
+      const sumGrossFromLines = round2(
+        enrichedLines.reduce((s, ln) => s + Number(ln.line_total_gross || 0), 0)
+      );
+
+      const subtotalNet = round2(
+        Number(extracted.subtotal_net ?? sumBaseFromLines) || sumBaseFromLines
+      );
+      const totalGross = round2(
+        Number(extracted.total_gross ?? sumGrossFromLines) || sumGrossFromLines
+      );
+      const totalVat = round2(
+        taxBreakdown.length > 0 ? sumVatFromBreakdown : Math.max(0, totalGross - subtotalNet)
+      );
+      const mathDiff = round2(subtotalNet + totalVat - totalGross);
+      const mathOk = Math.abs(mathDiff) <= 0.02;
+
+      const invNumber = String(extracted.invoice_number || "").trim();
+      let isDuplicate = false;
+      if (matchedProvider?.id && invNumber) {
+        const { data: dupRow } = await supabaseAdmin
+          .from("supplier_invoices")
+          .select("id")
+          .eq("supplier_id", matchedProvider.id)
+          .ilike("invoice_number", invNumber)
+          .maybeSingle();
+        isDuplicate = Boolean(dupRow?.id);
+      }
+
+      return jsonResponse({
+        ok: true,
+        header: {
+          supplier_cif: cifClean || null,
+          supplier_name: supName,
+          document_type: ["factura", "albaran", "ticket"].includes(extracted.document_type)
+            ? extracted.document_type
+            : "factura",
+          invoice_number: invNumber,
+          issue_date: extracted.issue_date || null,
+          prices_include_vat: pricesIncludeVat,
+          subtotal_net: subtotalNet,
+          tax_breakdown: taxBreakdown,
+          total_vat: totalVat,
+          total_gross: totalGross,
+          math_ok: mathOk,
+          math_diff: mathDiff,
+          is_duplicate: isDuplicate,
+        },
+        matched_provider: matchedProvider || null,
+        suggested_new_provider: matchedProvider
+          ? null
+          : {
+              name: supName,
+              legal_name: supName,
+              tax_id: cifClean || null,
+            },
+        lines: enrichedLines,
+      });
+    }
+
     // ── RECOPILAR IMÁGENES ───────────────────────────────────────────────────
     const imgList: string[] = [];
     if (typeof imageBase64 === "string" && imageBase64.trim()) imgList.push(imageBase64.trim());

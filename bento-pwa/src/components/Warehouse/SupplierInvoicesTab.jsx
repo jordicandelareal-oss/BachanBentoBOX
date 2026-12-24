@@ -18,13 +18,11 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useStaffSession } from '../../hooks/useStaffSession';
+import { useAppSettings } from '../../hooks/useAppSettings';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { canUseNana } from '../../lib/staffPermissions';
-import { scanSupplierInvoiceWithNana } from '../../lib/geminiClient';
+import { parseInvoiceHybridWithNana } from '../../lib/geminiClient';
 import { compressImage, blobToBase64 } from '../../lib/imageUtils';
-import { extractPdfTextLines } from '../../lib/invoiceTemplates/pdfTextExtractor';
-import { parseInvoiceWithTemplate } from '../../lib/invoiceTemplates/registry';
-import { WEIGHT_UNIT_ID, PIECE_UNIT_ID, normalizeText } from '../../utils/externalCatalogParser';
 import InvoiceCalendarView from './InvoiceCalendarView';
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
@@ -68,17 +66,22 @@ const EMPTY_FORM = {
   payment_method: 'transferencia',
   attachment_url: '',
   attachment_name: '',
+  storage_path: '',
   supplier_tax_id: '',
-  template_key: '',
+  prices_include_vat: false,
+  tax_breakdown: [],
+  parsed_by_nana: false,
   pdf_totals_balanced: null,
   notes: '',
 };
 
 export default function SupplierInvoicesTab({ providers = [] }) {
   const { activeStaff, permissions } = useStaffSession();
+  const { businessConfig } = useAppSettings();
   const { t } = useLanguage();
   const canViewPrices = Boolean(permissions?.can_view_costs);
   const nanaAllowed = canUseNana(activeStaff);
+  const priceSurgeThresholdPct = Number(businessConfig?.priceSurgeThresholdPct ?? 5);
 
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -108,6 +111,10 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   const [readingPdf, setReadingPdf] = useState(false);
   const [pdfNotice, setPdfNotice] = useState(''); // error o aviso visible en modal
   const [pdfDebugSnippet, setPdfDebugSnippet] = useState('');
+  const [isDuplicateWarning, setIsDuplicateWarning] = useState(false);
+  const [mathDiffInfo, setMathDiffInfo] = useState(null); // { ok, diff }
+  const [suggestedNewProvider, setSuggestedNewProvider] = useState(null);
+  const [summaryToast, setSummaryToast] = useState('');
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -209,6 +216,9 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     setPdfNotice('');
     setPdfDebugSnippet('');
     setReadingPdf(false);
+    setIsDuplicateWarning(false);
+    setMathDiffInfo(null);
+    setSuggestedNewProvider(null);
     setForm({ ...EMPTY_FORM, issue_date: todayIso });
     setModalOpen(true);
   };
@@ -309,6 +319,70 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     }));
   };
 
+  const runHybridParse = async (base64, mimeType) => {
+    if (!nanaAllowed || !base64) return;
+    setReadingPdf(true);
+    setScanningAi(true);
+    setPdfNotice('');
+    setDetectedTemplateBadge('');
+    setIsDuplicateWarning(false);
+    setMathDiffInfo(null);
+    setSuggestedNewProvider(null);
+    try {
+      const res = await parseInvoiceHybridWithNana({
+        staffId: activeStaff?.id,
+        fileBase64: base64,
+        mimeType,
+      });
+      const h = res?.header || {};
+      const mp = res?.matched_provider || null;
+      const docType = ['factura', 'albaran', 'ticket'].includes(h.document_type)
+        ? h.document_type
+        : 'factura';
+      setForm((prev) => ({
+        ...prev,
+        document_type: docType === 'albaran' ? 'albaran' : 'factura',
+        supplier_id: mp?.id || '',
+        supplier_name: mp?.name || h.supplier_name || prev.supplier_name,
+        supplier_tax_id: h.supplier_cif || mp?.tax_id || '',
+        invoice_number: h.invoice_number || prev.invoice_number,
+        issue_date: h.issue_date || prev.issue_date,
+        payment_method: mapProviderPaymentMethod(mp?.payment_method) || prev.payment_method,
+        base_amount: Number(h.subtotal_net || 0).toFixed(2),
+        vat_rate: String(h.tax_breakdown?.[0]?.rate ?? (h.subtotal_net > 0 ? Math.round((h.total_vat / h.subtotal_net) * 100) : 21)),
+        vat_amount: Number(h.total_vat || 0).toFixed(2),
+        total_amount: Number(h.total_gross || 0).toFixed(2),
+        prices_include_vat: Boolean(h.prices_include_vat),
+        tax_breakdown: Array.isArray(h.tax_breakdown) ? h.tax_breakdown : [],
+        parsed_by_nana: true,
+        pdf_totals_balanced: Boolean(h.math_ok),
+      }));
+      setIsDuplicateWarning(Boolean(h.is_duplicate));
+      setMathDiffInfo({ ok: Boolean(h.math_ok), diff: Number(h.math_diff || 0) });
+      setSuggestedNewProvider(res?.suggested_new_provider || null);
+      setDetectedTemplateBadge(
+        mp ? `Nana IA · Proveedor reconocido: ${mp.name}` : 'Nana IA · Lectura completada (revisa proveedor y líneas)'
+      );
+      setInvoiceItems(
+        (res?.lines || []).map((ln, idx) => ({
+          ...ln,
+          description: ln.raw_description || '',
+          vat_rate: ln.tax_rate ?? 21,
+          _key: `nana-${idx}-${Date.now()}`,
+          new_category_id: '',
+          new_unit: ['kg', 'g', 'l', 'ml'].includes(String(ln.unit_label || '').toLowerCase()) ? 'KG' : 'UD',
+          new_waste: '0',
+        }))
+      );
+    } catch (err) {
+      console.error('[parse_invoice_hybrid]', err);
+      setPdfNotice(`Error leyendo con Nana IA: ${err?.message || err}. Puedes completar los campos manualmente.`);
+    } finally {
+      setReadingPdf(false);
+      setScanningAi(false);
+    }
+  };
+
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -320,87 +394,35 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       let mimeType = file.type || 'application/octet-stream';
       const isPdf = mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
-      // 1. Detección determinista por plantilla PDF (sin Nana IA) — antes de subir para respuesta instantánea
-      if (isPdf) {
-        setReadingPdf(true);
-        setPdfNotice('');
-        setPdfDebugSnippet('');
-        setDetectedTemplateBadge('');
-        try {
-          const text = await extractPdfTextLines(file);
-          const cleanLen = String(text || '').trim().length;
-          const parsed = cleanLen > 0 ? parseInvoiceWithTemplate(text) : null;
-          if (parsed) {
-            const matchedProv = providers.find(
-              (p) =>
-                (parsed.provider_tax_id && String(p.tax_id || '').toUpperCase() === parsed.provider_tax_id.toUpperCase()) ||
-                normalizeText(p.name) === normalizeText(parsed.provider_name)
-            );
-            setDetectedTemplateBadge(parsed.badgeLabel || `Plantilla detectada: ${parsed.provider_name}`);
-            setForm((prev) => ({
-              ...prev,
-              document_type: parsed.document_type || 'factura',
-              supplier_id: matchedProv?.id || prev.supplier_id,
-              supplier_name: matchedProv?.name || parsed.provider_name || prev.supplier_name,
-              supplier_tax_id: parsed.provider_tax_id || '',
-              template_key: parsed.template_key || '',
-              pdf_totals_balanced: parsed.pdf_totals_balanced,
-              invoice_number: parsed.invoice_number || prev.invoice_number,
-              issue_date: parsed.issue_date || prev.issue_date,
-              payment_method: mapProviderPaymentMethod(matchedProv?.payment_method) || parsed.payment_method || prev.payment_method,
-              base_amount: Number(parsed.base_amount || 0).toFixed(2),
-              vat_rate: String(parsed.vat_rate ?? 21),
-              vat_amount: Number(parsed.vat_amount || 0).toFixed(2),
-              total_amount: Number(parsed.total_amount || 0).toFixed(2),
-            }));
-            setInvoiceItems(
-              (parsed.items || []).map((it, idx) => ({
-                ...it,
-                _key: `pdf-${idx}-${Date.now()}`,
-                new_category_id: '',
-                new_unit: 'UD',
-                new_waste: '0',
-              }))
-            );
-          } else if (cleanLen < 20) {
-            setInvoiceItems([]);
-            setPdfNotice('Este PDF parece ser una imagen escaneada (sin capa de texto seleccionable). Pulsa «Intentar lectura con IA» para leerlo con visión, o completa los campos manualmente.');
-          } else {
-            setInvoiceItems([]);
-            setPdfDebugSnippet(String(text || '').slice(0, 600));
-            setPdfNotice('PDF adjuntado con texto pero sin plantilla automática reconocida. Puedes completar los campos manualmente o pulsar «Intentar lectura con IA».');
-          }
-        } catch (pdfErr) {
-          console.error('[InvoicePDF] Error extrayendo texto con pdf.js:', pdfErr);
-          setDetectedTemplateBadge('');
-          setInvoiceItems([]);
-          setPdfNotice(`No se pudo extraer texto automático del PDF: ${pdfErr?.message || pdfErr}. Puedes rellenar los datos manualmente o pulsar «Intentar lectura con IA».`);
-        } finally {
-          setReadingPdf(false);
-        }
+      if (!isPdf && mimeType.startsWith('image/')) {
+        uploadBlob = await compressImage(file, 1500, 0.86);
+        mimeType = 'image/jpeg';
+      } else if (isPdf) {
+        mimeType = 'application/pdf';
       }
 
-      if (mimeType.startsWith('image/')) {
-        uploadBlob = await compressImage(file);
-        mimeType = 'image/jpeg';
-      }
       const b64 = await blobToBase64(uploadBlob);
       setLocalFileData({ base64: b64, mimeType });
 
       const ext = isPdf ? 'pdf' : 'jpg';
-      const safeName = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      const storagePath = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
       const { error: upErr } = await supabase.storage
         .from('supplier-invoices')
-        .upload(safeName, uploadBlob, { contentType: isPdf ? 'application/pdf' : mimeType, upsert: true });
+        .upload(storagePath, uploadBlob, { contentType: mimeType, upsert: true });
 
       if (upErr) throw upErr;
 
-      const { data: pub } = supabase.storage.from('supplier-invoices').getPublicUrl(safeName);
       setForm((prev) => ({
         ...prev,
-        attachment_url: pub?.publicUrl || '',
+        storage_path: storagePath,
+        attachment_url: '',
         attachment_name: file.name,
       }));
+
+      // Análisis automático universal con Nana IA (solo admin / head_chef)
+      if (nanaAllowed) {
+        await runHybridParse(b64, mimeType);
+      }
     } catch (err) {
       alert('Error subiendo archivo: ' + (err.message || err));
     } finally {
@@ -410,31 +432,52 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
   const handleNanaAutocomplete = async () => {
     if (!nanaAllowed || !localFileData?.base64) return;
-    setScanningAi(true);
+    await runHybridParse(localFileData.base64, localFileData.mimeType);
+  };
+
+  const handleQuickCreateProvider = async () => {
+    if (!suggestedNewProvider?.name) return;
     try {
-      const res = await scanSupplierInvoiceWithNana({
-        staffId: activeStaff?.id,
-        fileBase64: localFileData.base64,
-        mimeType: localFileData.mimeType,
-      });
-      const ext = res?.extracted || {};
+      const { data, error } = await supabase
+        .from('providers')
+        .insert([{
+          name: suggestedNewProvider.name,
+          legal_name: suggestedNewProvider.legal_name || suggestedNewProvider.name,
+          tax_id: suggestedNewProvider.tax_id || null,
+        }])
+        .select('id, name, tax_id')
+        .single();
+      if (error) throw error;
       setForm((prev) => ({
         ...prev,
-        document_type: ext.document_type === 'albaran' ? 'albaran' : 'factura',
-        supplier_id: res.matched_provider_id || prev.supplier_id,
-        supplier_name: res.matched_provider_name || ext.supplier_name || prev.supplier_name,
-        invoice_number: ext.invoice_number || prev.invoice_number,
-        issue_date: ext.issue_date || prev.issue_date,
-        due_date: ext.due_date || prev.due_date,
-        base_amount: ext.base_amount !== undefined && ext.base_amount !== null ? Number(ext.base_amount).toFixed(2) : prev.base_amount,
-        vat_rate: ext.vat_rate !== undefined && ext.vat_rate !== null ? String(ext.vat_rate) : prev.vat_rate,
-        vat_amount: ext.vat_amount !== undefined && ext.vat_amount !== null ? Number(ext.vat_amount).toFixed(2) : prev.vat_amount,
-        total_amount: ext.total_amount !== undefined && ext.total_amount !== null ? Number(ext.total_amount).toFixed(2) : prev.total_amount,
+        supplier_id: data.id,
+        supplier_name: data.name,
+        supplier_tax_id: data.tax_id || prev.supplier_tax_id,
       }));
+      setSuggestedNewProvider(null);
+      setSummaryToast(`Proveedor "${data.name}" creado correctamente`);
+      setTimeout(() => setSummaryToast(''), 3500);
     } catch (err) {
-      alert('Error leyendo documento con Nana IA: ' + (err.message || err));
-    } finally {
-      setScanningAi(false);
+      alert('No se pudo crear el proveedor: ' + (err?.message || err));
+    }
+  };
+
+  const openAttachment = async (inv) => {
+    try {
+      if (inv.storage_path) {
+        const { data, error } = await supabase.storage
+          .from('supplier-invoices')
+          .createSignedUrl(inv.storage_path, 3600);
+        if (!error && data?.signedUrl) {
+          window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+          return;
+        }
+      }
+      if (inv.attachment_url) {
+        window.open(inv.attachment_url, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      alert('No se pudo abrir el archivo: ' + (err?.message || err));
     }
   };
 
@@ -449,10 +492,12 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
     setSaving(true);
     try {
-      const payload = {
+      const invoicePayload = {
+        id: form.id || null,
         document_type: form.document_type,
         supplier_id: form.supplier_id || null,
         supplier_name: resolvedName,
+        supplier_tax_id: form.supplier_tax_id || provObj?.tax_id || null,
         invoice_number: form.invoice_number.trim(),
         issue_date: form.issue_date || todayIso,
         due_date: form.due_date || null,
@@ -464,93 +509,55 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         payment_method: form.payment_method,
         attachment_url: form.attachment_url || null,
         attachment_name: form.attachment_name || null,
-        supplier_tax_id: form.supplier_tax_id || provObj?.tax_id || null,
-        template_key: form.template_key || null,
+        storage_path: form.storage_path || null,
+        prices_include_vat: Boolean(form.prices_include_vat),
+        tax_breakdown: Array.isArray(form.tax_breakdown) ? form.tax_breakdown : [],
+        parsed_by_nana: Boolean(form.parsed_by_nana),
         pdf_totals_balanced:
           form.pdf_totals_balanced === null || form.pdf_totals_balanced === undefined
             ? null
             : Boolean(form.pdf_totals_balanced),
         notes: form.notes || null,
-        updated_at: new Date().toISOString(),
       };
 
+      const linesPayload = invoiceItems.map((it) => ({
+        description: it.description,
+        quantity: Number(it.quantity || 1),
+        unit_price_gross: it.unit_price_gross ?? null,
+        line_total_gross: it.line_total_gross ?? null,
+        vat_rate: Number(it.vat_rate ?? 21),
+        unit_price_net: Number(it.unit_price_net || 0),
+        line_total_net: Number(it.line_total_net || 0),
+        classification: it.classification || 'general_expense',
+        ingredient_id: it.ingredient_id || null,
+        supplier_code: it.supplier_code || null,
+        ean: it.ean || null,
+        discount_percent: Number(it.discount_percent || 0),
+        unit_label: it.unit_label || 'ud',
+        conversion_factor: Number(it.conversion_factor || 1),
+        match_source: it.match_source || 'manual',
+        confidence: it.confidence ?? null,
+        new_category_id: it.new_category_id || null,
+        new_unit: it.new_unit || 'UD',
+        new_waste: Number(it.new_waste || 0),
+      }));
+
       let savedId = form.id;
-      if (form.id) {
-        const { error } = await supabase.from('supplier_invoices').update(payload).eq('id', form.id);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase.from('supplier_invoices').insert([payload]).select('id').single();
-        if (error) throw error;
-        savedId = data?.id;
-      }
+      let summaryMsg = 'Documento guardado correctamente';
 
-      // Guardar líneas clasificadas (si provienen de plantilla PDF) y aplicar stock/precios solo a insumos
-      if (savedId && invoiceItems.length > 0) {
-        const dbItems = [];
-        for (let idx = 0; idx < invoiceItems.length; idx += 1) {
-          const it = invoiceItems[idx];
-          let resolvedIngId = it.ingredient_id || null;
-
-          if (it.classification === 'ingredient_existing' && resolvedIngId) {
-            const existing = ingredientsList.find((x) => x.id === resolvedIngId);
-            if (existing) {
-              const nextStock = Number(existing.stock || 0) + Number(it.quantity || 0);
-              await supabase
-                .from('ingredients')
-                .update({
-                  purchase_price: Number(it.unit_price_net || 0),
-                  stock: nextStock,
-                  ...(form.supplier_id ? { provider_id: form.supplier_id, provider: resolvedName } : {}),
-                })
-                .eq('id', resolvedIngId);
-            }
-          } else if (it.classification === 'ingredient_new') {
-            const isUnit = (it.new_unit || 'UD') === 'UD';
-            const { data: createdIng, error: insIngErr } = await supabase
-              .from('ingredients')
-              .insert([
-                {
-                  name: it.description.trim(),
-                  category_id: it.new_category_id || null,
-                  provider_id: form.supplier_id || null,
-                  provider: resolvedName || null,
-                  purchase_price: Number(it.unit_price_net || 0),
-                  purchase_format: isUnit ? 1 : 1000,
-                  calculation_type: isUnit ? 'unidad' : 'peso',
-                  unit_id: isUnit ? PIECE_UNIT_ID : WEIGHT_UNIT_ID,
-                  waste_percentage: Number(it.new_waste || 0),
-                  stock: Number(it.quantity || 0),
-                  min_stock: 0,
-                  max_stock: 0,
-                  stock_mode: 'auto',
-                  allergens: [],
-                  allergens_reviewed: false,
-                },
-              ])
-              .select('id')
-              .single();
-            if (!insIngErr && createdIng?.id) {
-              resolvedIngId = createdIng.id;
-            }
-          }
-
-          dbItems.push({
-            invoice_id: savedId,
-            line_order: idx,
-            description: it.description,
-            quantity: Number(it.quantity || 1),
-            unit_price_gross: it.unit_price_gross ?? null,
-            line_total_gross: it.line_total_gross ?? null,
-            vat_rate: Number(it.vat_rate ?? 21),
-            unit_price_net: Number(it.unit_price_net || 0),
-            line_total_net: Number(it.line_total_net || 0),
-            classification: it.classification || 'general_expense',
-            ingredient_id: resolvedIngId,
-          });
+      if (nanaAllowed && activeStaff?.id) {
+        const { data: rpcData, error: rpcErr } = await supabase.rpc('confirm_supplier_invoice', {
+          p_staff_id: activeStaff.id,
+          p_invoice: invoicePayload,
+          p_lines: linesPayload,
+        });
+        if (rpcErr) throw rpcErr;
+        savedId = rpcData?.invoice_id || savedId;
+        if (linesPayload.length > 0) {
+          summaryMsg = `Confirmado · Actualizados: ${rpcData?.updated_count || 0} · Nuevos: ${rpcData?.created_count || 0} · Gastos: ${rpcData?.expense_count || 0}`;
         }
-
-        await supabase.from('supplier_invoice_items').delete().eq('invoice_id', savedId);
-        await supabase.from('supplier_invoice_items').insert(dbItems);
+      } else {
+        throw new Error('Acceso restringido: solo Administrador o Jefe de Cocina pueden confirmar facturas.');
       }
 
       if (consolidatingIds.length > 0 && savedId) {
@@ -564,7 +571,12 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
       setDetectedTemplateBadge('');
       setInvoiceItems([]);
+      setIsDuplicateWarning(false);
+      setMathDiffInfo(null);
+      setSuggestedNewProvider(null);
       setModalOpen(false);
+      setSummaryToast(summaryMsg);
+      setTimeout(() => setSummaryToast(''), 4500);
       Promise.resolve(supabase.rpc('trigger_manual_sheets_sync', { p_mode: 'drain' })).catch(() => {});
       await fetchInvoices();
     } catch (err) {
@@ -896,16 +908,16 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                         </button>
                       </td>
                       <td style={{ padding: '11px 12px' }}>
-                        {inv.attachment_url ? (
-                          <a
-                            href={inv.attachment_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0284c7', fontWeight: 700, textDecoration: 'none' }}
+                        {inv.storage_path || inv.attachment_url ? (
+                          <button
+                            type="button"
+                            onClick={() => openAttachment(inv)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0284c7', fontWeight: 700, padding: 0 }}
+                            title="Ver PDF / Foto original"
                           >
                             <FileText size={15} />
                             <ExternalLink size={12} />
-                          </a>
+                          </button>
                         ) : (
                           <span style={{ color: '#cbd5e1' }}>—</span>
                         )}
@@ -1083,47 +1095,155 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                     fontWeight: 800,
                   }}
                 >
-                  <span>✅ {detectedTemplateBadge}</span>
-                  {form.pdf_totals_balanced !== null && (
+                  <span>{detectedTemplateBadge}</span>
+                  {mathDiffInfo && (
                     <span
                       style={{
-                        padding: '2px 8px',
+                        padding: '2px 9px',
                         borderRadius: '999px',
                         fontSize: '0.72rem',
-                        background: form.pdf_totals_balanced ? '#dcfce7' : '#fef3c7',
-                        color: form.pdf_totals_balanced ? '#166534' : '#92400e',
+                        background: mathDiffInfo.ok ? '#dcfce7' : '#fef3c7',
+                        color: mathDiffInfo.ok ? '#166534' : '#92400e',
                       }}
                     >
-                      {form.pdf_totals_balanced ? 'Cuadre fiscal exacto' : 'Revisar cuadre'}
+                      {mathDiffInfo.ok
+                        ? '🟢 Cuadre OK'
+                        : `🟡 Revisar diferencia (${mathDiffInfo.diff.toFixed(2)} €)`}
                     </span>
                   )}
                 </div>
               )}
 
+              {isDuplicateWarning && (
+                <div style={{ padding: '10px 14px', borderRadius: '12px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.82rem', fontWeight: 800 }}>
+                  ⚠️ Posible factura duplicada: ya existe este número de documento para el proveedor seleccionado.
+                </div>
+              )}
+
+              {suggestedNewProvider && !form.supplier_id && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '10px 14px', borderRadius: '12px', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '0.8rem' }}>
+                  <span>
+                    Proveedor no registrado: <strong>{suggestedNewProvider.name}</strong>
+                    {suggestedNewProvider.tax_id ? ` (${suggestedNewProvider.tax_id})` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleQuickCreateProvider}
+                    style={{ padding: '6px 12px', borderRadius: '8px', border: 'none', background: '#0f172a', color: '#fff', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer' }}
+                  >
+                    + Alta rápida proveedor
+                  </button>
+                </div>
+              )}
+
               {invoiceItems.length > 0 && (
                 <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
-                  <div style={{ padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a' }}>
-                    Desglose de líneas detectadas (precios convertidos a NETO sin IVA)
+                  <div style={{ padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                    <span>Validación semáforo de líneas (precios NETOS sin IVA)</span>
+                    <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>
+                      🟢 Memoria/EAN OK · 🟡 Revisar nuevo, Nana, gasto o +{priceSurgeThresholdPct}%
+                    </span>
                   </div>
                   <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
                       <thead>
                         <tr style={{ background: '#f8fafc', textAlign: 'left', color: '#475569' }}>
-                          <th style={{ padding: '7px 10px' }}>Descripción</th>
-                          <th style={{ padding: '7px 8px' }}>Ud.</th>
-                          <th style={{ padding: '7px 8px' }}>Neto s/IVA</th>
-                          <th style={{ padding: '7px 8px' }}>IVA</th>
-                          <th style={{ padding: '7px 10px' }}>Clasificación</th>
+                          <th style={{ padding: '7px 6px', width: '28px' }}>●</th>
+                          <th style={{ padding: '7px 8px' }}>Descripción / Origen</th>
+                          <th style={{ padding: '7px 6px' }}>Cant.</th>
+                          <th style={{ padding: '7px 6px' }}>Factor</th>
+                          <th style={{ padding: '7px 6px' }}>Neto u.</th>
+                          <th style={{ padding: '7px 8px' }}>Clasificación</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {invoiceItems.map((it) => (
-                          <tr key={it._key} style={{ borderTop: '1px solid #f1f5f9' }}>
-                            <td style={{ padding: '8px 10px', fontWeight: 700 }}>{it.description}</td>
-                            <td style={{ padding: '8px 8px' }}>{it.quantity}</td>
-                            <td style={{ padding: '8px 8px', fontWeight: 800 }}>{fmtEur(it.line_total_net)}</td>
-                            <td style={{ padding: '8px 8px' }}>{it.vat_rate}%</td>
-                            <td style={{ padding: '8px 10px', minWidth: '210px' }}>
+                        {invoiceItems.map((it) => {
+                          const hasSurge =
+                            it.price_variation_pct !== null &&
+                            it.price_variation_pct !== undefined &&
+                            Number(it.price_variation_pct) >= priceSurgeThresholdPct;
+                          const isGreen =
+                            (it.match_source === 'mapping' || it.match_source === 'ean') &&
+                            it.classification === 'ingredient_existing' &&
+                            !hasSurge;
+                          return (
+                          <tr key={it._key} style={{ borderTop: '1px solid #f1f5f9', background: isGreen ? '#f0fdf4' : '#fffbeb' }}>
+                            <td style={{ padding: '8px 6px', textAlign: 'center', fontSize: '0.85rem' }}>
+                              {isGreen ? '🟢' : '🟡'}
+                            </td>
+                            <td style={{ padding: '8px 8px', fontWeight: 700 }}>
+                              <div>{it.description}</div>
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '2px', fontSize: '0.68rem', fontWeight: 600, color: '#64748b' }}>
+                                <span>
+                                  {it.match_source === 'mapping'
+                                    ? 'Memoria'
+                                    : it.match_source === 'ean'
+                                      ? 'EAN'
+                                      : it.match_source === 'nana'
+                                        ? 'Nana IA'
+                                        : 'Manual'}
+                                </span>
+                                {hasSurge && (
+                                  <span style={{ color: '#b91c1c', fontWeight: 800 }}>
+                                    ▲ +{Number(it.price_variation_pct).toFixed(1).replace('.', ',')}%
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td style={{ padding: '6px' }}>
+                              <input
+                                type="number"
+                                step="any"
+                                value={it.quantity}
+                                onChange={(e) => {
+                                  const q = parseFloat(e.target.value) || 0;
+                                  setInvoiceItems((prev) =>
+                                    prev.map((row) =>
+                                      row._key === it._key
+                                        ? { ...row, quantity: q, line_total_net: Number((q * Number(row.unit_price_net || 0)).toFixed(2)) }
+                                        : row
+                                    )
+                                  );
+                                }}
+                                style={{ width: '54px', padding: '4px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
+                              />
+                            </td>
+                            <td style={{ padding: '6px' }}>
+                              <input
+                                type="number"
+                                step="any"
+                                value={it.conversion_factor ?? 1}
+                                onChange={(e) => {
+                                  const cf = parseFloat(e.target.value) || 1;
+                                  setInvoiceItems((prev) =>
+                                    prev.map((row) =>
+                                      row._key === it._key ? { ...row, conversion_factor: cf } : row
+                                    )
+                                  );
+                                }}
+                                title="Factor conversión hacia unidad de almacén (ej. 20000 para saco 20kg)"
+                                style={{ width: '62px', padding: '4px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
+                              />
+                            </td>
+                            <td style={{ padding: '6px' }}>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={it.unit_price_net}
+                                onChange={(e) => {
+                                  const up = parseFloat(e.target.value) || 0;
+                                  setInvoiceItems((prev) =>
+                                    prev.map((row) =>
+                                      row._key === it._key
+                                        ? { ...row, unit_price_net: up, line_total_net: Number((Number(row.quantity || 1) * up).toFixed(2)) }
+                                        : row
+                                    )
+                                  );
+                                }}
+                                style={{ width: '68px', padding: '4px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem', fontWeight: 700 }}
+                              />
+                            </td>
+                            <td style={{ padding: '8px 8px', minWidth: '185px' }}>
                               <select
                                 value={it.classification}
                                 onChange={(e) => {
@@ -1136,8 +1256,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                 }}
                                 style={{ width: '100%', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.76rem' }}
                               >
-                                <option value="general_expense">Gasto general / Equipamiento</option>
-                                <option value="ingredient_existing">Vincular a insumo existente</option>
+                                <option value="general_expense">Gasto general / No inventariable</option>
+                                <option value="ingredient_existing">Insumo existente</option>
                                 <option value="ingredient_new">Crear insumo nuevo</option>
                               </select>
                               {it.classification === 'ingredient_existing' && (
@@ -1197,7 +1317,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                               )}
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1368,13 +1489,37 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                 </button>
                 <button type="submit" disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 18px', borderRadius: '10px', border: 'none', background: '#0f172a', color: '#fff', fontWeight: 800 }}>
                   {saving ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-                  <span>Guardar Documento</span>
+                  <span>Confirmar y actualizar almacén</span>
                 </button>
               </div>
             </form>
           </div>
         </div>,
         document.body
+      )}
+
+      {summaryToast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            zIndex: 10300,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '12px 18px',
+            borderRadius: '14px',
+            background: '#059669',
+            color: '#fff',
+            fontWeight: 800,
+            fontSize: '0.86rem',
+            boxShadow: '0 16px 32px -12px rgba(5, 150, 105, 0.45)',
+          }}
+        >
+          <CheckCircle2 size={16} />
+          <span>{summaryToast}</span>
+        </div>
       )}
     </div>
   );

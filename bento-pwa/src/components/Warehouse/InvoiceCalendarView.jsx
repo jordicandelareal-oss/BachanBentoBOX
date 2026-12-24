@@ -366,11 +366,27 @@ export default function InvoiceCalendarView({ invoices = [], providers = [] }) {
                         </div>
                       )}
 
-                      {inv.attachment_url && (
-                        <a
-                          href={inv.attachment_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                      {(inv.storage_path || inv.attachment_url) && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              if (inv.storage_path) {
+                                const { data, error } = await supabase.storage
+                                  .from('supplier-invoices')
+                                  .createSignedUrl(inv.storage_path, 3600);
+                                if (!error && data?.signedUrl) {
+                                  window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+                                  return;
+                                }
+                              }
+                              if (inv.attachment_url) {
+                                window.open(inv.attachment_url, '_blank', 'noopener,noreferrer');
+                              }
+                            } catch (err) {
+                              alert('No se pudo abrir el documento: ' + (err?.message || err));
+                            }
+                          }}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -383,13 +399,13 @@ export default function InvoiceCalendarView({ invoices = [], providers = [] }) {
                             color: '#0f172a',
                             fontWeight: 700,
                             fontSize: '0.82rem',
-                            textDecoration: 'none',
+                            cursor: 'pointer',
                           }}
                         >
                           <FileText size={15} />
                           <span>Abrir / descargar PDF original</span>
                           <ExternalLink size={13} />
-                        </a>
+                        </button>
                       )}
                     </div>
                   );

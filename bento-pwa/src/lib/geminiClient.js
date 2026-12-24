@@ -89,6 +89,18 @@ export async function executeNanaAction({ staffId, action }) {
 }
 
 /**
+ * Motor Híbrido Universal de Facturas y Albaranes con Nana IA (PDF o imagen).
+ */
+export async function parseInvoiceHybridWithNana({ staffId, fileBase64, mimeType }) {
+  return await invokeNana({
+    mode: 'parse_invoice_hybrid',
+    staffId,
+    fileBase64,
+    mimeType,
+  });
+}
+
+/**
  * Traduce nombre y notas de una receta/plato al japonés culinario real.
  */
 export async function translateRecipeToJapanese({ staffId, name, notes = '' }) {
