@@ -45,7 +45,10 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 20px;
+  min-height: 58px;
+  padding: 12px 24px;
+  background: #0b1322;
+  border-bottom: 1px solid rgba(229, 193, 123, 0.14);
   flex-shrink: 0;
 }
 
