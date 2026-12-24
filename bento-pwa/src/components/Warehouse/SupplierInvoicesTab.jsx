@@ -319,8 +319,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     }));
   };
 
-  const runHybridParse = async (base64, mimeType) => {
-    if (!nanaAllowed || !base64) return;
+  const runHybridParse = async ({ base64 = null, storagePath = null, mimeType = 'application/pdf' }) => {
+    if (!nanaAllowed || (!base64 && !storagePath)) return;
     setReadingPdf(true);
     setScanningAi(true);
     setPdfNotice('');
@@ -331,7 +331,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     try {
       const res = await parseInvoiceHybridWithNana({
         staffId: activeStaff?.id,
-        fileBase64: base64,
+        fileBase64: storagePath ? null : base64,
+        storagePath: storagePath || null,
         mimeType,
       });
       const h = res?.header || {};
@@ -401,8 +402,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         mimeType = 'application/pdf';
       }
 
-      const b64 = await blobToBase64(uploadBlob);
-      setLocalFileData({ base64: b64, mimeType });
+      const INLINE_BASE64_LIMIT = 2.5 * 1024 * 1024;
+      const useStorageOnly = uploadBlob.size > INLINE_BASE64_LIMIT;
 
       const ext = isPdf ? 'pdf' : 'jpg';
       const storagePath = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
@@ -412,6 +413,9 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
       if (upErr) throw upErr;
 
+      const b64 = useStorageOnly ? null : await blobToBase64(uploadBlob);
+      setLocalFileData({ base64: b64, storagePath, mimeType });
+
       setForm((prev) => ({
         ...prev,
         storage_path: storagePath,
@@ -420,8 +424,13 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       }));
 
       // Análisis automático universal con Nana IA (solo admin / head_chef)
+      // Para PDFs escaneados (> 2,5 MB), siempre enviamos storagePath para evitar límites HTTP.
       if (nanaAllowed) {
-        await runHybridParse(b64, mimeType);
+        await runHybridParse({
+          base64: b64,
+          storagePath: useStorageOnly ? storagePath : null,
+          mimeType,
+        });
       }
     } catch (err) {
       alert('Error subiendo archivo: ' + (err.message || err));
@@ -431,8 +440,15 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   };
 
   const handleNanaAutocomplete = async () => {
-    if (!nanaAllowed || !localFileData?.base64) return;
-    await runHybridParse(localFileData.base64, localFileData.mimeType);
+    if (!nanaAllowed) return;
+    const storagePath = form.storage_path || localFileData?.storagePath || null;
+    const b64 = localFileData?.base64 || null;
+    if (!b64 && !storagePath) return;
+    await runHybridParse({
+      base64: storagePath ? null : b64,
+      storagePath,
+      mimeType: localFileData?.mimeType || 'application/pdf',
+    });
   };
 
   const handleQuickCreateProvider = async () => {
@@ -1028,7 +1044,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                 {nanaAllowed && (
                   <button
                     type="button"
-                    disabled={!localFileData?.base64 || scanningAi}
+                    disabled={(!localFileData?.base64 && !form.storage_path) || scanningAi}
                     onClick={handleNanaAutocomplete}
                     style={{
                       display: 'inline-flex',
@@ -1037,11 +1053,11 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                       padding: '8px 14px',
                       borderRadius: '10px',
                       border: 'none',
-                      background: localFileData?.base64 ? '#0284c7' : '#cbd5e1',
+                      background: localFileData?.base64 || form.storage_path ? '#0284c7' : '#cbd5e1',
                       color: '#fff',
                       fontWeight: 800,
                       fontSize: '0.82rem',
-                      cursor: localFileData?.base64 ? 'pointer' : 'not-allowed',
+                      cursor: localFileData?.base64 || form.storage_path ? 'pointer' : 'not-allowed',
                     }}
                   >
                     {scanningAi ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}

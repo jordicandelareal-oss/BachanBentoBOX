@@ -6,7 +6,20 @@ async function invokeNana(payload) {
   });
 
   if (error) {
-    const msg = error.message || 'Error al conectar con Nana IA.';
+    let detailedMsg = '';
+    try {
+      const ctx = error.context;
+      if (ctx && typeof ctx.json === 'function') {
+        const errJson = await ctx.clone().json();
+        if (errJson?.error) detailedMsg = String(errJson.error);
+      } else if (ctx && typeof ctx.text === 'function') {
+        const errTxt = await ctx.clone().text();
+        if (errTxt) detailedMsg = errTxt.slice(0, 300);
+      }
+    } catch {
+      // ignore context parsing error
+    }
+    const msg = detailedMsg || error.message || 'Error al conectar con Nana IA.';
     throw new Error(msg);
   }
   if (data?.error) {
@@ -90,14 +103,26 @@ export async function executeNanaAction({ staffId, action }) {
 
 /**
  * Motor Híbrido Universal de Facturas y Albaranes con Nana IA (PDF o imagen).
+ * Si se pasa `storagePath` (p. ej. PDFs escaneados > 2,5 MB), la Edge Function
+ * descarga el archivo directamente desde el bucket privado `supplier-invoices`.
  */
-export async function parseInvoiceHybridWithNana({ staffId, fileBase64, mimeType }) {
-  return await invokeNana({
+export async function parseInvoiceHybridWithNana({
+  staffId,
+  fileBase64 = null,
+  storagePath = null,
+  mimeType = 'application/pdf',
+}) {
+  const payload = {
     mode: 'parse_invoice_hybrid',
     staffId,
-    fileBase64,
     mimeType,
-  });
+  };
+  if (storagePath) {
+    payload.storagePath = storagePath;
+  } else if (fileBase64) {
+    payload.fileBase64 = fileBase64;
+  }
+  return await invokeNana(payload);
 }
 
 /**

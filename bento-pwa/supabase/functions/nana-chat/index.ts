@@ -62,13 +62,24 @@ function similarityScore(a: string, b: string): number {
   return inter / Math.max(tokensA.size, tokensB.size);
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
 async function authorizeStaff(
   supabaseAdmin: ReturnType<typeof createClient>,
   authHeader: string | null,
   staffId: string | null | undefined
 ) {
   if (!authHeader) {
-    throw { status: 401, message: "Falta cabecera de autorización." };
+    throw { status: 401, message: "Falta cabecera de autorización o apikey." };
   }
   if (!staffId) {
     throw { status: 403, message: "Operario no identificado. Inicia sesión con tu PIN." };
@@ -712,7 +723,7 @@ async function buildPendingAction(
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { status: 200, headers: corsHeaders });
   }
 
   try {
@@ -721,7 +732,13 @@ serve(async (req) => {
     }
 
     const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-    const body = await req.json();
+    // deno-lint-ignore no-explicit-any
+    let body: Record<string, any> = {};
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ error: "El cuerpo JSON de la petición es inválido o demasiado grande." }, 400);
+    }
     const {
       mode = "chat",
       staffId,
@@ -732,7 +749,8 @@ serve(async (req) => {
       action = null,
     } = body;
 
-    const staff = await authorizeStaff(supabaseAdmin, req.headers.get("Authorization"), staffId);
+    const authToken = req.headers.get("Authorization") || req.headers.get("apikey");
+    const staff = await authorizeStaff(supabaseAdmin, authToken, staffId);
     const activeLang = lang === "ja" ? "ja" : "es";
 
     // ── MODO: EJECUCIÓN CONFIRMADA POR EL USUARIO ────────────────────────────
@@ -986,8 +1004,40 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura:
 
     // ── MODO: MOTOR HÍBRIDO UNIVERSAL DE FACTURAS Y ALBARANES ───────────────
     if (mode === "parse_invoice_hybrid") {
-      const fileBase64 = String(body.fileBase64 || "").trim();
-      const mimeType = String(body.mimeType || "application/pdf").trim();
+      let fileBase64 = String(body.fileBase64 || "").trim();
+      const storagePath = String(body.storagePath || "").trim();
+      let mimeType = String(body.mimeType || "application/pdf").trim();
+
+      if (!fileBase64 && storagePath) {
+        const { data: downloaded, error: dlErr } = await supabaseAdmin.storage
+          .from("supplier-invoices")
+          .download(storagePath);
+        if (dlErr || !downloaded) {
+          return jsonResponse(
+            {
+              error: `No se pudo descargar el archivo desde Storage (${storagePath}): ${dlErr?.message || "archivo no encontrado"}.`,
+            },
+            400
+          );
+        }
+        const buf = await downloaded.arrayBuffer();
+        if (buf.byteLength === 0) {
+          return jsonResponse({ error: "El archivo descargado de Storage está vacío." }, 400);
+        }
+        if (buf.byteLength > 18 * 1024 * 1024) {
+          return jsonResponse(
+            {
+              error: `El archivo (${(buf.byteLength / 1024 / 1024).toFixed(1)} MB) supera el límite de 18 MB para lectura directa con IA. Comprime el PDF o haz una foto de cada página.`,
+            },
+            413
+          );
+        }
+        if (downloaded.type && downloaded.type !== "application/octet-stream") {
+          mimeType = downloaded.type;
+        }
+        fileBase64 = arrayBufferToBase64(buf);
+      }
+
       if (!fileBase64) {
         return jsonResponse({ error: "Adjunta una factura o albarán (PDF o imagen) primero." }, 400);
       }
