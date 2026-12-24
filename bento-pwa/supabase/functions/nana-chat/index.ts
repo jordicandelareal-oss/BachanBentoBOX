@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 const GEMINI_KEY = Deno.env.get("VITE_GEMINI_KEY");
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1066,7 +1066,7 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura:
       const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
       const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 
-      // PASO 1: Extracción Vision-LLM estructurada (gemini-2.5-flash)
+      // PASO 1: Extracción Vision-LLM estructurada (gemini-3.5-flash-lite)
       const hybridPrompt = `Eres un experto contable de hostelería española. Analiza este documento (factura, albarán o ticket de proveedor, en PDF o foto).
 Extrae TODOS los datos fiscales y TODAS las líneas de producto con exactitud.
 Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin markdown ni texto extra):

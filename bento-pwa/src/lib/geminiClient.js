@@ -51,7 +51,7 @@ export async function processCommand({
     return {
       message: json?.message || '',
       pendingActions: Array.isArray(json?.pendingActions) ? json.pendingActions : [],
-      model: json?.model || 'gemini-2.5-flash',
+      model: json?.model || 'gemini-3.5-flash-lite',
     };
   } catch (err) {
     console.error('Error en Nana Chat:', err);
