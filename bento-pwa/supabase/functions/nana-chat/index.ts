@@ -1066,6 +1066,59 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura:
       const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
       const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 
+      const parsePackFactorFromText = (text: unknown, calcType?: string | null): number | null => {
+        const s = String(text || "").toLowerCase().replace(",", ".");
+        if (!s.trim()) return null;
+        if (calcType === "unidad") {
+          const packMatch = s.match(/(?:caja|pack|c\/|x)\s*(\d+(?:\.\d+)?)/i) || s.match(/(\d+(?:\.\d+)?)\s*(?:uds?|unidades|pzs?|piezas)/i);
+          if (packMatch) {
+            const val = Number(packMatch[1]);
+            if (Number.isFinite(val) && val > 0) return Math.round(val * 100) / 100;
+          }
+          return null;
+        }
+        // Peso / volumen -> convertir a gramos / ml
+        const kgMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?|l|litros?)\b/i);
+        if (kgMatch) {
+          const val = Number(kgMatch[1]);
+          if (Number.isFinite(val) && val > 0) return Math.round(val * 1000);
+        }
+        const gMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:g|gr|grs|gramos?|ml)\b/i);
+        if (gMatch) {
+          const val = Number(gMatch[1]);
+          if (Number.isFinite(val) && val > 0) return Math.round(val);
+        }
+        const packMatch = s.match(/(?:caja|pack|c\/|x)\s*(\d+(?:\.\d+)?)/i);
+        if (packMatch && !calcType) {
+          const val = Number(packMatch[1]);
+          if (Number.isFinite(val) && val > 0) return Math.round(val * 100) / 100;
+        }
+        return null;
+      };
+
+      const resolvePackFactor = (
+        detectedFromText: number | null,
+        calcType: string | null | undefined,
+        purchaseFormat: unknown
+      ): number => {
+        if (detectedFromText && detectedFromText > 0) {
+          // Si el insumo es por peso (g), aceptamos gramos/ml directamente
+          if (calcType === "unidad") {
+            return detectedFromText >= 500 ? 1 : detectedFromText;
+          }
+          return detectedFromText;
+        }
+        const fromFormat = parsePackFactorFromText(purchaseFormat, calcType);
+        if (fromFormat && fromFormat > 0) return fromFormat;
+        const rawFmtNum = Number(String(purchaseFormat || "").replace(",", "."));
+        if (Number.isFinite(rawFmtNum) && rawFmtNum > 0) {
+          // En BaChan, purchase_format numérico suele ser en kg (ej. 1 -> 1000 g) para peso
+          if (calcType === "peso" && rawFmtNum <= 50) return Math.round(rawFmtNum * 1000);
+          return rawFmtNum;
+        }
+        return 1;
+      };
+
       // PASO 1: Extracción Vision-LLM estructurada (gemini-3.5-flash-lite)
       const hybridPrompt = `Eres un experto contable de hostelería española. Analiza este documento (factura, albarán o ticket de proveedor, en PDF o foto).
 Extrae TODOS los datos fiscales y TODAS las líneas de producto con exactitud.
@@ -1089,6 +1142,7 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin markdown ni
       "ean": "Código de barras EAN o null",
       "quantity": numero_unidades_o_cantidad,
       "unit_label": "ud | kg | g | l | ml | caja | saco | etc.",
+      "detected_pack_factor": numero_entero_o_null (deducido del texto de la línea: ej. "1KG"->"1000", "20KG"->"20000", "500G"->"500", "1L"->"1000", "CAJA 24"->"24"; null si no menciona peso/volumen/multipack),
       "unit_price": numero_precio_unitario_como_aparece_en_linea,
       "discount_percent": numero_porcentaje_descuento_0_si_no_hay,
       "tax_rate": numero_tipo_iva_ej_4_10_21,
@@ -1179,6 +1233,12 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin markdown ni
         const lineTotalNet = round2(rawNetLine > 0 ? rawNetLine : computedFromUnit);
         const unitPriceNet = round4(qty > 0 ? lineTotalNet / qty : 0);
 
+        const rawDetectedFactor = Number(ln.detected_pack_factor);
+        const textDetectedFactor =
+          Number.isFinite(rawDetectedFactor) && rawDetectedFactor > 0
+            ? rawDetectedFactor
+            : parsePackFactorFromText(ln.raw_description, null);
+
         return {
           _idx: idx,
           raw_description: String(ln.raw_description || "").trim(),
@@ -1187,13 +1247,14 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin markdown ni
           ean: ln.ean ? String(ln.ean).trim() : null,
           quantity: qty,
           unit_label: ln.unit_label ? String(ln.unit_label).trim() : "ud",
+          detected_pack_factor: textDetectedFactor || null,
           unit_price_gross: round4(qty > 0 ? grossLine / qty : 0),
           line_total_gross: round2(grossLine),
           discount_percent: disc,
           tax_rate: taxRate,
           unit_price_net: unitPriceNet,
           line_total_net: lineTotalNet,
-          conversion_factor: 1,
+          conversion_factor: textDetectedFactor && textDetectedFactor > 0 ? textDetectedFactor : 1,
           classification: "general_expense",
           ingredient_id: null,
           ingredient_name: null,
@@ -1254,7 +1315,7 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin markdown ni
         const eanList = Array.from(new Set(unresolvedWithEan.map((ln) => ln.ean)));
         const { data: byBarcode } = await supabaseAdmin
           .from("ingredients")
-          .select("id, name, barcode, purchase_price")
+          .select("id, name, barcode, purchase_price, calculation_type, purchase_format")
           .in("barcode", eanList);
 
         if (Array.isArray(byBarcode) && byBarcode.length > 0) {
@@ -1265,6 +1326,11 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin markdown ni
               ln.classification = "ingredient_existing";
               ln.ingredient_id = ing.id;
               ln.ingredient_name = ing.name;
+              ln.conversion_factor = resolvePackFactor(
+                ln.detected_pack_factor,
+                ing.calculation_type,
+                ing.purchase_format
+              );
               ln.last_unit_price_net = refPrice > 0 ? refPrice : null;
               ln.price_variation_pct =
                 refPrice > 0 && ln.unit_price_net > 0
@@ -1345,7 +1411,20 @@ Devuelve ÚNICAMENTE un JSON válido:
             target.classification = ingObj ? "ingredient_existing" : validCls === "ingredient_existing" ? "ingredient_new" : validCls;
             target.ingredient_id = ingObj?.id || null;
             target.ingredient_name = ingObj?.name || null;
-            target.conversion_factor = Math.max(0.0001, Number(item.conversion_factor || 1) || 1);
+            const llmFactor = Number(item.conversion_factor);
+            const fallbackFactor = ingObj
+              ? resolvePackFactor(
+                  target.detected_pack_factor,
+                  ingObj.calculation_type,
+                  ingObj.purchase_format
+                )
+              : target.detected_pack_factor || 1;
+            target.conversion_factor =
+              fallbackFactor > 1
+                ? fallbackFactor
+                : Number.isFinite(llmFactor) && llmFactor > 1
+                ? llmFactor
+                : fallbackFactor;
             target.match_source = "nana";
             target.confidence = Number(item.confidence || 0.7);
             if (ingObj && Number(ingObj.purchase_price || 0) > 0 && target.unit_price_net > 0) {

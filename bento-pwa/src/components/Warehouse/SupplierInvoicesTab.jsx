@@ -75,6 +75,87 @@ const EMPTY_FORM = {
   notes: '',
 };
 
+const WEIGHT_PACK_OPTIONS = [
+  { value: 1000, label: 'Bolsa / Envase 1 kg (1.000 g)', shortLabel: 'Bolsa 1 kg' },
+  { value: 500, label: 'Envase 500 g', shortLabel: 'Envase 500 g' },
+  { value: 2000, label: 'Envase 2 kg (2.000 g)', shortLabel: 'Envase 2 kg' },
+  { value: 5000, label: 'Saco / Garrafa 5 kg (5.000 g)', shortLabel: 'Saco 5 kg' },
+  { value: 10000, label: 'Saco 10 kg (10.000 g)', shortLabel: 'Saco 10 kg' },
+  { value: 20000, label: 'Saco 20 kg (20.000 g)', shortLabel: 'Saco 20 kg' },
+  { value: 1, label: '1 g (suelto)', shortLabel: '1 g (suelto)' },
+];
+
+const UNIT_PACK_OPTIONS = [
+  { value: 1, label: '1 ud (suelto)', shortLabel: '1 ud (suelto)' },
+  { value: 6, label: 'Pack / Caja 6 uds', shortLabel: 'Caja 6 uds' },
+  { value: 12, label: 'Caja 12 uds', shortLabel: 'Caja 12 uds' },
+  { value: 24, label: 'Caja 24 uds', shortLabel: 'Caja 24 uds' },
+];
+
+function formatPackLabel(factor, isWeight) {
+  const num = Number(factor || 1);
+  const opts = isWeight ? WEIGHT_PACK_OPTIONS : UNIT_PACK_OPTIONS;
+  const hit = opts.find((o) => o.value === num);
+  if (hit) return hit.shortLabel;
+  return isWeight
+    ? `${num.toLocaleString('es-ES', { maximumFractionDigits: 2 })} g`
+    : `${num.toLocaleString('es-ES', { maximumFractionDigits: 2 })} ud`;
+}
+
+function deducePackFactorClient(detectedFromText, calcType, purchaseFormat) {
+  const txtFactor = Number(detectedFromText);
+  if (Number.isFinite(txtFactor) && txtFactor > 0) {
+    if (calcType === 'unidad') return txtFactor >= 500 ? 1 : txtFactor;
+    return txtFactor;
+  }
+  const fmtStr = String(purchaseFormat || '').toLowerCase().replace(',', '.').trim();
+  if (fmtStr) {
+    if (calcType === 'unidad') {
+      const m = fmtStr.match(/(?:caja|pack|x)\s*(\d+(?:\.\d+)?)/i) || fmtStr.match(/(\d+(?:\.\d+)?)\s*ud/i);
+      if (m) return Number(m[1]) || 1;
+    } else {
+      const kg = fmtStr.match(/(\d+(?:\.\d+)?)\s*(?:kg|l)\b/i);
+      if (kg) return Math.round(Number(kg[1]) * 1000);
+      const g = fmtStr.match(/(\d+(?:\.\d+)?)\s*(?:g|gr|ml)\b/i);
+      if (g) return Math.round(Number(g[1]));
+      const rawNum = Number(fmtStr);
+      if (Number.isFinite(rawNum) && rawNum > 0) {
+        return rawNum <= 50 ? Math.round(rawNum * 1000) : rawNum;
+      }
+    }
+  }
+  return 1;
+}
+
+function evaluateLineSlip(it, ingredientsList) {
+  if (it.classification !== 'ingredient_existing' || !it.ingredient_id) {
+    return { isSlip: false };
+  }
+  const ing = ingredientsList.find((x) => x.id === it.ingredient_id);
+  if (!ing) return { isSlip: false };
+  const isWeight = ing.calculation_type === 'peso';
+  const cf = Math.max(0.0001, Number(it.conversion_factor || 1));
+  const unitPriceNet = Number(it.unit_price_net || 0);
+  if (unitPriceNet <= 0) return { isSlip: false };
+
+  const prevCost = Number(ing.net_cost_per_unit || 0);
+  if (prevCost <= 0) return { isSlip: false };
+
+  const newCost = isWeight ? (unitPriceNet / cf) * 1000 : unitPriceNet / cf;
+  const ratio = newCost / prevCost;
+  const isSlip = ratio >= 3 || ratio <= 0.33;
+  return {
+    isSlip,
+    isTooHigh: ratio >= 3,
+    isTooLow: ratio <= 0.33,
+    newCost,
+    prevCost,
+    ratio,
+    isWeight,
+    unitSuffix: isWeight ? '€/kg' : '€/ud',
+  };
+}
+
 export default function SupplierInvoicesTab({ providers = [] }) {
   const { activeStaff, permissions } = useStaffSession();
   const { businessConfig } = useAppSettings();
@@ -135,7 +216,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     if (!modalOpen || ingredientsList.length > 0) return;
     supabase
       .from('ingredients')
-      .select('id, name, stock, purchase_price, purchase_format, unit_id, calculation_type, waste_percentage')
+      .select('id, name, stock, purchase_price, purchase_format, net_cost_per_unit, unit_id, calculation_type, waste_percentage')
       .order('name')
       .then(({ data }) => {
         if (Array.isArray(data)) setIngredientsList(data);
@@ -398,6 +479,9 @@ export default function SupplierInvoicesTab({ providers = [] }) {
           description: ln.raw_description || '',
           vat_rate: ln.tax_rate ?? 21,
           _key: `nana-${idx}-${Date.now()}`,
+          _editingPack: false,
+          _customPack: false,
+          _confirmExtremePrice: false,
           new_category_id: '',
           new_unit: ['kg', 'g', 'l', 'ml'].includes(String(ln.unit_label || '').toLowerCase()) ? 'KG' : 'UD',
           new_waste: '0',
@@ -1016,8 +1100,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
             style={{
               background: '#ffffff',
               borderRadius: '20px',
-              width: 'min(960px, 95vw)',
-              maxWidth: '960px',
+              width: 'min(980px, 95vw)',
+              maxWidth: '980px',
               maxHeight: '92vh',
               display: 'flex',
               flexDirection: 'column',
@@ -1177,7 +1261,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                     onClick={handleQuickCreateProvider}
                     style={{ padding: '6px 12px', borderRadius: '8px', border: 'none', background: '#0f172a', color: '#fff', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer' }}
                   >
-                    + Crear proveedor &quot;{suggestedNewProvider.name}&quot;
+                    + Alta rápida &quot;{suggestedNewProvider.name}&quot;
                   </button>
                 </div>
               )}
@@ -1190,16 +1274,16 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                       🟢 Memoria/EAN OK · 🟡 Revisar nuevo, Nana, gasto o +{priceSurgeThresholdPct}%
                     </span>
                   </div>
-                  <div style={{ maxHeight: '440px', overflowY: 'auto', overflowX: 'auto', paddingRight: '4px' }}>
+                  <div style={{ maxHeight: '440px', overflowY: 'auto', overflowX: 'auto', paddingRight: '6px' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
                       <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
                         <tr style={{ background: '#f8fafc', textAlign: 'left', color: '#475569', boxShadow: '0 1px 0 #e2e8f0' }}>
                           <th style={{ padding: '7px 6px', width: '28px' }}>●</th>
-                          <th style={{ padding: '7px 8px', minWidth: '170px' }}>Descripción / Origen</th>
-                          <th style={{ padding: '7px 6px' }}>Cant.</th>
-                          <th style={{ padding: '7px 6px', minWidth: '94px' }}>Factor</th>
-                          <th style={{ padding: '7px 6px' }}>Neto u.</th>
-                          <th style={{ padding: '7px 8px', minWidth: '235px' }}>Clasificación</th>
+                          <th style={{ padding: '7px 8px', minWidth: '175px' }}>Descripción / Origen</th>
+                          <th style={{ padding: '7px 6px', width: '62px' }}>Cant.</th>
+                          <th style={{ padding: '7px 6px', minWidth: '165px' }}>Formato / Envase</th>
+                          <th style={{ padding: '7px 6px', width: '76px' }}>Neto u.</th>
+                          <th style={{ padding: '7px 8px', minWidth: '250px' }}>Clasificación</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1216,19 +1300,42 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                             it.classification === 'ingredient_existing' && it.ingredient_id
                               ? ingredientsList.find((x) => x.id === it.ingredient_id)
                               : null;
-                          const equivQty = Number(it.quantity || 0) * Number(it.conversion_factor ?? 1);
                           const isWeightUnit =
                             selectedIng?.calculation_type === 'peso' ||
                             (!selectedIng && it.classification === 'ingredient_new' && it.new_unit === 'KG');
-                          const equivUnitLabel = isWeightUnit ? 'g' : 'ud';
-                          const showFactorHelper =
-                            it.classification === 'ingredient_existing' && Boolean(selectedIng);
+                          const isInventariable =
+                            it.classification === 'ingredient_existing' ||
+                            it.classification === 'ingredient_new';
+                          const packOptions = isWeightUnit ? WEIGHT_PACK_OPTIONS : UNIT_PACK_OPTIONS;
+                          const currentCf = Math.max(0.0001, Number(it.conversion_factor ?? 1));
+                          const isPresetValue = packOptions.some((o) => o.value === currentCf);
+                          const showCustomInput = Boolean(it._customPack) || !isPresetValue;
+                          const equivQty = Number(it.quantity || 0) * currentCf;
+                          const unitPriceNet = Number(it.unit_price_net || 0);
+                          const resultingCost = isWeightUnit
+                            ? (unitPriceNet / currentCf) * 1000
+                            : unitPriceNet / currentCf;
+                          const prevCost = Number(selectedIng?.net_cost_per_unit || 0);
+                          const slip = evaluateLineSlip(it, ingredientsList);
+                          const showMappingLocked =
+                            it.match_source === 'mapping' && !it._editingPack && !slip.isSlip;
                           return (
-                          <tr key={it._key} style={{ borderTop: '1px solid #f1f5f9', background: isGreen ? '#f0fdf4' : '#fffbeb' }}>
-                            <td style={{ padding: '8px 6px', textAlign: 'center', fontSize: '0.85rem' }}>
-                              {isGreen ? '🟢' : '🟡'}
+                          <tr
+                            key={it._key}
+                            style={{
+                              borderTop: '1px solid #f1f5f9',
+                              background:
+                                slip.isSlip && !it._confirmExtremePrice
+                                  ? '#fef2f2'
+                                  : isGreen
+                                  ? '#f0fdf4'
+                                  : '#fffbeb',
+                            }}
+                          >
+                            <td style={{ padding: '8px 6px', textAlign: 'center', fontSize: '0.85rem', verticalAlign: 'top' }}>
+                              {slip.isSlip && !it._confirmExtremePrice ? '🔴' : isGreen ? '🟢' : '🟡'}
                             </td>
-                            <td style={{ padding: '8px 8px', fontWeight: 700 }}>
+                            <td style={{ padding: '8px 8px', fontWeight: 700, verticalAlign: 'top' }}>
                               <div>{it.description}</div>
                               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '2px', fontSize: '0.68rem', fontWeight: 600, color: '#64748b' }}>
                                 <span>
@@ -1246,8 +1353,102 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                   </span>
                                 )}
                               </div>
+                              {isInventariable && (
+                                <div style={{ marginTop: '5px', fontSize: '0.69rem', fontWeight: 700, color: '#0369a1', lineHeight: 1.3 }}>
+                                  {isWeightUnit ? (
+                                    <>
+                                      Entran +{equivQty.toLocaleString('es-ES', { maximumFractionDigits: 2 })} g en stock · Nuevo coste:{' '}
+                                      {resultingCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €/kg
+                                      {prevCost > 0
+                                        ? ` (antes ${prevCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €/kg)`
+                                        : ''}
+                                    </>
+                                  ) : (
+                                    <>
+                                      Entran +{equivQty.toLocaleString('es-ES', { maximumFractionDigits: 2 })} ud en stock · Nuevo coste:{' '}
+                                      {resultingCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €/ud
+                                      {prevCost > 0
+                                        ? ` (antes ${prevCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €/ud)`
+                                        : ''}
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                              {slip.isSlip && (
+                                <div
+                                  style={{
+                                    marginTop: '6px',
+                                    padding: '6px 8px',
+                                    borderRadius: '8px',
+                                    background: it._confirmExtremePrice ? '#fef3c7' : '#fee2e2',
+                                    border: `1px solid ${it._confirmExtremePrice ? '#fde68a' : '#fca5a5'}`,
+                                    color: it._confirmExtremePrice ? '#92400e' : '#991b1b',
+                                    fontSize: '0.69rem',
+                                    fontWeight: 700,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '5px',
+                                  }}
+                                >
+                                  <span>
+                                    ⚠️ El coste resultante ({slip.newCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {slip.unitSuffix}) es muy distinto al habitual ({slip.prevCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {slip.unitSuffix}). Revisa el envase.
+                                  </span>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                                    {slip.isWeight && slip.isTooHigh && currentCf < 1000 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setInvoiceItems((prev) =>
+                                            prev.map((row) =>
+                                              row._key === it._key
+                                                ? { ...row, conversion_factor: 1000, _customPack: false, _confirmExtremePrice: false }
+                                                : row
+                                            )
+                                          )
+                                        }
+                                        style={{ padding: '3px 8px', borderRadius: '6px', border: 'none', background: '#0f172a', color: '#fff', fontSize: '0.67rem', fontWeight: 800, cursor: 'pointer' }}
+                                      >
+                                        Cambiar envase a 1 kg (1.000 g)
+                                      </button>
+                                    )}
+                                    {slip.isWeight && slip.isTooLow && currentCf > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setInvoiceItems((prev) =>
+                                            prev.map((row) =>
+                                              row._key === it._key
+                                                ? { ...row, conversion_factor: 1, _customPack: false, _confirmExtremePrice: false }
+                                                : row
+                                            )
+                                          )
+                                        }
+                                        style={{ padding: '3px 8px', borderRadius: '6px', border: 'none', background: '#0f172a', color: '#fff', fontSize: '0.67rem', fontWeight: 800, cursor: 'pointer' }}
+                                      >
+                                        Cambiar a 1 g (suelto)
+                                      </button>
+                                    )}
+                                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '0.67rem', fontWeight: 700 }}>
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(it._confirmExtremePrice)}
+                                        onChange={(e) =>
+                                          setInvoiceItems((prev) =>
+                                            prev.map((row) =>
+                                              row._key === it._key
+                                                ? { ...row, _confirmExtremePrice: e.target.checked }
+                                                : row
+                                            )
+                                          )
+                                        }
+                                      />
+                                      Confirmo que este cambio de precio es real
+                                    </label>
+                                  </div>
+                                </div>
+                              )}
                             </td>
-                            <td style={{ padding: '6px' }}>
+                            <td style={{ padding: '6px', verticalAlign: 'top' }}>
                               <input
                                 type="number"
                                 step="any"
@@ -1262,32 +1463,91 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                     )
                                   );
                                 }}
-                                style={{ width: '54px', padding: '4px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
+                                style={{ width: '54px', padding: '5px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
                               />
                             </td>
                             <td style={{ padding: '6px', verticalAlign: 'top' }}>
-                              <input
-                                type="number"
-                                step="any"
-                                value={it.conversion_factor ?? 1}
-                                onChange={(e) => {
-                                  const cf = parseFloat(e.target.value) || 1;
-                                  setInvoiceItems((prev) =>
-                                    prev.map((row) =>
-                                      row._key === it._key ? { ...row, conversion_factor: cf } : row
-                                    )
-                                  );
-                                }}
-                                title="Factor conversión hacia unidad de almacén (ej. 1000 para bolsa 1kg en gramos)"
-                                style={{ width: '74px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
-                              />
-                              {showFactorHelper && (
-                                <div style={{ marginTop: '3px', fontSize: '0.67rem', fontWeight: 700, color: '#0369a1', whiteSpace: 'nowrap' }}>
-                                  → +{equivQty.toLocaleString('es-ES', { maximumFractionDigits: 2 })} {equivUnitLabel}
+                              {!isInventariable ? (
+                                <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>—</span>
+                              ) : showMappingLocked ? (
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 8px', borderRadius: '999px', background: '#dcfce7', color: '#166534', fontSize: '0.72rem', fontWeight: 800 }}>
+                                  <span>{formatPackLabel(currentCf, isWeightUnit)}</span>
+                                  <button
+                                    type="button"
+                                    title="Cambiar envase"
+                                    onClick={() =>
+                                      setInvoiceItems((prev) =>
+                                        prev.map((row) =>
+                                          row._key === it._key ? { ...row, _editingPack: true } : row
+                                        )
+                                      )
+                                    }
+                                    style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', fontSize: '0.72rem', lineHeight: 1 }}
+                                  >
+                                    ✏️
+                                  </button>
+                                </div>
+                              ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                  <select
+                                    value={showCustomInput ? '__custom__' : String(currentCf)}
+                                    onChange={(e) => {
+                                      const v = e.target.value;
+                                      if (v === '__custom__') {
+                                        setInvoiceItems((prev) =>
+                                          prev.map((row) =>
+                                            row._key === it._key ? { ...row, _customPack: true } : row
+                                          )
+                                        );
+                                      } else {
+                                        setInvoiceItems((prev) =>
+                                          prev.map((row) =>
+                                            row._key === it._key
+                                              ? { ...row, conversion_factor: Number(v), _customPack: false, _confirmExtremePrice: false }
+                                              : row
+                                          )
+                                        );
+                                      }
+                                    }}
+                                    style={{ width: '100%', padding: '5px 6px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.72rem', fontWeight: 600 }}
+                                  >
+                                    {packOptions.map((opt) => (
+                                      <option key={opt.value} value={String(opt.value)}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                    <option value="__custom__">
+                                      {isWeightUnit ? 'Otro peso (g)...' : 'Otras uds...'}
+                                    </option>
+                                  </select>
+                                  {showCustomInput && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min="0.0001"
+                                        value={it.conversion_factor ?? 1}
+                                        onChange={(e) => {
+                                          const cf = parseFloat(e.target.value) || 1;
+                                          setInvoiceItems((prev) =>
+                                            prev.map((row) =>
+                                              row._key === it._key
+                                                ? { ...row, conversion_factor: cf, _confirmExtremePrice: false }
+                                                : row
+                                            )
+                                          );
+                                        }}
+                                        style={{ width: '74px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.72rem' }}
+                                      />
+                                      <span style={{ fontSize: '0.7rem', color: '#475569', fontWeight: 700 }}>
+                                        {isWeightUnit ? 'g' : 'ud'}
+                                      </span>
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </td>
-                            <td style={{ padding: '6px' }}>
+                            <td style={{ padding: '6px', verticalAlign: 'top' }}>
                               <input
                                 type="number"
                                 step="0.01"
@@ -1297,48 +1557,63 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                   setInvoiceItems((prev) =>
                                     prev.map((row) =>
                                       row._key === it._key
-                                        ? { ...row, unit_price_net: up, line_total_net: Number((Number(row.quantity || 1) * up).toFixed(2)) }
+                                        ? { ...row, unit_price_net: up, line_total_net: Number((Number(row.quantity || 1) * up).toFixed(2)), _confirmExtremePrice: false }
                                         : row
                                     )
                                   );
                                 }}
-                                style={{ width: '68px', padding: '4px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem', fontWeight: 700 }}
+                                style={{ width: '68px', padding: '5px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem', fontWeight: 700 }}
                               />
                             </td>
-                            <td style={{ padding: '8px 8px', minWidth: '235px', verticalAlign: 'top' }}>
+                            <td style={{ padding: '8px 8px', minWidth: '250px', verticalAlign: 'top' }}>
                               <select
                                 value={it.classification}
                                 onChange={(e) => {
                                   const val = e.target.value;
                                   setInvoiceItems((prev) =>
                                     prev.map((row) =>
-                                      row._key === it._key ? { ...row, classification: val } : row
+                                      row._key === it._key ? { ...row, classification: val, _confirmExtremePrice: false } : row
                                     )
                                   );
                                 }}
                                 style={{ width: '100%', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.76rem' }}
                               >
-                                <option value="general_expense">Gasto general / No inventariable</option>
-                                <option value="ingredient_existing">Insumo existente</option>
-                                <option value="ingredient_new">Crear insumo nuevo</option>
+                                <option value="ingredient_existing">Vincular a insumo existente</option>
+                                <option value="ingredient_new">Dar de alta como insumo nuevo</option>
+                                <option value="general_expense">Gasto general (No va a stock)</option>
                               </select>
                               {it.classification === 'ingredient_existing' && (
                                 <select
                                   value={it.ingredient_id || ''}
                                   onChange={(e) => {
                                     const val = e.target.value;
+                                    const nextIng = ingredientsList.find((x) => x.id === val);
                                     setInvoiceItems((prev) =>
-                                      prev.map((row) =>
-                                        row._key === it._key ? { ...row, ingredient_id: val } : row
-                                      )
+                                      prev.map((row) => {
+                                        if (row._key !== it._key) return row;
+                                        const deduced = nextIng
+                                          ? deducePackFactorClient(
+                                              row.detected_pack_factor,
+                                              nextIng.calculation_type,
+                                              nextIng.purchase_format
+                                            )
+                                          : row.conversion_factor || 1;
+                                        return {
+                                          ...row,
+                                          ingredient_id: val,
+                                          conversion_factor: deduced,
+                                          _customPack: false,
+                                          _confirmExtremePrice: false,
+                                        };
+                                      })
                                     );
                                   }}
-                                  style={{ width: '100%', minWidth: '210px', marginTop: '4px', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
+                                  style={{ width: '100%', minWidth: '230px', marginTop: '4px', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
                                 >
                                   <option value="">— Seleccionar insumo —</option>
                                   {ingredientsList.map((ing) => (
                                     <option key={ing.id} value={ing.id}>
-                                      {ing.name} ({ing.calculation_type === 'peso' ? 'Gr' : 'ud'})
+                                      {ing.name} ({ing.calculation_type === 'peso' ? 'Gr' : 'Ud'})
                                     </option>
                                   ))}
                                 </select>
@@ -1547,15 +1822,45 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                 />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '8px', borderTop: '1px solid #e2e8f0' }}>
-                <button type="button" onClick={() => setModalOpen(false)} style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700 }}>
-                  {t('nana.cancelAction')}
-                </button>
-                <button type="submit" disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '10px 18px', borderRadius: '10px', border: 'none', background: '#0f172a', color: '#fff', fontWeight: 800 }}>
-                  {saving ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-                  <span>Confirmar y actualizar almacén</span>
-                </button>
-              </div>
+              {(() => {
+                const unconfirmedSlips = invoiceItems.filter(
+                  (it) => evaluateLineSlip(it, ingredientsList).isSlip && !it._confirmExtremePrice
+                );
+                const blocked = saving || unconfirmedSlips.length > 0;
+                return (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', paddingTop: '8px', borderTop: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#b91c1c' }}>
+                      {unconfirmedSlips.length > 0
+                        ? `⚠️ Revisa ${unconfirmedSlips.length} línea(s) con coste inusual antes de confirmar.`
+                        : ''}
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px' }}>
+                      <button type="button" onClick={() => setModalOpen(false)} style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700 }}>
+                        {t('nana.cancelAction')}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={blocked}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '10px 18px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          background: blocked ? '#94a3b8' : '#0f172a',
+                          color: '#fff',
+                          fontWeight: 800,
+                          cursor: blocked ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        {saving ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+                        <span>Confirmar y actualizar almacén</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </form>
           </div>
         </div>,
