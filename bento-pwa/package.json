@@ -1,7 +1,7 @@
 {
   "name": "bachan-bento-box",
   "private": true,
-  "version": "2.15.121",
+  "version": "2.15.122",
   "type": "module",
   "scripts": {
     "dev": "vite --host",

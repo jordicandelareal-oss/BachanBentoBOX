@@ -402,9 +402,6 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         mimeType = 'application/pdf';
       }
 
-      const INLINE_BASE64_LIMIT = 2.5 * 1024 * 1024;
-      const useStorageOnly = uploadBlob.size > INLINE_BASE64_LIMIT;
-
       const ext = isPdf ? 'pdf' : 'jpg';
       const storagePath = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
       const { error: upErr } = await supabase.storage
@@ -413,8 +410,9 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
       if (upErr) throw upErr;
 
-      const b64 = useStorageOnly ? null : await blobToBase64(uploadBlob);
-      setLocalFileData({ base64: b64, storagePath, mimeType });
+      // Enviar siempre storagePath (JSON ligero < 300 bytes) para que la Edge Function
+      // descargue el archivo directamente desde el bucket privado supplier-invoices.
+      setLocalFileData({ base64: null, storagePath, mimeType });
 
       setForm((prev) => ({
         ...prev,
@@ -424,11 +422,10 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       }));
 
       // Análisis automático universal con Nana IA (solo admin / head_chef)
-      // Para PDFs escaneados (> 2,5 MB), siempre enviamos storagePath para evitar límites HTTP.
       if (nanaAllowed) {
         await runHybridParse({
-          base64: b64,
-          storagePath: useStorageOnly ? storagePath : null,
+          base64: null,
+          storagePath,
           mimeType,
         });
       }

@@ -119,7 +119,7 @@ async function authorizeStaff(
 
 async function callGemini(payload: Record<string, unknown>) {
   if (!GEMINI_KEY) {
-    throw new Error("VITE_GEMINI_KEY no configurada en Supabase Secrets.");
+    throw { status: 500, message: "VITE_GEMINI_KEY no configurada en Supabase Secrets." };
   }
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_KEY}`;
   const res = await fetch(url, {
@@ -130,7 +130,13 @@ async function callGemini(payload: Record<string, unknown>) {
   const json = await res.json();
   if (!res.ok || json.error) {
     const errMsg = json?.error?.message || `Error HTTP ${res.status} de Gemini`;
-    throw new Error(errMsg);
+    if (/api key not valid/i.test(errMsg)) {
+      throw {
+        status: 502,
+        message: "La clave VITE_GEMINI_KEY de Supabase Secrets no es válida o ha caducado. Actualízala en Supabase Dashboard → Edge Functions → Secrets.",
+      };
+    }
+    throw { status: res.status >= 400 ? res.status : 502, message: errMsg };
   }
   return json;
 }
@@ -741,13 +747,13 @@ serve(async (req) => {
     }
     const {
       mode = "chat",
-      staffId,
       lang = "es",
       prompt = "",
       imagesBase64 = null,
       imageBase64 = null,
       action = null,
     } = body;
+    const staffId = body.staffId || body.staff_id;
 
     const authToken = req.headers.get("Authorization") || req.headers.get("apikey");
     const staff = await authorizeStaff(supabaseAdmin, authToken, staffId);
@@ -1005,8 +1011,8 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura:
     // ── MODO: MOTOR HÍBRIDO UNIVERSAL DE FACTURAS Y ALBARANES ───────────────
     if (mode === "parse_invoice_hybrid") {
       let fileBase64 = String(body.fileBase64 || "").trim();
-      const storagePath = String(body.storagePath || "").trim();
-      let mimeType = String(body.mimeType || "application/pdf").trim();
+      const storagePath = String(body.storagePath || body.storage_path || "").trim();
+      let mimeType = String(body.mimeType || body.mime_type || "application/pdf").trim();
 
       if (!fileBase64 && storagePath) {
         const { data: downloaded, error: dlErr } = await supabaseAdmin.storage
