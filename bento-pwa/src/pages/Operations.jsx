@@ -95,19 +95,12 @@ export default function Operations({ embedded = false }) {
           >
             <ShoppingCart size={16} /> Sugerencias de Compra
           </button>
-          <button 
-            className={`category-tab ${activeTab === 'facturas' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('facturas')}
-          >
-            <FileText size={16} /> Facturas
-          </button>
         </div>
       </div>
 
       <div className="mt-4">
-        {activeTab === 'stock' && <StockTab />}
+        {activeTab !== 'compras' && <StockTab />}
         {activeTab === 'compras' && <ComprasTab />}
-        {activeTab === 'facturas' && <FacturasTab />}
       </div>
     </div>
   );

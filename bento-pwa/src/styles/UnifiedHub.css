@@ -139,24 +139,28 @@
 .hub-tabs-bar {
   display: inline-flex;
   align-items: center;
+  width: max-content;
+  max-width: 100%;
   gap: 6px;
   padding: 6px;
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
-  border-radius: 18px;
+  border-radius: 999px;
   margin-bottom: 20px;
-  width: 100%;
-  max-width: 520px;
+}
+
+.hub-tabs-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .hub-tab-btn {
-  flex: 1;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 11px 16px;
-  border-radius: 13px;
+  padding: 11px 18px;
+  border-radius: 999px;
   border: none;
   background: transparent;
   color: #475569;
@@ -263,11 +267,18 @@
   }
 
   .hub-tabs-bar {
-    max-width: none;
+    max-width: 100%;
   }
 
   .hub-tab-btn {
-    padding: 10px 10px;
+    padding: 10px 12px;
     font-size: 0.83rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .hub-tabs-bar {
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 }
