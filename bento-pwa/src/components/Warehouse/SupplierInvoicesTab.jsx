@@ -340,15 +340,30 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       const docType = ['factura', 'albaran', 'ticket'].includes(h.document_type)
         ? h.document_type
         : 'factura';
+      const normCif = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+      const detectedProv =
+        (mp?.id && providers.find((p) => p.id === mp.id)) ||
+        (h.supplier_cif && providers.find((p) => normCif(p.tax_id) === normCif(h.supplier_cif))) ||
+        mp ||
+        null;
+      const resolvedProviderId = detectedProv?.id || '';
+      const computedDue =
+        detectedProv &&
+        detectedProv.payment_terms_days !== null &&
+        detectedProv.payment_terms_days !== undefined &&
+        (h.issue_date || form.issue_date)
+          ? addDaysIso(h.issue_date || form.issue_date, detectedProv.payment_terms_days)
+          : '';
       setForm((prev) => ({
         ...prev,
         document_type: docType === 'albaran' ? 'albaran' : 'factura',
-        supplier_id: mp?.id || '',
-        supplier_name: mp?.name || h.supplier_name || prev.supplier_name,
-        supplier_tax_id: h.supplier_cif || mp?.tax_id || '',
+        supplier_id: resolvedProviderId,
+        supplier_name: detectedProv?.name || h.supplier_name || prev.supplier_name,
+        supplier_tax_id: h.supplier_cif || detectedProv?.tax_id || '',
         invoice_number: h.invoice_number || prev.invoice_number,
         issue_date: h.issue_date || prev.issue_date,
-        payment_method: mapProviderPaymentMethod(mp?.payment_method) || prev.payment_method,
+        due_date: computedDue || prev.due_date,
+        payment_method: mapProviderPaymentMethod(detectedProv?.payment_method) || prev.payment_method,
         base_amount: Number(h.subtotal_net || 0).toFixed(2),
         vat_rate: String(h.tax_breakdown?.[0]?.rate ?? (h.subtotal_net > 0 ? Math.round((h.total_vat / h.subtotal_net) * 100) : 21)),
         vat_amount: Number(h.total_vat || 0).toFixed(2),
@@ -360,9 +375,22 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       }));
       setIsDuplicateWarning(Boolean(h.is_duplicate));
       setMathDiffInfo({ ok: Boolean(h.math_ok), diff: Number(h.math_diff || 0) });
-      setSuggestedNewProvider(res?.suggested_new_provider || null);
+      setSuggestedNewProvider(
+        resolvedProviderId
+          ? null
+          : res?.suggested_new_provider ||
+              (h.supplier_name
+                ? {
+                    name: h.supplier_name,
+                    legal_name: h.supplier_name,
+                    tax_id: h.supplier_cif || null,
+                  }
+                : null)
+      );
       setDetectedTemplateBadge(
-        mp ? `Nana IA · Proveedor reconocido: ${mp.name}` : 'Nana IA · Lectura completada (revisa proveedor y líneas)'
+        detectedProv
+          ? `Nana IA · Proveedor reconocido: ${detectedProv.name}`
+          : 'Nana IA · Lectura completada (revisa proveedor y líneas)'
       );
       setInvoiceItems(
         (res?.lines || []).map((ln, idx) => ({
@@ -988,8 +1016,8 @@ export default function SupplierInvoicesTab({ providers = [] }) {
             style={{
               background: '#ffffff',
               borderRadius: '20px',
-              width: '100%',
-              maxWidth: '680px',
+              width: 'min(960px, 95vw)',
+              maxWidth: '960px',
               maxHeight: '92vh',
               display: 'flex',
               flexDirection: 'column',
@@ -1149,29 +1177,29 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                     onClick={handleQuickCreateProvider}
                     style={{ padding: '6px 12px', borderRadius: '8px', border: 'none', background: '#0f172a', color: '#fff', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer' }}
                   >
-                    + Alta rápida proveedor
+                    + Crear proveedor &quot;{suggestedNewProvider.name}&quot;
                   </button>
                 </div>
               )}
 
               {invoiceItems.length > 0 && (
-                <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
-                  <div style={{ padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                    <span>Validación semáforo de líneas (precios NETOS sin IVA)</span>
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden', flexShrink: 0 }}>
+                  <div style={{ padding: '9px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                    <span>Validación semáforo de líneas ({invoiceItems.length} productos)</span>
                     <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>
                       🟢 Memoria/EAN OK · 🟡 Revisar nuevo, Nana, gasto o +{priceSurgeThresholdPct}%
                     </span>
                   </div>
-                  <div style={{ overflowX: 'auto' }}>
+                  <div style={{ maxHeight: '440px', overflowY: 'auto', overflowX: 'auto', paddingRight: '4px' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                      <thead>
-                        <tr style={{ background: '#f8fafc', textAlign: 'left', color: '#475569' }}>
+                      <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+                        <tr style={{ background: '#f8fafc', textAlign: 'left', color: '#475569', boxShadow: '0 1px 0 #e2e8f0' }}>
                           <th style={{ padding: '7px 6px', width: '28px' }}>●</th>
-                          <th style={{ padding: '7px 8px' }}>Descripción / Origen</th>
+                          <th style={{ padding: '7px 8px', minWidth: '170px' }}>Descripción / Origen</th>
                           <th style={{ padding: '7px 6px' }}>Cant.</th>
-                          <th style={{ padding: '7px 6px' }}>Factor</th>
+                          <th style={{ padding: '7px 6px', minWidth: '94px' }}>Factor</th>
                           <th style={{ padding: '7px 6px' }}>Neto u.</th>
-                          <th style={{ padding: '7px 8px' }}>Clasificación</th>
+                          <th style={{ padding: '7px 8px', minWidth: '235px' }}>Clasificación</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1184,6 +1212,17 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                             (it.match_source === 'mapping' || it.match_source === 'ean') &&
                             it.classification === 'ingredient_existing' &&
                             !hasSurge;
+                          const selectedIng =
+                            it.classification === 'ingredient_existing' && it.ingredient_id
+                              ? ingredientsList.find((x) => x.id === it.ingredient_id)
+                              : null;
+                          const equivQty = Number(it.quantity || 0) * Number(it.conversion_factor ?? 1);
+                          const isWeightUnit =
+                            selectedIng?.calculation_type === 'peso' ||
+                            (!selectedIng && it.classification === 'ingredient_new' && it.new_unit === 'KG');
+                          const equivUnitLabel = isWeightUnit ? 'g' : 'ud';
+                          const showFactorHelper =
+                            it.classification === 'ingredient_existing' && Boolean(selectedIng);
                           return (
                           <tr key={it._key} style={{ borderTop: '1px solid #f1f5f9', background: isGreen ? '#f0fdf4' : '#fffbeb' }}>
                             <td style={{ padding: '8px 6px', textAlign: 'center', fontSize: '0.85rem' }}>
@@ -1226,7 +1265,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                 style={{ width: '54px', padding: '4px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
                               />
                             </td>
-                            <td style={{ padding: '6px' }}>
+                            <td style={{ padding: '6px', verticalAlign: 'top' }}>
                               <input
                                 type="number"
                                 step="any"
@@ -1239,9 +1278,14 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                     )
                                   );
                                 }}
-                                title="Factor conversión hacia unidad de almacén (ej. 20000 para saco 20kg)"
-                                style={{ width: '62px', padding: '4px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
+                                title="Factor conversión hacia unidad de almacén (ej. 1000 para bolsa 1kg en gramos)"
+                                style={{ width: '74px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
                               />
+                              {showFactorHelper && (
+                                <div style={{ marginTop: '3px', fontSize: '0.67rem', fontWeight: 700, color: '#0369a1', whiteSpace: 'nowrap' }}>
+                                  → +{equivQty.toLocaleString('es-ES', { maximumFractionDigits: 2 })} {equivUnitLabel}
+                                </div>
+                              )}
                             </td>
                             <td style={{ padding: '6px' }}>
                               <input
@@ -1261,7 +1305,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                 style={{ width: '68px', padding: '4px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem', fontWeight: 700 }}
                               />
                             </td>
-                            <td style={{ padding: '8px 8px', minWidth: '185px' }}>
+                            <td style={{ padding: '8px 8px', minWidth: '235px', verticalAlign: 'top' }}>
                               <select
                                 value={it.classification}
                                 onChange={(e) => {
@@ -1289,11 +1333,13 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                       )
                                     );
                                   }}
-                                  style={{ width: '100%', marginTop: '4px', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
+                                  style={{ width: '100%', minWidth: '210px', marginTop: '4px', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
                                 >
                                   <option value="">— Seleccionar insumo —</option>
                                   {ingredientsList.map((ing) => (
-                                    <option key={ing.id} value={ing.id}>{ing.name}</option>
+                                    <option key={ing.id} value={ing.id}>
+                                      {ing.name} ({ing.calculation_type === 'peso' ? 'Gr' : 'ud'})
+                                    </option>
                                   ))}
                                 </select>
                               )}
