@@ -15,6 +15,9 @@ import {
   AlertCircle,
   Calendar as CalendarIcon,
   List as ListIcon,
+  Eye,
+  EyeOff,
+  RotateCw,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useStaffSession } from '../../hooks/useStaffSession';
@@ -24,6 +27,28 @@ import { canUseNana } from '../../lib/staffPermissions';
 import { parseInvoiceHybridWithNana } from '../../lib/geminiClient';
 import { compressImage, blobToBase64 } from '../../lib/imageUtils';
 import InvoiceCalendarView from './InvoiceCalendarView';
+import IngredientSearchCombobox from './IngredientSearchCombobox';
+
+function cleanIngredientName(raw) {
+  let s = String(raw || '')
+    // Eliminar caracteres CJK (chino/japonés/coreano)
+    .replace(/[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+/g, ' ')
+    // Eliminar sufijos de peso/volumen/pack
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|kilos?|g|gr|grs|ml|l|litros?|uds?|unidades?)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return String(raw || '').trim();
+  // Capitalizar suavemente si venía todo en mayúsculas
+  if (s === s.toUpperCase()) {
+    s = s
+      .toLowerCase()
+      .split(' ')
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+  }
+  return s;
+}
 
 const fmtEur = (n) => `${Number(n || 0).toFixed(2).replace('.', ',')} €`;
 
@@ -103,25 +128,25 @@ function formatPackLabel(factor, isWeight) {
 }
 
 function deducePackFactorClient(detectedFromText, calcType, purchaseFormat) {
+  const fmtStr = String(purchaseFormat || '').toLowerCase().replace(',', '.').trim();
+  // Regla estricta: si el ingrediente destino es 'unidad', NUNCA aplicar pesos (ej. 1KG -> 1000).
+  if (calcType === 'unidad') {
+    const m = fmtStr.match(/(?:caja|pack|x)\s*(\d+(?:\.\d+)?)/i) || fmtStr.match(/(\d+(?:\.\d+)?)\s*ud/i);
+    if (m) return Number(m[1]) || 1;
+    return 1;
+  }
   const txtFactor = Number(detectedFromText);
   if (Number.isFinite(txtFactor) && txtFactor > 0) {
-    if (calcType === 'unidad') return txtFactor >= 500 ? 1 : txtFactor;
     return txtFactor;
   }
-  const fmtStr = String(purchaseFormat || '').toLowerCase().replace(',', '.').trim();
   if (fmtStr) {
-    if (calcType === 'unidad') {
-      const m = fmtStr.match(/(?:caja|pack|x)\s*(\d+(?:\.\d+)?)/i) || fmtStr.match(/(\d+(?:\.\d+)?)\s*ud/i);
-      if (m) return Number(m[1]) || 1;
-    } else {
-      const kg = fmtStr.match(/(\d+(?:\.\d+)?)\s*(?:kg|l)\b/i);
-      if (kg) return Math.round(Number(kg[1]) * 1000);
-      const g = fmtStr.match(/(\d+(?:\.\d+)?)\s*(?:g|gr|ml)\b/i);
-      if (g) return Math.round(Number(g[1]));
-      const rawNum = Number(fmtStr);
-      if (Number.isFinite(rawNum) && rawNum > 0) {
-        return rawNum <= 50 ? Math.round(rawNum * 1000) : rawNum;
-      }
+    const kg = fmtStr.match(/(\d+(?:\.\d+)?)\s*(?:kg|l)\b/i);
+    if (kg) return Math.round(Number(kg[1]) * 1000);
+    const g = fmtStr.match(/(\d+(?:\.\d+)?)\s*(?:g|gr|ml)\b/i);
+    if (g) return Math.round(Number(g[1]));
+    const rawNum = Number(fmtStr);
+    if (Number.isFinite(rawNum) && rawNum > 0) {
+      return rawNum <= 50 ? Math.round(rawNum * 1000) : rawNum;
     }
   }
   return 1;
@@ -196,6 +221,10 @@ export default function SupplierInvoicesTab({ providers = [] }) {
   const [mathDiffInfo, setMathDiffInfo] = useState(null); // { ok, diff }
   const [suggestedNewProvider, setSuggestedNewProvider] = useState(null);
   const [summaryToast, setSummaryToast] = useState('');
+  const [showDocViewer, setShowDocViewer] = useState(false);
+  const [docSignedUrl, setDocSignedUrl] = useState('');
+  const [docCacheHit, setDocCacheHit] = useState(false);
+  const [currentCacheKey, setCurrentCacheKey] = useState('');
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -400,8 +429,116 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     }));
   };
 
-  const runHybridParse = async ({ base64 = null, storagePath = null, mimeType = 'application/pdf' }) => {
+  const applyParsedInvoiceResult = (res, fromCache = false) => {
+    const h = res?.header || {};
+    const mp = res?.matched_provider || null;
+    const docType = ['factura', 'albaran', 'ticket'].includes(h.document_type)
+      ? h.document_type
+      : 'factura';
+    const normCif = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+    const detectedProv =
+      (mp?.id && providers.find((p) => p.id === mp.id)) ||
+      (h.supplier_cif && providers.find((p) => normCif(p.tax_id) === normCif(h.supplier_cif))) ||
+      mp ||
+      null;
+    const resolvedProviderId = detectedProv?.id || '';
+    const computedDue =
+      detectedProv &&
+      detectedProv.payment_terms_days !== null &&
+      detectedProv.payment_terms_days !== undefined &&
+      (h.issue_date || form.issue_date)
+        ? addDaysIso(h.issue_date || form.issue_date, detectedProv.payment_terms_days)
+        : '';
+    setForm((prev) => ({
+      ...prev,
+      document_type: docType === 'albaran' ? 'albaran' : 'factura',
+      supplier_id: resolvedProviderId,
+      supplier_name: detectedProv?.name || h.supplier_name || prev.supplier_name,
+      supplier_tax_id: h.supplier_cif || detectedProv?.tax_id || '',
+      invoice_number: h.invoice_number || prev.invoice_number,
+      issue_date: h.issue_date || prev.issue_date,
+      due_date: computedDue || prev.due_date,
+      payment_method: mapProviderPaymentMethod(detectedProv?.payment_method) || prev.payment_method,
+      base_amount: Number(h.subtotal_net || 0).toFixed(2),
+      vat_rate: String(h.tax_breakdown?.[0]?.rate ?? (h.subtotal_net > 0 ? Math.round((h.total_vat / h.subtotal_net) * 100) : 21)),
+      vat_amount: Number(h.total_vat || 0).toFixed(2),
+      total_amount: Number(h.total_gross || 0).toFixed(2),
+      prices_include_vat: Boolean(h.prices_include_vat),
+      tax_breakdown: Array.isArray(h.tax_breakdown) ? h.tax_breakdown : [],
+      parsed_by_nana: true,
+      pdf_totals_balanced: Boolean(h.math_ok),
+    }));
+    setIsDuplicateWarning(Boolean(h.is_duplicate));
+    setMathDiffInfo({ ok: Boolean(h.math_ok), diff: Number(h.math_diff || 0) });
+    setSuggestedNewProvider(
+      resolvedProviderId
+        ? null
+        : res?.suggested_new_provider ||
+            (h.supplier_name
+              ? {
+                  name: h.supplier_name,
+                  legal_name: h.supplier_name,
+                  tax_id: h.supplier_cif || null,
+                }
+              : null)
+    );
+    setDocCacheHit(fromCache);
+    setDetectedTemplateBadge(
+      detectedProv
+        ? `Nana IA${fromCache ? ' (caché)' : ''} · ${detectedProv.name}`
+        : `Nana IA${fromCache ? ' (caché)' : ''} · Revisa proveedor y líneas`
+    );
+    setInvoiceItems(
+      (res?.lines || []).map((ln, idx) => {
+        const linkedIng = ln.ingredient_id
+          ? ingredientsList.find((x) => x.id === ln.ingredient_id)
+          : null;
+        const calcType = linkedIng?.calculation_type || (['kg', 'g', 'l', 'ml'].includes(String(ln.unit_label || '').toLowerCase()) ? 'peso' : 'unidad');
+        const safeFactor =
+          ln.match_source === 'mapping'
+            ? Number(ln.conversion_factor || 1)
+            : linkedIng
+            ? deducePackFactorClient(ln.detected_pack_factor, linkedIng.calculation_type, linkedIng.purchase_format)
+            : calcType === 'unidad'
+            ? 1
+            : Number(ln.conversion_factor || ln.detected_pack_factor || 1);
+        return {
+          ...ln,
+          description: ln.raw_description || '',
+          new_name: cleanIngredientName(ln.raw_description || ''),
+          vat_rate: ln.tax_rate ?? 21,
+          conversion_factor: safeFactor,
+          _key: `nana-${idx}-${Date.now()}`,
+          _editingPack: false,
+          _customPack: false,
+          _confirmExtremePrice: false,
+          new_category_id: '',
+          new_unit: calcType === 'peso' ? 'KG' : 'UD',
+          new_waste: '0',
+        };
+      })
+    );
+  };
+
+  const runHybridParse = async ({
+    base64 = null,
+    storagePath = null,
+    mimeType = 'application/pdf',
+    cacheKey = '',
+    forceRefresh = false,
+  }) => {
     if (!nanaAllowed || (!base64 && !storagePath)) return;
+    if (cacheKey && !forceRefresh) {
+      try {
+        const cached = sessionStorage.getItem(cacheKey);
+        if (cached) {
+          applyParsedInvoiceResult(JSON.parse(cached), true);
+          return;
+        }
+      } catch {
+        // ignore cache error
+      }
+    }
     setReadingPdf(true);
     setScanningAi(true);
     setPdfNotice('');
@@ -409,6 +546,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     setIsDuplicateWarning(false);
     setMathDiffInfo(null);
     setSuggestedNewProvider(null);
+    setDocCacheHit(false);
     try {
       const res = await parseInvoiceHybridWithNana({
         staffId: activeStaff?.id,
@@ -416,77 +554,14 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         storagePath: storagePath || null,
         mimeType,
       });
-      const h = res?.header || {};
-      const mp = res?.matched_provider || null;
-      const docType = ['factura', 'albaran', 'ticket'].includes(h.document_type)
-        ? h.document_type
-        : 'factura';
-      const normCif = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
-      const detectedProv =
-        (mp?.id && providers.find((p) => p.id === mp.id)) ||
-        (h.supplier_cif && providers.find((p) => normCif(p.tax_id) === normCif(h.supplier_cif))) ||
-        mp ||
-        null;
-      const resolvedProviderId = detectedProv?.id || '';
-      const computedDue =
-        detectedProv &&
-        detectedProv.payment_terms_days !== null &&
-        detectedProv.payment_terms_days !== undefined &&
-        (h.issue_date || form.issue_date)
-          ? addDaysIso(h.issue_date || form.issue_date, detectedProv.payment_terms_days)
-          : '';
-      setForm((prev) => ({
-        ...prev,
-        document_type: docType === 'albaran' ? 'albaran' : 'factura',
-        supplier_id: resolvedProviderId,
-        supplier_name: detectedProv?.name || h.supplier_name || prev.supplier_name,
-        supplier_tax_id: h.supplier_cif || detectedProv?.tax_id || '',
-        invoice_number: h.invoice_number || prev.invoice_number,
-        issue_date: h.issue_date || prev.issue_date,
-        due_date: computedDue || prev.due_date,
-        payment_method: mapProviderPaymentMethod(detectedProv?.payment_method) || prev.payment_method,
-        base_amount: Number(h.subtotal_net || 0).toFixed(2),
-        vat_rate: String(h.tax_breakdown?.[0]?.rate ?? (h.subtotal_net > 0 ? Math.round((h.total_vat / h.subtotal_net) * 100) : 21)),
-        vat_amount: Number(h.total_vat || 0).toFixed(2),
-        total_amount: Number(h.total_gross || 0).toFixed(2),
-        prices_include_vat: Boolean(h.prices_include_vat),
-        tax_breakdown: Array.isArray(h.tax_breakdown) ? h.tax_breakdown : [],
-        parsed_by_nana: true,
-        pdf_totals_balanced: Boolean(h.math_ok),
-      }));
-      setIsDuplicateWarning(Boolean(h.is_duplicate));
-      setMathDiffInfo({ ok: Boolean(h.math_ok), diff: Number(h.math_diff || 0) });
-      setSuggestedNewProvider(
-        resolvedProviderId
-          ? null
-          : res?.suggested_new_provider ||
-              (h.supplier_name
-                ? {
-                    name: h.supplier_name,
-                    legal_name: h.supplier_name,
-                    tax_id: h.supplier_cif || null,
-                  }
-                : null)
-      );
-      setDetectedTemplateBadge(
-        detectedProv
-          ? `Nana IA · Proveedor reconocido: ${detectedProv.name}`
-          : 'Nana IA · Lectura completada (revisa proveedor y líneas)'
-      );
-      setInvoiceItems(
-        (res?.lines || []).map((ln, idx) => ({
-          ...ln,
-          description: ln.raw_description || '',
-          vat_rate: ln.tax_rate ?? 21,
-          _key: `nana-${idx}-${Date.now()}`,
-          _editingPack: false,
-          _customPack: false,
-          _confirmExtremePrice: false,
-          new_category_id: '',
-          new_unit: ['kg', 'g', 'l', 'ml'].includes(String(ln.unit_label || '').toLowerCase()) ? 'KG' : 'UD',
-          new_waste: '0',
-        }))
-      );
+      if (cacheKey) {
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify(res));
+        } catch {
+          // ignore quota error
+        }
+      }
+      applyParsedInvoiceResult(res, false);
     } catch (err) {
       console.error('[parse_invoice_hybrid]', err);
       setPdfNotice(`Error leyendo con Nana IA: ${err?.message || err}. Puedes completar los campos manualmente.`);
@@ -529,6 +604,9 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
       // Enviar siempre storagePath (JSON ligero < 300 bytes) para que la Edge Function
       // descargue el archivo directamente desde el bucket privado supplier-invoices.
+      const cacheKey = `nana_ocr_${file.name}_${file.size}_${file.lastModified}`;
+      setCurrentCacheKey(cacheKey);
+      setDocSignedUrl('');
       setLocalFileData({ base64: null, storagePath, mimeType });
 
       setForm((prev) => ({
@@ -538,12 +616,14 @@ export default function SupplierInvoicesTab({ providers = [] }) {
         attachment_name: file.name,
       }));
 
-      // Análisis automático universal con Nana IA (solo admin / head_chef)
+      // Análisis automático universal con Nana IA (con caché de sesión 0 tokens)
       if (nanaAllowed) {
         await runHybridParse({
           base64: null,
           storagePath,
           mimeType,
+          cacheKey,
+          forceRefresh: false,
         });
       }
     } catch (err) {
@@ -553,7 +633,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
     }
   };
 
-  const handleNanaAutocomplete = async () => {
+  const handleNanaAutocomplete = async (forceRefresh = false) => {
     if (!nanaAllowed) return;
     const storagePath = form.storage_path || localFileData?.storagePath || null;
     const b64 = localFileData?.base64 || null;
@@ -562,7 +642,24 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       base64: storagePath ? null : b64,
       storagePath,
       mimeType: localFileData?.mimeType || 'application/pdf',
+      cacheKey: currentCacheKey,
+      forceRefresh,
     });
+  };
+
+  const handleToggleDocViewer = async () => {
+    const next = !showDocViewer;
+    setShowDocViewer(next);
+    if (next && !docSignedUrl) {
+      if (form.storage_path) {
+        const { data } = await supabase.storage
+          .from('supplier-invoices')
+          .createSignedUrl(form.storage_path, 3600);
+        if (data?.signedUrl) setDocSignedUrl(data.signedUrl);
+      } else if (form.attachment_url) {
+        setDocSignedUrl(form.attachment_url);
+      }
+    }
   };
 
   const handleQuickCreateProvider = async () => {
@@ -652,6 +749,7 @@ export default function SupplierInvoicesTab({ providers = [] }) {
 
       const linesPayload = invoiceItems.map((it) => ({
         description: it.description,
+        new_name: it.classification === 'ingredient_new' ? (it.new_name || cleanIngredientName(it.description)) : null,
         quantity: Number(it.quantity || 1),
         unit_price_gross: it.unit_price_gross ?? null,
         line_total_gross: it.line_total_gross ?? null,
@@ -1100,9 +1198,9 @@ export default function SupplierInvoicesTab({ providers = [] }) {
             style={{
               background: '#ffffff',
               borderRadius: '20px',
-              width: 'min(980px, 95vw)',
-              maxWidth: '980px',
-              maxHeight: '92vh',
+              width: 'min(1180px, 96vw)',
+              maxWidth: '1180px',
+              maxHeight: '93vh',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
@@ -1110,180 +1208,312 @@ export default function SupplierInvoicesTab({ providers = [] }) {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ padding: '16px 20px', background: '#0f172a', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 800, fontSize: '1rem' }}>
+            <div style={{ padding: '12px 18px', background: '#0f172a', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 800, fontSize: '0.96rem' }}>
                 {form.id ? t('invoices.editTitle') : t('invoices.newTitle')}
               </span>
-              <button type="button" onClick={() => setModalOpen(false)} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff', width: '32px', height: '32px', borderRadius: '8px', cursor: 'pointer' }}>
-                <X size={18} />
+              <button type="button" onClick={() => setModalOpen(false)} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff', width: '30px', height: '30px', borderRadius: '8px', cursor: 'pointer' }}>
+                <X size={17} />
               </button>
             </div>
 
-            <form onSubmit={handleSave} style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* Tipo Documento */}
-              <div style={{ display: 'flex', gap: '8px' }}>
-                {['factura', 'albaran'].map((dt) => (
-                  <button
-                    key={dt}
-                    type="button"
-                    onClick={() => setForm((p) => ({ ...p, document_type: dt }))}
-                    style={{
-                      flex: 1,
-                      padding: '10px',
-                      borderRadius: '10px',
-                      border: `2px solid ${form.document_type === dt ? '#0f172a' : '#e2e8f0'}`,
-                      background: form.document_type === dt ? '#0f172a' : '#f8fafc',
-                      color: form.document_type === dt ? '#fff' : '#334155',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {dt === 'factura' ? `🧾 ${t('invoices.typeInvoice')}` : `📄 ${t('invoices.typeDelivery')}`}
-                  </button>
-                ))}
-              </div>
-
-              {/* Subida de PDF / Foto + Botón Nana IA */}
-              <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#f8fafc', border: '1px dashed #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: '10px', background: '#fff', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer' }}>
-                  {uploadingFile || readingPdf ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-                  <span>
-                    {readingPdf
-                      ? 'Leyendo PDF...'
-                      : form.attachment_name || t('invoices.uploadAttachment')}
-                  </span>
-                  <input type="file" accept="application/pdf,image/*" style={{ display: 'none' }} onChange={handleFileUpload} />
-                </label>
-
-                {nanaAllowed && (
-                  <button
-                    type="button"
-                    disabled={(!localFileData?.base64 && !form.storage_path) || scanningAi}
-                    onClick={handleNanaAutocomplete}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 14px',
-                      borderRadius: '10px',
-                      border: 'none',
-                      background: localFileData?.base64 || form.storage_path ? '#0284c7' : '#cbd5e1',
-                      color: '#fff',
-                      fontWeight: 800,
-                      fontSize: '0.82rem',
-                      cursor: localFileData?.base64 || form.storage_path ? 'pointer' : 'not-allowed',
-                    }}
-                  >
-                    {scanningAi ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-                    <span>Intentar lectura con IA</span>
-                  </button>
-                )}
-              </div>
-
-              {pdfNotice && !detectedTemplateBadge && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '8px',
-                    padding: '10px 14px',
-                    borderRadius: '12px',
-                    background: '#fffbeb',
-                    border: '1px solid #fde68a',
-                    color: '#92400e',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <div style={{ flex: 1 }}>
-                    <div>{pdfNotice}</div>
-                    {pdfDebugSnippet && (
-                      <details style={{ marginTop: '6px', fontSize: '0.72rem', fontWeight: 500 }}>
-                        <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Ver texto extraído</summary>
-                        <pre style={{ marginTop: '4px', whiteSpace: 'pre-wrap', maxHeight: '110px', overflowY: 'auto', background: 'rgba(255,255,255,0.7)', padding: '6px', borderRadius: '6px' }}>{pdfDebugSnippet}</pre>
-                      </details>
-                    )}
+            <form onSubmit={handleSave} style={{ padding: '14px 18px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '11px' }}>
+              {/* ── ZONA SUPERIOR COMPACTA · Fila 1: Tipo + Archivo + IA + Visor + Estado ── */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 10px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'inline-flex', borderRadius: '9px', overflow: 'hidden', border: '1px solid #cbd5e1' }}>
+                    {['factura', 'albaran'].map((dt) => (
+                      <button
+                        key={dt}
+                        type="button"
+                        onClick={() => setForm((p) => ({ ...p, document_type: dt }))}
+                        style={{
+                          padding: '6px 11px',
+                          border: 'none',
+                          background: form.document_type === dt ? '#0f172a' : '#fff',
+                          color: form.document_type === dt ? '#fff' : '#334155',
+                          fontWeight: 800,
+                          fontSize: '0.76rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {dt === 'factura' ? `🧾 ${t('invoices.typeInvoice')}` : `📄 ${t('invoices.typeDelivery')}`}
+                      </button>
+                    ))}
                   </div>
-                </div>
-              )}
 
-              {detectedTemplateBadge && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '8px',
-                    padding: '10px 14px',
-                    borderRadius: '12px',
-                    background: '#ecfdf5',
-                    border: '1px solid #a7f3d0',
-                    color: '#065f46',
-                    fontSize: '0.82rem',
-                    fontWeight: 800,
-                  }}
-                >
-                  <span>{detectedTemplateBadge}</span>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 11px', borderRadius: '9px', background: '#fff', border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', maxWidth: '240px' }}>
+                    {uploadingFile || readingPdf ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {readingPdf ? 'Leyendo PDF...' : form.attachment_name || t('invoices.uploadAttachment')}
+                    </span>
+                    <input type="file" accept="application/pdf,image/*" style={{ display: 'none' }} onChange={handleFileUpload} />
+                  </label>
+
+                  {nanaAllowed && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={(!localFileData?.base64 && !form.storage_path) || scanningAi}
+                        onClick={() => handleNanaAutocomplete(false)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '6px 11px',
+                          borderRadius: '9px',
+                          border: 'none',
+                          background: localFileData?.base64 || form.storage_path ? '#0284c7' : '#cbd5e1',
+                          color: '#fff',
+                          fontWeight: 800,
+                          fontSize: '0.76rem',
+                          cursor: localFileData?.base64 || form.storage_path ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        {scanningAi ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                        <span>Leer con IA</span>
+                      </button>
+                      {(docCacheHit || invoiceItems.length > 0) && form.storage_path && (
+                        <button
+                          type="button"
+                          disabled={scanningAi}
+                          onClick={() => handleNanaAutocomplete(true)}
+                          title="Ignorar caché y re-leer con Nana IA"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '6px 9px',
+                            borderRadius: '9px',
+                            border: '1px solid #cbd5e1',
+                            background: '#fff',
+                            color: '#334155',
+                            fontWeight: 700,
+                            fontSize: '0.74rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <RotateCw size={12} />
+                          <span>Re-leer</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {(form.storage_path || form.attachment_url) && (
+                    <button
+                      type="button"
+                      onClick={handleToggleDocViewer}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '6px 10px',
+                        borderRadius: '9px',
+                        border: '1px solid #cbd5e1',
+                        background: showDocViewer ? '#0f172a' : '#fff',
+                        color: showDocViewer ? '#fff' : '#0f172a',
+                        fontWeight: 700,
+                        fontSize: '0.75rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {showDocViewer ? <EyeOff size={13} /> : <Eye size={13} />}
+                      <span>{showDocViewer ? 'Ocultar doc.' : 'Ver documento original'}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {detectedTemplateBadge && (
+                    <span style={{ fontSize: '0.73rem', fontWeight: 800, color: '#065f46', background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '4px 9px', borderRadius: '999px' }}>
+                      {detectedTemplateBadge}
+                    </span>
+                  )}
                   {mathDiffInfo && (
                     <span
                       style={{
-                        padding: '2px 9px',
+                        padding: '4px 9px',
                         borderRadius: '999px',
                         fontSize: '0.72rem',
+                        fontWeight: 800,
                         background: mathDiffInfo.ok ? '#dcfce7' : '#fef3c7',
                         color: mathDiffInfo.ok ? '#166534' : '#92400e',
                       }}
                     >
-                      {mathDiffInfo.ok
-                        ? '🟢 Cuadre OK'
-                        : `🟡 Revisar diferencia (${mathDiffInfo.diff.toFixed(2)} €)`}
+                      {mathDiffInfo.ok ? '🟢 Cuadre OK' : `🟡 Dif. ${mathDiffInfo.diff.toFixed(2)} €`}
                     </span>
                   )}
+                </div>
+              </div>
+
+              {pdfNotice && !detectedTemplateBadge && (
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', padding: '8px 12px', borderRadius: '10px', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '0.78rem', fontWeight: 600 }}>
+                  <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <div style={{ flex: 1 }}>{pdfNotice}</div>
                 </div>
               )}
 
               {isDuplicateWarning && (
-                <div style={{ padding: '10px 14px', borderRadius: '12px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.82rem', fontWeight: 800 }}>
+                <div style={{ padding: '8px 12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.78rem', fontWeight: 800 }}>
                   ⚠️ Posible factura duplicada: ya existe este número de documento para el proveedor seleccionado.
                 </div>
               )}
 
-              {suggestedNewProvider && !form.supplier_id && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '10px 14px', borderRadius: '12px', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '0.8rem' }}>
-                  <span>
-                    Proveedor no registrado: <strong>{suggestedNewProvider.name}</strong>
-                    {suggestedNewProvider.tax_id ? ` (${suggestedNewProvider.tax_id})` : ''}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleQuickCreateProvider}
-                    style={{ padding: '6px 12px', borderRadius: '8px', border: 'none', background: '#0f172a', color: '#fff', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer' }}
+              {/* ── ZONA SUPERIOR COMPACTA · Fila 2: Cabecera fiscal horizontal ── */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', padding: '10px 12px', borderRadius: '12px', background: '#fff', border: '1px solid #e2e8f0' }}>
+                <div style={{ gridColumn: 'span 2', minWidth: '210px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
+                    <label style={{ fontSize: '0.71rem', fontWeight: 700, color: '#475569' }}>{t('invoices.colProvider')}</label>
+                    {suggestedNewProvider && !form.supplier_id && (
+                      <button
+                        type="button"
+                        onClick={handleQuickCreateProvider}
+                        style={{ padding: '2px 8px', borderRadius: '6px', border: 'none', background: '#0f172a', color: '#fff', fontWeight: 700, fontSize: '0.67rem', cursor: 'pointer' }}
+                      >
+                        + Alta rápida &quot;{suggestedNewProvider.name}&quot;
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    value={form.supplier_id}
+                    onChange={(e) => {
+                      const p = providers.find((x) => x.id === e.target.value);
+                      setForm((prev) => {
+                        const mappedMethod = mapProviderPaymentMethod(p?.payment_method);
+                        const computedDue =
+                          p && p.payment_terms_days !== null && p.payment_terms_days !== undefined && prev.issue_date
+                            ? addDaysIso(prev.issue_date, p.payment_terms_days)
+                            : '';
+                        return {
+                          ...prev,
+                          supplier_id: e.target.value,
+                          supplier_name: p?.name || prev.supplier_name,
+                          payment_method: mappedMethod || prev.payment_method,
+                          due_date: computedDue || prev.due_date,
+                        };
+                      });
+                    }}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
                   >
-                    + Alta rápida &quot;{suggestedNewProvider.name}&quot;
-                  </button>
+                    <option value="">— Seleccionar proveedor —</option>
+                    {providers.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
                 </div>
-              )}
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.71rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>{t('invoices.colNumber')} *</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.invoice_number}
+                    onChange={(e) => setForm((p) => ({ ...p, invoice_number: e.target.value }))}
+                    placeholder="FAC-2026-0041"
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.71rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>{t('invoices.colDate')}</label>
+                  <input
+                    type="date"
+                    required
+                    value={form.issue_date}
+                    onChange={(e) => setForm((p) => ({ ...p, issue_date: e.target.value }))}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.71rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>{t('invoices.colStatus')}</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                  >
+                    <option value="pendiente">{t('invoices.statusPending')}</option>
+                    <option value="pagada">{t('invoices.statusPaid')}</option>
+                    <option value="vencida">{t('invoices.statusOverdue')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.71rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>{t('invoices.paymentMethod')}</label>
+                  <select
+                    value={form.payment_method}
+                    onChange={(e) => setForm((p) => ({ ...p, payment_method: e.target.value }))}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                  >
+                    <option value="transferencia">Transferencia</option>
+                    <option value="domiciliacion">Domiciliación</option>
+                    <option value="tarjeta">Tarjeta de crédito</option>
+                    <option value="efectivo">Efectivo</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.71rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>Base (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.base_amount}
+                    onChange={(e) => handleBaseOrRateChange(e.target.value, form.vat_rate)}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: 700 }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.71rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>Cuota IVA (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.vat_amount}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value) || 0;
+                      const b = parseFloat(form.base_amount) || 0;
+                      setForm((p) => ({ ...p, vat_amount: e.target.value, total_amount: (b + v).toFixed(2) }));
+                    }}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.71rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>Total (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={form.total_amount}
+                    onChange={(e) => handleTotalChange(e.target.value)}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #0f172a', fontSize: '0.78rem', fontWeight: 800 }}
+                  />
+                </div>
+                {Array.isArray(form.tax_breakdown) && form.tax_breakdown.length > 0 && (
+                  <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', paddingTop: '4px', borderTop: '1px dashed #e2e8f0', fontSize: '0.72rem', color: '#475569', fontWeight: 600 }}>
+                    <span style={{ fontWeight: 800, color: '#0f172a' }}>Desglose Multi-IVA:</span>
+                    {form.tax_breakdown.map((tb, i) => (
+                      <span key={i} style={{ padding: '2px 8px', borderRadius: '999px', background: '#f1f5f9', color: '#334155' }}>
+                        IVA {tb.rate}%: {fmtEur(tb.vat)} (base {fmtEur(tb.base)})
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
 
+              {/* ── CUERPO PRINCIPAL (60% líneas / 40% visor documento si está activo) ── */}
+              <div style={{ display: 'grid', gridTemplateColumns: showDocViewer ? 'minmax(0, 3fr) minmax(0, 2fr)' : '1fr', gap: '12px', alignItems: 'stretch' }}>
               {invoiceItems.length > 0 && (
-                <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden', flexShrink: 0 }}>
-                  <div style={{ padding: '9px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden', flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
                     <span>Validación semáforo de líneas ({invoiceItems.length} productos)</span>
-                    <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>
+                    <span style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 600 }}>
                       🟢 Memoria/EAN OK · 🟡 Revisar nuevo, Nana, gasto o +{priceSurgeThresholdPct}%
                     </span>
                   </div>
-                  <div style={{ maxHeight: '440px', overflowY: 'auto', overflowX: 'auto', paddingRight: '6px' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                  <div style={{ maxHeight: '52vh', overflowY: 'auto', overflowX: 'auto', paddingRight: '6px' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
                       <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
                         <tr style={{ background: '#f8fafc', textAlign: 'left', color: '#475569', boxShadow: '0 1px 0 #e2e8f0' }}>
-                          <th style={{ padding: '7px 6px', width: '28px' }}>●</th>
-                          <th style={{ padding: '7px 8px', minWidth: '175px' }}>Descripción / Origen</th>
-                          <th style={{ padding: '7px 6px', width: '62px' }}>Cant.</th>
-                          <th style={{ padding: '7px 6px', minWidth: '165px' }}>Formato / Envase</th>
-                          <th style={{ padding: '7px 6px', width: '76px' }}>Neto u.</th>
-                          <th style={{ padding: '7px 8px', minWidth: '250px' }}>Clasificación</th>
+                          <th style={{ padding: '6px 5px', width: '24px' }}>●</th>
+                          <th style={{ padding: '6px 7px', minWidth: '165px' }}>Producto / Origen</th>
+                          <th style={{ padding: '6px 5px', width: '56px' }}>Cant.</th>
+                          <th style={{ padding: '6px 5px', minWidth: '148px' }}>Envase</th>
+                          <th style={{ padding: '6px 5px', width: '68px' }}>Neto u.</th>
+                          <th style={{ padding: '6px 7px', minWidth: '250px' }}>Clasificación / Insumo</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1301,8 +1531,11 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                               ? ingredientsList.find((x) => x.id === it.ingredient_id)
                               : null;
                           const isWeightUnit =
-                            selectedIng?.calculation_type === 'peso' ||
-                            (!selectedIng && it.classification === 'ingredient_new' && it.new_unit === 'KG');
+                            it.classification === 'ingredient_existing'
+                              ? selectedIng?.calculation_type === 'peso'
+                              : it.classification === 'ingredient_new'
+                              ? it.new_unit === 'KG'
+                              : false;
                           const isInventariable =
                             it.classification === 'ingredient_existing' ||
                             it.classification === 'ingredient_new';
@@ -1409,6 +1642,23 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                         style={{ padding: '3px 8px', borderRadius: '6px', border: 'none', background: '#0f172a', color: '#fff', fontSize: '0.67rem', fontWeight: 800, cursor: 'pointer' }}
                                       >
                                         Cambiar envase a 1 kg (1.000 g)
+                                      </button>
+                                    )}
+                                    {!slip.isWeight && slip.isTooLow && currentCf > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setInvoiceItems((prev) =>
+                                            prev.map((row) =>
+                                              row._key === it._key
+                                                ? { ...row, conversion_factor: 1, _customPack: false, _confirmExtremePrice: false }
+                                                : row
+                                            )
+                                          )
+                                        }
+                                        style={{ padding: '3px 8px', borderRadius: '6px', border: 'none', background: '#0f172a', color: '#fff', fontSize: '0.67rem', fontWeight: 800, cursor: 'pointer' }}
+                                      >
+                                        Cambiar a 1 ud (suelto)
                                       </button>
                                     )}
                                     {slip.isWeight && slip.isTooLow && currentCf > 1 && (
@@ -1583,75 +1833,103 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                                 <option value="general_expense">Gasto general (No va a stock)</option>
                               </select>
                               {it.classification === 'ingredient_existing' && (
-                                <select
-                                  value={it.ingredient_id || ''}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    const nextIng = ingredientsList.find((x) => x.id === val);
-                                    setInvoiceItems((prev) =>
-                                      prev.map((row) => {
-                                        if (row._key !== it._key) return row;
-                                        const deduced = nextIng
-                                          ? deducePackFactorClient(
-                                              row.detected_pack_factor,
-                                              nextIng.calculation_type,
-                                              nextIng.purchase_format
-                                            )
-                                          : row.conversion_factor || 1;
-                                        return {
-                                          ...row,
-                                          ingredient_id: val,
-                                          conversion_factor: deduced,
-                                          _customPack: false,
-                                          _confirmExtremePrice: false,
-                                        };
-                                      })
-                                    );
-                                  }}
-                                  style={{ width: '100%', minWidth: '230px', marginTop: '4px', padding: '5px 7px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.74rem' }}
-                                >
-                                  <option value="">— Seleccionar insumo —</option>
-                                  {ingredientsList.map((ing) => (
-                                    <option key={ing.id} value={ing.id}>
-                                      {ing.name} ({ing.calculation_type === 'peso' ? 'Gr' : 'Ud'})
-                                    </option>
-                                  ))}
-                                </select>
+                                <div style={{ marginTop: '4px' }}>
+                                  <IngredientSearchCombobox
+                                    ingredients={ingredientsList}
+                                    value={it.ingredient_id || ''}
+                                    onChange={(val) => {
+                                      const nextIng = ingredientsList.find((x) => x.id === val);
+                                      setInvoiceItems((prev) =>
+                                        prev.map((row) => {
+                                          if (row._key !== it._key) return row;
+                                          const deduced = nextIng
+                                            ? deducePackFactorClient(
+                                                row.detected_pack_factor,
+                                                nextIng.calculation_type,
+                                                nextIng.purchase_format
+                                              )
+                                            : 1;
+                                          return {
+                                            ...row,
+                                            ingredient_id: val,
+                                            conversion_factor: deduced,
+                                            _customPack: false,
+                                            _confirmExtremePrice: false,
+                                          };
+                                        })
+                                      );
+                                    }}
+                                  />
+                                </div>
                               )}
                               {it.classification === 'ingredient_new' && (
-                                <div style={{ display: 'flex', gap: '4px', marginTop: '4px' }}>
-                                  <select
-                                    value={it.new_category_id || ''}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>
+                                  <div style={{ fontSize: '0.65rem', color: '#64748b' }}>
+                                    Ticket: {it.description}
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={it.new_name ?? cleanIngredientName(it.description)}
                                     onChange={(e) => {
                                       const val = e.target.value;
                                       setInvoiceItems((prev) =>
                                         prev.map((row) =>
-                                          row._key === it._key ? { ...row, new_category_id: val } : row
+                                          row._key === it._key ? { ...row, new_name: val } : row
                                         )
                                       );
                                     }}
-                                    style={{ flex: 1, padding: '4px 6px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.72rem' }}
-                                  >
-                                    <option value="">Categoría</option>
-                                    {categoriesList.map((c) => (
-                                      <option key={c.id} value={c.id}>{c.name}</option>
-                                    ))}
-                                  </select>
-                                  <select
-                                    value={it.new_unit || 'UD'}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setInvoiceItems((prev) =>
-                                        prev.map((row) =>
-                                          row._key === it._key ? { ...row, new_unit: val } : row
-                                        )
-                                      );
-                                    }}
-                                    style={{ width: '64px', padding: '4px 6px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.72rem' }}
-                                  >
-                                    <option value="UD">UD</option>
-                                    <option value="KG">KG/L</option>
-                                  </select>
+                                    placeholder="Nombre limpio del insumo"
+                                    style={{ width: '100%', padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.73rem', fontWeight: 700 }}
+                                  />
+                                  <div style={{ display: 'flex', gap: '4px' }}>
+                                    <select
+                                      value={it.new_category_id || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setInvoiceItems((prev) =>
+                                          prev.map((row) =>
+                                            row._key === it._key ? { ...row, new_category_id: val } : row
+                                          )
+                                        );
+                                      }}
+                                      style={{
+                                        flex: 1,
+                                        padding: '4px 6px',
+                                        borderRadius: '7px',
+                                        border: !it.new_category_id ? '1.5px solid #d97706' : '1px solid #cbd5e1',
+                                        background: !it.new_category_id ? '#fef3c7' : '#fff',
+                                        fontSize: '0.72rem',
+                                        fontWeight: !it.new_category_id ? 700 : 500,
+                                      }}
+                                    >
+                                      <option value="">Categoría *</option>
+                                      {categoriesList.map((c) => (
+                                        <option key={c.id} value={c.id}>{c.name}</option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      value={it.new_unit || 'UD'}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setInvoiceItems((prev) =>
+                                          prev.map((row) =>
+                                            row._key === it._key
+                                              ? {
+                                                  ...row,
+                                                  new_unit: val,
+                                                  conversion_factor: val === 'UD' ? 1 : (row.detected_pack_factor || 1000),
+                                                  _customPack: false,
+                                                }
+                                              : row
+                                          )
+                                        );
+                                      }}
+                                      style={{ width: '64px', padding: '4px 6px', borderRadius: '7px', border: '1px solid #cbd5e1', fontSize: '0.72rem', fontWeight: 700 }}
+                                    >
+                                      <option value="UD">Ud</option>
+                                      <option value="KG">Gr</option>
+                                    </select>
+                                  </div>
                                 </div>
                               )}
                             </td>
@@ -1664,161 +1942,37 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                 </div>
               )}
 
-              {/* Proveedor y Nº Documento */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colProvider')}</label>
-                  <select
-                    value={form.supplier_id}
-                    onChange={(e) => {
-                      const p = providers.find((x) => x.id === e.target.value);
-                      setForm((prev) => {
-                        const mappedMethod = mapProviderPaymentMethod(p?.payment_method);
-                        const computedDue =
-                          p && p.payment_terms_days !== null && p.payment_terms_days !== undefined && prev.issue_date
-                            ? addDaysIso(prev.issue_date, p.payment_terms_days)
-                            : '';
-                        return {
-                          ...prev,
-                          supplier_id: e.target.value,
-                          supplier_name: p?.name || prev.supplier_name,
-                          payment_method: mappedMethod || prev.payment_method,
-                          due_date: computedDue || prev.due_date,
-                        };
-                      });
-                    }}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                  >
-                    <option value="">— Seleccionar proveedor —</option>
-                    {providers.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                  </select>
+              {showDocViewer && (
+                <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden', background: '#f1f5f9', minHeight: '360px', maxHeight: '58vh', display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ padding: '6px 10px', background: '#0f172a', color: '#fff', fontSize: '0.72rem', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Documento original</span>
+                    {docSignedUrl && (
+                      <a href={docSignedUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#93c5fd', fontSize: '0.7rem', textDecoration: 'underline' }}>
+                        Abrir pestaña ↗
+                      </a>
+                    )}
+                  </div>
+                  {!docSignedUrl ? (
+                    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.78rem', color: '#64748b' }}>
+                      Cargando vista previa...
+                    </div>
+                  ) : String(form.attachment_name || form.storage_path).toLowerCase().endsWith('.pdf') ? (
+                    <iframe title="Documento original" src={docSignedUrl} style={{ width: '100%', flex: 1, border: 'none', minHeight: '340px' }} />
+                  ) : (
+                    <img src={docSignedUrl} alt="Documento original" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                  )}
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colNumber')} *</label>
-                  <input
-                    type="text"
-                    required
-                    value={form.invoice_number}
-                    onChange={(e) => setForm((p) => ({ ...p, invoice_number: e.target.value }))}
-                    placeholder="Ej: FAC-2026-0041"
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-              </div>
-
-              {/* Fechas */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colDate')}</label>
-                  <input
-                    type="date"
-                    required
-                    value={form.issue_date}
-                    onChange={(e) => setForm((p) => ({ ...p, issue_date: e.target.value }))}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colDue')}</label>
-                  <input
-                    type="date"
-                    value={form.due_date}
-                    onChange={(e) => setForm((p) => ({ ...p, due_date: e.target.value }))}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-              </div>
-
-              {/* Desglose Base + IVA + Total */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px 1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colBase')} (€)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={form.base_amount}
-                    onChange={(e) => handleBaseOrRateChange(e.target.value, form.vat_rate)}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', fontWeight: 700 }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>% IVA</label>
-                  <select
-                    value={form.vat_rate}
-                    onChange={(e) => handleBaseOrRateChange(form.base_amount, e.target.value)}
-                    style={{ width: '100%', padding: '9px 8px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                  >
-                    <option value="10">10%</option>
-                    <option value="21">21%</option>
-                    <option value="4">4%</option>
-                    <option value="0">0% / Mixto</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Cuota IVA (€)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={form.vat_amount}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value) || 0;
-                      const b = parseFloat(form.base_amount) || 0;
-                      setForm((p) => ({ ...p, vat_amount: e.target.value, total_amount: (b + v).toFixed(2) }));
-                    }}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Total (€)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={form.total_amount}
-                    onChange={(e) => handleTotalChange(e.target.value)}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #0f172a', fontWeight: 800 }}
-                  />
-                </div>
-              </div>
-
-              {/* Estado y Método de pago */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.colStatus')}</label>
-                  <select
-                    value={form.status}
-                    onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                  >
-                    <option value="pendiente">{t('invoices.statusPending')}</option>
-                    <option value="pagada">{t('invoices.statusPaid')}</option>
-                    <option value="vencida">{t('invoices.statusOverdue')}</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>{t('invoices.paymentMethod')}</label>
-                  <select
-                    value={form.payment_method}
-                    onChange={(e) => setForm((p) => ({ ...p, payment_method: e.target.value }))}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
-                  >
-                    <option value="transferencia">Transferencia</option>
-                    <option value="domiciliacion">Domiciliación</option>
-                    <option value="tarjeta">Tarjeta de crédito</option>
-                    <option value="efectivo">Efectivo</option>
-                  </select>
-                </div>
+              )}
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Notas</label>
+                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>Notas</label>
                 <input
                   type="text"
                   value={form.notes}
                   onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
                   placeholder="Observaciones opcionales..."
-                  style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', border: '1px solid #cbd5e1' }}
+                  style={{ width: '100%', padding: '7px 10px', borderRadius: '9px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
                 />
               </div>
 
@@ -1826,13 +1980,23 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                 const unconfirmedSlips = invoiceItems.filter(
                   (it) => evaluateLineSlip(it, ingredientsList).isSlip && !it._confirmExtremePrice
                 );
-                const blocked = saving || unconfirmedSlips.length > 0;
+                const missingNewCategories = invoiceItems.filter(
+                  (it) => it.classification === 'ingredient_new' && !it.new_category_id
+                );
+                const blocked = saving || unconfirmedSlips.length > 0 || missingNewCategories.length > 0;
                 return (
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', paddingTop: '8px', borderTop: '1px solid #e2e8f0' }}>
-                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#b91c1c' }}>
-                      {unconfirmedSlips.length > 0
-                        ? `⚠️ Revisa ${unconfirmedSlips.length} línea(s) con coste inusual antes de confirmar.`
-                        : ''}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '0.74rem', fontWeight: 700 }}>
+                      {unconfirmedSlips.length > 0 && (
+                        <span style={{ color: '#b91c1c' }}>
+                          ⚠️ Revisa {unconfirmedSlips.length} línea(s) con coste inusual antes de confirmar.
+                        </span>
+                      )}
+                      {missingNewCategories.length > 0 && (
+                        <span style={{ color: '#b45309' }}>
+                          ⚠️ Selecciona categoría en los insumos nuevos ({missingNewCategories.length}).
+                        </span>
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: '10px' }}>
                       <button type="button" onClick={() => setModalOpen(false)} style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700 }}>

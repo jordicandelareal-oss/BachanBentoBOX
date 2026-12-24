@@ -1099,20 +1099,25 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura:
       const resolvePackFactor = (
         detectedFromText: number | null,
         calcType: string | null | undefined,
-        purchaseFormat: unknown
+        purchaseFormat: unknown,
+        rawDesc?: string | null
       ): number => {
+        // Regla estricta: si el ingrediente destino es 'unidad', NUNCA aplicar pesos (ej. 1KG -> 1000).
+        // Solo multipacks explícitos ('Caja 12', 'Pack 6', 'x24') o 1 ud (suelto).
+        if (calcType === "unidad") {
+          const packFromDesc = parsePackFactorFromText(rawDesc, "unidad");
+          if (packFromDesc && packFromDesc > 0) return packFromDesc;
+          const packFromFormat = parsePackFactorFromText(purchaseFormat, "unidad");
+          if (packFromFormat && packFromFormat > 0) return packFromFormat;
+          return 1;
+        }
         if (detectedFromText && detectedFromText > 0) {
-          // Si el insumo es por peso (g), aceptamos gramos/ml directamente
-          if (calcType === "unidad") {
-            return detectedFromText >= 500 ? 1 : detectedFromText;
-          }
           return detectedFromText;
         }
         const fromFormat = parsePackFactorFromText(purchaseFormat, calcType);
         if (fromFormat && fromFormat > 0) return fromFormat;
         const rawFmtNum = Number(String(purchaseFormat || "").replace(",", "."));
         if (Number.isFinite(rawFmtNum) && rawFmtNum > 0) {
-          // En BaChan, purchase_format numérico suele ser en kg (ej. 1 -> 1000 g) para peso
           if (calcType === "peso" && rawFmtNum <= 50) return Math.round(rawFmtNum * 1000);
           return rawFmtNum;
         }
@@ -1329,7 +1334,8 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin markdown ni
               ln.conversion_factor = resolvePackFactor(
                 ln.detected_pack_factor,
                 ing.calculation_type,
-                ing.purchase_format
+                ing.purchase_format,
+                ln.raw_description
               );
               ln.last_unit_price_net = refPrice > 0 ? refPrice : null;
               ln.price_variation_pct =
@@ -1416,11 +1422,14 @@ Devuelve ÚNICAMENTE un JSON válido:
               ? resolvePackFactor(
                   target.detected_pack_factor,
                   ingObj.calculation_type,
-                  ingObj.purchase_format
+                  ingObj.purchase_format,
+                  target.raw_description
                 )
               : target.detected_pack_factor || 1;
             target.conversion_factor =
-              fallbackFactor > 1
+              ingObj?.calculation_type === "unidad"
+                ? fallbackFactor
+                : fallbackFactor > 1
                 ? fallbackFactor
                 : Number.isFinite(llmFactor) && llmFactor > 1
                 ? llmFactor
