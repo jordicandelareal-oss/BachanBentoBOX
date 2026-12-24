@@ -91,7 +91,7 @@ export default function Home() {
       <header className="header-navy">
         <div className="home-hero-logo-wrapper">
           <img
-            src="/logo-bachan-bueno.jpeg"
+            src="/logo-bachan-bueno.png"
             alt={businessConfig?.brandName || 'BaChan Teishoku & Izakaya'}
             className="home-hero-logo-img"
           />

@@ -10,31 +10,30 @@
 /* HEADER SECTION */
 .header-navy {
   background-color: var(--color-navy);
-  padding: 24px 20px;
+  padding: 26px 20px;
   display: flex;
   justify-content: center;
   align-items: center;
   width: 100%;
   min-height: 220px;
+  overflow: visible;
 }
 
 .home-hero-logo-wrapper {
-  width: clamp(170px, 15vw, 215px);
-  height: clamp(170px, 15vw, 215px);
-  border-radius: 50%;
-  overflow: hidden;
+  width: clamp(168px, 14.5vw, 206px);
+  height: clamp(168px, 14.5vw, 206px);
   margin: 0 auto;
-  border: 2px solid rgba(216, 184, 120, 0.5);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
-  background: #0d1626;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.48));
   flex-shrink: 0;
 }
 
 .home-hero-logo-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  transform: scale(1.18);
+  object-fit: contain;
   display: block;
 }
 
@@ -44,8 +43,8 @@
     min-height: 190px;
   }
   .home-hero-logo-wrapper {
-    width: clamp(135px, 18vw, 165px);
-    height: clamp(135px, 18vw, 165px);
+    width: 145px;
+    height: 145px;
   }
 }
 
@@ -55,8 +54,8 @@
     min-height: 160px;
   }
   .home-hero-logo-wrapper {
-    width: clamp(105px, 26vw, 130px);
-    height: clamp(105px, 26vw, 130px);
+    width: 118px;
+    height: 118px;
   }
 }
 
@@ -93,18 +92,14 @@
 }
 
 @media (min-width: 1024px) {
-  .home-menu-container {
-    max-width: 1240px;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 20px;
+  .body-paper {
+    padding: 36px 24px 96px;
   }
-}
-
-@media (min-width: 1280px) {
   .home-menu-container {
-    max-width: 1440px;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 20px;
+    max-width: 1160px;
+    margin: 0 auto 40px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px;
   }
 }
 
@@ -253,8 +248,8 @@
 }
 
 .home-section-custom-icon {
-  width: clamp(92px, 10vw, 124px);
-  height: clamp(92px, 10vw, 124px);
+  width: clamp(96px, 9.5vw, 124px);
+  height: clamp(96px, 9.5vw, 124px);
   object-fit: contain;
   margin: 4px auto 12px;
   display: block;

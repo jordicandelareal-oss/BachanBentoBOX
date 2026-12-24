@@ -137,19 +137,34 @@ body {
 }
 
 .nav-brand-logo {
-  height: 36px;
+  height: 30px;
   width: auto;
-  max-width: 145px;
+  max-width: 130px;
   display: block;
   object-fit: contain;
   flex-shrink: 0;
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 
-@media (max-width: 768px) {
+@media (min-width: 1024px) {
+  .nav-header {
+    min-height: 68px;
+    padding: 8px 28px;
+  }
+  .nav-top-row {
+    height: 52px;
+  }
   .nav-brand-logo {
-    height: 28px;
-    max-width: 112px;
+    height: 46px;
+    max-width: 190px;
+  }
+  .desktop-nav {
+    gap: 6px;
+  }
+  .nav-link {
+    font-size: 0.94rem;
+    padding: 8px 13px;
+    border-radius: 10px;
   }
 }
 

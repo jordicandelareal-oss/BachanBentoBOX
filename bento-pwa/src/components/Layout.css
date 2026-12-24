@@ -70,6 +70,25 @@
   color: #94a3b8;
 }
 
+@media (min-width: 1024px) {
+  .staff-header-pill {
+    height: 40px;
+    padding: 5px 14px 5px 7px;
+    font-size: 0.9rem;
+  }
+  .staff-header-avatar,
+  .staff-header-avatar img {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px;
+    max-width: 28px;
+    max-height: 28px;
+  }
+  .staff-header-name {
+    font-size: 0.9rem;
+  }
+}
+
 .nav-link.active {
   background: rgba(255, 255, 255, 0.12);
   border-radius: 8px;

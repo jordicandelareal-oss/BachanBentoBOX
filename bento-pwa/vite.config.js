@@ -39,7 +39,7 @@ export default defineConfig({
         // Cambiar este prefijo fuerza a TODOS los Service Workers instalados
         // a invalidar sus cachés y descargar la versión más reciente.
         // Imprescindible cuando el SW antiguo sigue sirviendo código roto.
-        cacheId: 'BACHAN_CACHE_FINAL_V119',
+        cacheId: 'BACHAN_CACHE_FINAL_V120',
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff2}'],
         globIgnores: ['**/dishes/**'],
         navigateFallback: 'index.html',
@@ -100,6 +100,7 @@ export default defineConfig({
         'pwa-512x512.png',
         'staff-lock-bg.jpeg',
         'logo-bachan-bueno.jpeg',
+        'logo-bachan-bueno.png',
       ],
       manifest: {
         name: 'BaChan POS & ERP',
