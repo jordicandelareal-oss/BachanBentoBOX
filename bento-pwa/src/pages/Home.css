@@ -10,36 +10,53 @@
 /* HEADER SECTION */
 .header-navy {
   background-color: var(--color-navy);
-  padding: 36px 0;
+  padding: 24px 20px;
   display: flex;
   justify-content: center;
   align-items: center;
   width: 100%;
-  min-height: 210px;
+  min-height: 220px;
 }
 
-.seal-logo-wrapper {
-  width: auto;
-  height: 150px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
+.home-hero-logo-wrapper {
+  width: clamp(170px, 15vw, 215px);
+  height: clamp(170px, 15vw, 215px);
+  border-radius: 50%;
+  overflow: hidden;
+  margin: 0 auto;
+  border: 2px solid rgba(216, 184, 120, 0.5);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  background: #0d1626;
+  flex-shrink: 0;
 }
 
-.seal-logo-crema {
+.home-hero-logo-img {
+  width: 100%;
   height: 100%;
-  width: auto;
-  filter: sepia(0.4) brightness(1.1) contrast(0.9) hue-rotate(330deg) saturate(0.8);
+  object-fit: cover;
+  transform: scale(1.18);
+  display: block;
 }
 
-/* On Mobile, logo shouldn't exceed 45% of the blue header's height */
-@media (max-width: 768px) {
+@media (max-width: 1023px) and (min-width: 768px) {
   .header-navy {
-    height: 40vh; /* Relative height for breathing room */
-    padding: 0;
+    padding: 22px 18px;
+    min-height: 190px;
   }
-  .seal-logo-wrapper {
-    height: 45%; /* Increased from 40% */
+  .home-hero-logo-wrapper {
+    width: clamp(135px, 18vw, 165px);
+    height: clamp(135px, 18vw, 165px);
+  }
+}
+
+@media (max-width: 767px) {
+  .header-navy {
+    padding: 20px 16px;
+    min-height: 160px;
+  }
+  .home-hero-logo-wrapper {
+    width: clamp(105px, 26vw, 130px);
+    height: clamp(105px, 26vw, 130px);
   }
 }
 

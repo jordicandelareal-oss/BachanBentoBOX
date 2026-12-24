@@ -89,11 +89,11 @@ export default function Home() {
     <div className="home-root">
       {/* ── HEADER: Logo ──────────────────────────────────────────────────── */}
       <header className="header-navy">
-        <div className="seal-logo-wrapper">
+        <div className="home-hero-logo-wrapper">
           <img
-            src="/logo-bachan.png"
-            alt={businessConfig?.brandName || 'BaChan BentoBox'}
-            className="seal-logo-crema"
+            src="/logo-bachan-bueno.jpeg"
+            alt={businessConfig?.brandName || 'BaChan Teishoku & Izakaya'}
+            className="home-hero-logo-img"
           />
         </div>
       </header>
