@@ -113,13 +113,18 @@ export default function Ingredients({ embedded = false }) {
   } = useIngredients();
   const { providers } = useProviders();
   const { categories, reorderCategories: reorderIngredientCategories } = useIngredientCategories();
-  const { businessConfig } = useAppSettings();
+  const { businessConfig, operationsUxConfig } = useAppSettings();
   const { permissions } = useStaffSession();
   const { t, isJa, getLocalizedName, translateCategory, translateStorageLocation } = useLanguage();
 
   const canViewPrices = Boolean(permissions?.can_view_costs);
   const canEditCatalog = Boolean(permissions?.can_edit_catalog);
   const priceSurgeThresholdPct = Number(businessConfig?.priceSurgeThresholdPct ?? 5);
+
+  const showDescriptions = operationsUxConfig?.warehouse_show_descriptions !== false;
+  const showStatusBadges = operationsUxConfig?.warehouse_show_status_badges !== false;
+  const showAbcBadge = operationsUxConfig?.warehouse_show_abc_badge !== false;
+  const showFilterPills = operationsUxConfig?.warehouse_show_filter_pills !== false;
 
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('Todos');
@@ -139,6 +144,18 @@ export default function Ingredients({ embedded = false }) {
       saveSort(CATALOG_SORT_STORAGE_KEY, safe);
     }
   }, [canViewPrices, sortKey]);
+
+  // Evitar filtros fantasma cuando se ocultan las píldoras de diagnóstico y Clase ABC desde Ajustes
+  useEffect(() => {
+    if (!showFilterPills) {
+      if (smartFilter !== 'all' && smartFilter !== 'in_use') {
+        setSmartFilter('all');
+      }
+      if (abcFilter !== 'ALL') {
+        setAbcFilter('ALL');
+      }
+    }
+  }, [showFilterPills, smartFilter, abcFilter]);
 
   const handleSortChange = useCallback(
     (nextKey) => {
@@ -755,77 +772,83 @@ export default function Ingredients({ embedded = false }) {
             <Utensils size={13} />
             <span>En uso ({counts.inUse})</span>
           </button>
-          <button
-            type="button"
-            className={`smart-chip ${smartFilter === 'orphans' ? 'is-active' : ''}`}
-            onClick={() => setSmartFilter((prev) => (prev === 'orphans' ? 'all' : 'orphans'))}
-            title="Insumos con 0 referencias en elaboraciones ni bentos"
-          >
-            <Unlink size={13} />
-            <span>{t('warehouse.filterOrphans')} ({counts.orphans})</span>
-          </button>
-          <button
-            type="button"
-            className={`smart-chip is-warn ${smartFilter === 'incomplete' ? 'is-active' : ''}`}
-            onClick={() => setSmartFilter((prev) => (prev === 'incomplete' ? 'all' : 'incomplete'))}
-            title="Sin proveedor, sin formato de compra o con precio 0 €"
-          >
-            <AlertTriangle size={13} />
-            <span>{t('warehouse.filterIncomplete')} ({counts.incomplete})</span>
-          </button>
-          {canViewPrices && (
-            <button
-              type="button"
-              className={`smart-chip is-danger ${smartFilter === 'price_surge' ? 'is-active' : ''}`}
-              onClick={() => setSmartFilter((prev) => (prev === 'price_surge' ? 'all' : 'price_surge'))}
-              title={`Subida reciente superior al ${priceSurgeThresholdPct}%`}
-            >
-              <TrendingUp size={13} />
-              <span>{t('warehouse.filterPriceUp')} &gt; {priceSurgeThresholdPct}% ({counts.priceSurge})</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className={`smart-chip ${smartFilter === 'no_photo' ? 'is-active' : ''}`}
-            onClick={() => setSmartFilter((prev) => (prev === 'no_photo' ? 'all' : 'no_photo'))}
-            title="Insumos sin foto asignada"
-          >
-            <Camera size={13} />
-            <span>{t('warehouse.filterNoPhoto')} ({counts.noPhoto})</span>
-          </button>
-          {counts.pendingAllergens > 0 && (
-            <button
-              type="button"
-              className={`smart-chip is-warn ${smartFilter === 'pending_allergens' ? 'is-active' : ''}`}
-              onClick={() =>
-                setSmartFilter((prev) => (prev === 'pending_allergens' ? 'all' : 'pending_allergens'))
-              }
-            >
-              <ShieldAlert size={13} />
-              <span>Alérgenos ({counts.pendingAllergens})</span>
-            </button>
+          {showFilterPills && (
+            <>
+              <button
+                type="button"
+                className={`smart-chip ${smartFilter === 'orphans' ? 'is-active' : ''}`}
+                onClick={() => setSmartFilter((prev) => (prev === 'orphans' ? 'all' : 'orphans'))}
+                title="Insumos con 0 referencias en elaboraciones ni bentos"
+              >
+                <Unlink size={13} />
+                <span>{t('warehouse.filterOrphans')} ({counts.orphans})</span>
+              </button>
+              <button
+                type="button"
+                className={`smart-chip is-warn ${smartFilter === 'incomplete' ? 'is-active' : ''}`}
+                onClick={() => setSmartFilter((prev) => (prev === 'incomplete' ? 'all' : 'incomplete'))}
+                title="Sin proveedor, sin formato de compra o con precio 0 €"
+              >
+                <AlertTriangle size={13} />
+                <span>{t('warehouse.filterIncomplete')} ({counts.incomplete})</span>
+              </button>
+              {canViewPrices && (
+                <button
+                  type="button"
+                  className={`smart-chip is-danger ${smartFilter === 'price_surge' ? 'is-active' : ''}`}
+                  onClick={() => setSmartFilter((prev) => (prev === 'price_surge' ? 'all' : 'price_surge'))}
+                  title={`Subida reciente superior al ${priceSurgeThresholdPct}%`}
+                >
+                  <TrendingUp size={13} />
+                  <span>{t('warehouse.filterPriceUp')} &gt; {priceSurgeThresholdPct}% ({counts.priceSurge})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`smart-chip ${smartFilter === 'no_photo' ? 'is-active' : ''}`}
+                onClick={() => setSmartFilter((prev) => (prev === 'no_photo' ? 'all' : 'no_photo'))}
+                title="Insumos sin foto asignada"
+              >
+                <Camera size={13} />
+                <span>{t('warehouse.filterNoPhoto')} ({counts.noPhoto})</span>
+              </button>
+              {counts.pendingAllergens > 0 && (
+                <button
+                  type="button"
+                  className={`smart-chip is-warn ${smartFilter === 'pending_allergens' ? 'is-active' : ''}`}
+                  onClick={() =>
+                    setSmartFilter((prev) => (prev === 'pending_allergens' ? 'all' : 'pending_allergens'))
+                  }
+                >
+                  <ShieldAlert size={13} />
+                  <span>Alérgenos ({counts.pendingAllergens})</span>
+                </button>
+              )}
+            </>
           )}
         </div>
 
-        <div className="smart-filters-group" role="group" aria-label="Filtro ABC Pareto">
-          {['A', 'B', 'C'].map((grade) => (
-            <button
-              key={grade}
-              type="button"
-              className={`abc-filter-chip grade-${grade.toLowerCase()} ${abcFilter === grade ? 'is-active' : ''}`}
-              onClick={() => setAbcFilter((prev) => (prev === grade ? 'ALL' : grade))}
-              title={
-                grade === 'A'
-                  ? 'Clase A: Top 80% del impacto económico'
-                  : grade === 'B'
-                    ? 'Clase B: Siguiente 15% del impacto económico'
-                    : 'Clase C: Último 5% del impacto económico'
-              }
-            >
-              Clase {grade} ({abcResult.counts[grade] || 0})
-            </button>
-          ))}
-        </div>
+        {showFilterPills && (
+          <div className="smart-filters-group" role="group" aria-label="Filtro ABC Pareto">
+            {['A', 'B', 'C'].map((grade) => (
+              <button
+                key={grade}
+                type="button"
+                className={`abc-filter-chip grade-${grade.toLowerCase()} ${abcFilter === grade ? 'is-active' : ''}`}
+                onClick={() => setAbcFilter((prev) => (prev === grade ? 'ALL' : grade))}
+                title={
+                  grade === 'A'
+                    ? 'Clase A: Top 80% del impacto económico'
+                    : grade === 'B'
+                      ? 'Clase B: Siguiente 15% del impacto económico'
+                      : 'Clase C: Último 5% del impacto económico'
+                }
+              >
+                Clase {grade} ({abcResult.counts[grade] || 0})
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Categorías */}
@@ -937,7 +960,7 @@ export default function Ingredients({ embedded = false }) {
                   <div
                     key={ingredient.id}
                     id={isFirstOfLetter ? `letter-${firstLetter}` : undefined}
-                    className={`insumo-card ${isSelected ? 'selected' : ''}`}
+                    className={`insumo-card ${isSelected ? 'selected' : ''} ${!showDescriptions && !showStatusBadges ? 'is-compact' : ''}`}
                     onClick={(e) => {
                       if (canEditCatalog && selectedIds.length > 0) {
                         toggleSelection(ingredient.id, e);
@@ -984,45 +1007,56 @@ export default function Ingredients({ embedded = false }) {
                         {isJa && ingredient.japanese_name && ingredient.japanese_name !== ingredient.name && (
                           <span style={{ fontSize: '0.72rem', color: '#64748b' }}>({ingredient.name})</span>
                         )}
-                        <span
-                          className={`abc-badge grade-${abcInfo.grade.toLowerCase()}`}
-                          title={`Clase ${abcInfo.grade} · ${abcInfo.sharePct}% impacto (${
-                            abcResult.mode === 'sales' ? 'ventas TPV 30d' : 'stock + escandallos'
-                          })`}
-                        >
-                          {abcInfo.grade}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                        <p className="card-subtext">
-                          {translateCategory(ingredient.category_name) || 'General'} · {ingredient.provider_name || (isJa ? '仕入先未設定' : 'Sin proveedor')}
-                        </p>
-                        {ingredient.storage_location && (
-                          <span className="insumo-location-pill">
-                            <MapPin size={10} />
-                            {translateStorageLocation(ingredient.storage_location)}
-                          </span>
-                        )}
-                        {isOrphan && (
-                          <span className="insumo-meta-tag is-orphan" title="Sin uso en ninguna receta">
-                            Huérfano
-                          </span>
-                        )}
-                        {canEditCatalog && incompleteInfo.isIncomplete && (
+                        {showAbcBadge && (
                           <span
-                            className="insumo-meta-tag is-incomplete"
-                            title={`Falta: ${incompleteInfo.reasons.join(', ')}`}
+                            className={`abc-badge grade-${abcInfo.grade.toLowerCase()}`}
+                            title={`Clase ${abcInfo.grade} · ${abcInfo.sharePct}% impacto (${
+                              abcResult.mode === 'sales' ? 'ventas TPV 30d' : 'stock + escandallos'
+                            })`}
                           >
-                            {incompleteInfo.reasons[0]}
+                            {abcInfo.grade}
                           </span>
-                        )}
-                        {ingredient.allergens_reviewed === false && (
-                          <span className="insumo-meta-tag is-allergen">Revisar etiqueta</span>
                         )}
                       </div>
 
-                      {Array.isArray(ingredient.allergens) && ingredient.allergens.length > 0 && (
+                      {(showDescriptions ||
+                        ingredient.storage_location ||
+                        (showStatusBadges &&
+                          (isOrphan ||
+                            (canEditCatalog && incompleteInfo.isIncomplete) ||
+                            ingredient.allergens_reviewed === false))) && (
+                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                          {showDescriptions && (
+                            <p className="card-subtext">
+                              {translateCategory(ingredient.category_name) || 'General'} · {ingredient.provider_name || (isJa ? '仕入先未設定' : 'Sin proveedor')}
+                            </p>
+                          )}
+                          {ingredient.storage_location && (
+                            <span className="insumo-location-pill">
+                              <MapPin size={10} />
+                              {translateStorageLocation(ingredient.storage_location)}
+                            </span>
+                          )}
+                          {showStatusBadges && isOrphan && (
+                            <span className="insumo-meta-tag is-orphan" title="Sin uso en ninguna receta">
+                              Huérfano
+                            </span>
+                          )}
+                          {showStatusBadges && canEditCatalog && incompleteInfo.isIncomplete && (
+                            <span
+                              className="insumo-meta-tag is-incomplete"
+                              title={`Falta: ${incompleteInfo.reasons.join(', ')}`}
+                            >
+                              {incompleteInfo.reasons[0]}
+                            </span>
+                          )}
+                          {showStatusBadges && ingredient.allergens_reviewed === false && (
+                            <span className="insumo-meta-tag is-allergen">Revisar etiqueta</span>
+                          )}
+                        </div>
+                      )}
+
+                      {showStatusBadges && Array.isArray(ingredient.allergens) && ingredient.allergens.length > 0 && (
                         <div style={{ marginTop: '4px' }}>
                           <AllergenBadges allergens={ingredient.allergens} size="xs" maxVisible={6} />
                         </div>
@@ -1047,7 +1081,7 @@ export default function Ingredients({ embedded = false }) {
                             Stock: {Number(ingredient.stock || 0)} {ingredient.calculation_type === 'unidad' ? 'ud' : 'g'}
                           </div>
                         )}
-                        {surge && priceVar.pct !== null && (
+                        {showStatusBadges && surge && priceVar.pct !== null && (
                           <button
                             type="button"
                             className="price-surge-badge"

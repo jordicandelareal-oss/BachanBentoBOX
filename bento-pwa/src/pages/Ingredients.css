@@ -262,6 +262,12 @@
   min-width: 0;
 }
 
+.insumos-container .insumo-card.is-compact {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  align-items: center;
+}
+
 .insumos-container .card-name-bold {
   font-weight: 800;
   color: #0f172a;

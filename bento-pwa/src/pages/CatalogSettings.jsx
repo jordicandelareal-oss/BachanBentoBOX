@@ -2891,6 +2891,77 @@ export default function CatalogSettings() {
               </button>
             </div>
 
+            <div className="settings-subsection-divider" style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid #e2e8f0' }}>
+              <h3 style={{ margin: '0 0 4px', fontSize: '0.96rem', fontWeight: 700, color: '#0f172a' }}>Visualización de Almacén</h3>
+              <p style={{ margin: '0 0 12px', fontSize: '0.82rem', color: '#64748b' }}>
+                Activa o desactiva elementos visuales del catálogo de insumos para reducir el ruido visual. Ningún dato subyacente se modifica.
+              </p>
+
+              <div className="settings-toggle-row">
+                <div>
+                  <strong>Mostrar descripción secundaria en tarjetas</strong>
+                  <p>Muestra la línea de categoría y proveedor (ej. <code>DESPENSA · MERCADONA</code>) debajo del nombre del insumo.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={opsDraft.warehouse_show_descriptions !== false}
+                  className={`settings-switch ${opsDraft.warehouse_show_descriptions !== false ? 'is-on' : ''}`}
+                  onClick={() => setOpsDraft(prev => ({ ...prev, warehouse_show_descriptions: prev.warehouse_show_descriptions === false }))}
+                >
+                  <span className="settings-switch-thumb" />
+                </button>
+              </div>
+
+              <div className="settings-toggle-row">
+                <div>
+                  <strong>Mostrar etiquetas de alerta y estado en tarjetas</strong>
+                  <p>Muestra etiquetas como <em>Huérfano</em>, <em>Sin proveedor</em>, <em>Revisar etiqueta</em>, variación de precio (▲ +X%) e iconos de alérgenos.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={opsDraft.warehouse_show_status_badges !== false}
+                  className={`settings-switch ${opsDraft.warehouse_show_status_badges !== false ? 'is-on' : ''}`}
+                  onClick={() => setOpsDraft(prev => ({ ...prev, warehouse_show_status_badges: prev.warehouse_show_status_badges === false }))}
+                >
+                  <span className="settings-switch-thumb" />
+                </button>
+              </div>
+
+              <div className="settings-toggle-row">
+                <div>
+                  <strong>Mostrar insignia Clase ABC en tarjetas</strong>
+                  <p>Muestra la letra de clasificación Pareto (<code>A</code>, <code>B</code>, <code>C</code>) junto al nombre de cada insumo.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={opsDraft.warehouse_show_abc_badge !== false}
+                  className={`settings-switch ${opsDraft.warehouse_show_abc_badge !== false ? 'is-on' : ''}`}
+                  onClick={() => setOpsDraft(prev => ({ ...prev, warehouse_show_abc_badge: prev.warehouse_show_abc_badge === false }))}
+                >
+                  <span className="settings-switch-thumb" />
+                </button>
+              </div>
+
+              <div className="settings-toggle-row">
+                <div>
+                  <strong>Mostrar píldoras de filtro de estado y Clase ABC</strong>
+                  <p>Muestra los filtros de diagnóstico (<em>Huérfanos</em>, <em>Incompletos</em>, <em>Subida precio</em>, <em>Sin foto</em>, <em>Alérgenos</em>) y <em>Clase A / B / C</em>. Siempre se mantienen <em>Todos</em> y <em>En uso</em>.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={opsDraft.warehouse_show_filter_pills !== false}
+                  className={`settings-switch ${opsDraft.warehouse_show_filter_pills !== false ? 'is-on' : ''}`}
+                  onClick={() => setOpsDraft(prev => ({ ...prev, warehouse_show_filter_pills: prev.warehouse_show_filter_pills === false }))}
+                >
+                  <span className="settings-switch-thumb" />
+                </button>
+              </div>
+            </div>
+
             <div className="settings-toggle-row">
               <div>
                 <strong>Saneamiento seguro de tickets de prueba</strong>

@@ -243,6 +243,10 @@ export const DEFAULT_OPERATIONS_UX_CONFIG = {
   defaultListView: 'auto', // 'auto' | 'grid' | 'list'
   confirmBeforeDelete: true,
   landingRoute: '/',
+  warehouse_show_descriptions: true,
+  warehouse_show_status_badges: true,
+  warehouse_show_abc_badge: true,
+  warehouse_show_filter_pills: true,
 };
 
 export const DEFAULT_MRP_STOCK_CONFIG = {
@@ -463,6 +467,10 @@ export function normalizeOperationsUxConfig(raw) {
     defaultListView: allowedViews.includes(src.defaultListView) ? src.defaultListView : 'auto',
     confirmBeforeDelete: src.confirmBeforeDelete !== undefined ? Boolean(src.confirmBeforeDelete) : true,
     landingRoute: allowedRoutes.includes(migratedRoute) ? migratedRoute : '/',
+    warehouse_show_descriptions: src.warehouse_show_descriptions !== undefined ? Boolean(src.warehouse_show_descriptions) : true,
+    warehouse_show_status_badges: src.warehouse_show_status_badges !== undefined ? Boolean(src.warehouse_show_status_badges) : true,
+    warehouse_show_abc_badge: src.warehouse_show_abc_badge !== undefined ? Boolean(src.warehouse_show_abc_badge) : true,
+    warehouse_show_filter_pills: src.warehouse_show_filter_pills !== undefined ? Boolean(src.warehouse_show_filter_pills) : true,
   };
 }
 
