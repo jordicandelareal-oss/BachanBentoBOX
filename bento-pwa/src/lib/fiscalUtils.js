@@ -148,23 +148,11 @@ export function validateSpanishTaxId(raw, { allowEmpty = false } = {}) {
 }
 
 /**
- * Resuelve el tipo de IVA aplicable según categoría fiscal y canal TPV.
- * Regla española:
- *  - local / bar -> food_standard, drink_sugary y alcohol al 10%; general_21 al 21%.
- *  - takeaway / delivery -> food_standard al 10%; drink_sugary, alcohol y general_21 al 21%.
+ * Tipo de IVA de venta unificado al 10 % fijo para todos los artículos y bebidas
+ * (sala, barra y take-away/delivery). No afecta al IVA soportado de proveedores.
  */
-export function resolveItemTaxRate(taxCategory, channel = 'local', defaultRate = 10) {
-  const cat = String(taxCategory || 'food_standard').toLowerCase().trim();
-  const ch = String(channel || 'local').toLowerCase().trim();
-
-  if (cat === 'general_21') return 21;
-  if ((ch === 'takeaway' || ch === 'delivery') && (cat === 'drink_sugary' || cat === 'alcohol')) {
-    return 21;
-  }
-  if (cat === 'food_standard' || cat === 'drink_sugary' || cat === 'alcohol') {
-    return 10;
-  }
-  return Number(defaultRate) || 10;
+export function resolveItemTaxRate(_taxCategory, _channel = 'local', _defaultRate = 10) {
+  return 10;
 }
 
 /**

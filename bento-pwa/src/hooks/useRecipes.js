@@ -175,8 +175,8 @@ export function useRecipes(type = null) {
             }
             const { error: insMenuErr } = await supabase.from('menu_items').insert([{
               ...menuItem,
-              tax_category: defaultTaxCat,
-              tax_rate_pct: defaultTaxCat === 'general_21' ? 21 : 10,
+              tax_category: 'food_standard',
+              tax_rate_pct: 10,
             }]);
             if (insMenuErr) {
               await supabase.from('recipes').update({ is_published: false }).eq('id', recipeId);

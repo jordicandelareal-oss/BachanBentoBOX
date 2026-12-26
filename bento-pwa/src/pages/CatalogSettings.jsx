@@ -18,6 +18,7 @@ import { printCustomerReceipt } from '../lib/thermalPrint';
 import { supabase } from '../lib/supabaseClient';
 import { useCatalogSettings } from '../hooks/useCatalogSettings';
 import { useMenuCategories } from '../hooks/useMenuCategories';
+import { useMenuSubcategories } from '../hooks/useMenuSubcategories';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useRestaurantTables, TABLE_ZONES } from '../hooks/useRestaurantTables';
@@ -164,6 +165,16 @@ export default function CatalogSettings() {
   } = useAppSettings();
   const { providers } = useProviders();
   const { menuItems, updateMenuItem } = useMenuItems();
+  const {
+    subcategories: menuSubcategories,
+    addSubcategory: addMenuSubcategory,
+    updateSubcategory: updateMenuSubcategory,
+    deleteSubcategory: deleteMenuSubcategory,
+    reorderSubcategories: reorderMenuSubcategories,
+  } = useMenuSubcategories();
+  const [newMenuSubName, setNewMenuSubName] = useState({});
+  const [editingMenuSubId, setEditingMenuSubId] = useState(null);
+  const [editingMenuSubVal, setEditingMenuSubVal] = useState('');
   const { activeStaff } = useStaffSession();
   const { t, isJa } = useLanguage();
   const [jaDrafts, setJaDrafts] = useState({});
@@ -933,8 +944,8 @@ export default function CatalogSettings() {
                   {currentCatItems.map((item, idx) => {
                     const isTpvHidden = activeCatTab === 'menu' && tpvHiddenSet.has(String(item.id));
                     return (
+                    <React.Fragment key={item.id || idx}>
                     <div
-                      key={item.id || idx}
                       className="settings-item"
                       style={isTpvHidden ? { opacity: 0.65, background: '#f8fafc', borderColor: '#cbd5e1' } : undefined}
                     >
@@ -986,23 +997,40 @@ export default function CatalogSettings() {
                           <div className="settings-item-actions">
                             {activeCatTab === 'menu' && (
                               <>
-                                <select
-                                  className="settings-input"
-                                  value={item.default_tax_category || ''}
-                                  onChange={async (e) => {
-                                    const nextTax = e.target.value || null;
-                                    const res = await updateMenuCategory(item.id, { default_tax_category: nextTax });
-                                    if (res?.success) showToast(`IVA por defecto actualizado en "${item.name}"`);
-                                    else showToast(res?.error || 'Error actualizando IVA por defecto', 'error');
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const nextHas = !item.has_subcategories;
+                                    const res = await updateMenuCategory(item.id, { has_subcategories: nextHas });
+                                    if (res?.success) {
+                                      showToast(
+                                        nextHas
+                                          ? `Subcategorías activadas en "${item.name}"`
+                                          : `Subcategorías desactivadas en "${item.name}"`
+                                      );
+                                    } else {
+                                      showToast(res?.error || 'Error actualizando categoría', 'error');
+                                    }
                                   }}
-                                  title="IVA por defecto para nuevos platos de esta categoría"
-                                  style={{ width: 'auto', maxWidth: '175px', padding: '4px 8px', fontSize: '0.73rem' }}
+                                  title="Activar subcategorías en TPV"
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    padding: '5px 10px',
+                                    borderRadius: '999px',
+                                    border: `1.5px solid ${item.has_subcategories ? '#7dd3fc' : '#cbd5e1'}`,
+                                    background: item.has_subcategories ? '#e0f2fe' : '#f8fafc',
+                                    color: item.has_subcategories ? '#0369a1' : '#475569',
+                                    fontSize: '0.73rem',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                  }}
                                 >
-                                  <option value="">IVA: Sin defecto</option>
-                                  {TAX_CATEGORIES.map((tc) => (
-                                    <option key={tc.id} value={tc.id}>{tc.label}</option>
-                                  ))}
-                                </select>
+                                  <Tag size={13} />
+                                  <span>{item.has_subcategories ? 'Subcategorías: ON' : 'Activar subcategorías'}</span>
+                                </button>
                                 <button
                                   type="button"
                                   disabled={savingKey === 'tpv_hidden_categories'}
@@ -1070,6 +1098,177 @@ export default function CatalogSettings() {
                         </>
                       )}
                     </div>
+                    {activeCatTab === 'menu' && item.has_subcategories && (() => {
+                      const catSubs = (menuSubcategories || [])
+                        .filter((s) => String(s.menu_category_id) === String(item.id))
+                        .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+                      const draftVal = newMenuSubName[item.id] || '';
+                      return (
+                        <div
+                          key={`${item.id}-subs`}
+                          style={{
+                            margin: '-4px 0 8px 18px',
+                            padding: '10px 12px',
+                            borderRadius: '12px',
+                            background: '#f8fafc',
+                            border: '1px solid #cbd5e1',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0369a1' }}>
+                              Subcategorías de {item.name} ({catSubs.length})
+                              {item.linked_category_id ? ' · Sincronizado con Insumos' : ''}
+                            </span>
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                              <input
+                                type="text"
+                                className="settings-input"
+                                placeholder="Nueva subcategoría..."
+                                value={draftVal}
+                                onChange={(e) =>
+                                  setNewMenuSubName((prev) => ({ ...prev, [item.id]: e.target.value }))
+                                }
+                                style={{ padding: '4px 9px', fontSize: '0.76rem', width: '170px' }}
+                              />
+                              <button
+                                type="button"
+                                className="settings-btn-primary"
+                                style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                                onClick={async () => {
+                                  const res = await addMenuSubcategory(item, draftVal);
+                                  if (res.success) {
+                                    setNewMenuSubName((prev) => ({ ...prev, [item.id]: '' }));
+                                    showToast(`Subcategoría "${draftVal.trim()}" añadida`);
+                                  } else {
+                                    showToast(res.error || 'Error añadiendo subcategoría', 'error');
+                                  }
+                                }}
+                              >
+                                <Plus size={13} /> Añadir
+                              </button>
+                            </div>
+                          </div>
+
+                          {catSubs.length === 0 ? (
+                            <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Aún no hay subcategorías creadas.</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                              {catSubs.map((sub, sIdx) => (
+                                <div
+                                  key={sub.id}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: '8px',
+                                    padding: '5px 8px',
+                                    borderRadius: '8px',
+                                    background: '#fff',
+                                    border: '1px solid #e2e8f0',
+                                    opacity: sub.is_active ? 1 : 0.6,
+                                  }}
+                                >
+                                  {editingMenuSubId === sub.id ? (
+                                    <div style={{ display: 'flex', gap: '6px', flex: 1, alignItems: 'center' }}>
+                                      <input
+                                        type="text"
+                                        className="settings-input"
+                                        value={editingMenuSubVal}
+                                        onChange={(e) => setEditingMenuSubVal(e.target.value)}
+                                        style={{ padding: '3px 8px', fontSize: '0.76rem', flex: 1 }}
+                                        autoFocus
+                                      />
+                                      <button
+                                        type="button"
+                                        className="settings-action-btn edit"
+                                        onClick={async () => {
+                                          const r = await updateMenuSubcategory(sub.id, { name: editingMenuSubVal.trim() });
+                                          if (r.success) showToast('Subcategoría actualizada');
+                                          setEditingMenuSubId(null);
+                                        }}
+                                      >
+                                        <Check size={14} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="settings-action-btn"
+                                        onClick={() => setEditingMenuSubId(null)}
+                                      >
+                                        <X size={14} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>
+                                        {sIdx + 1}. {sub.name}
+                                        {!sub.is_active && (
+                                          <span style={{ marginLeft: '6px', fontSize: '0.68rem', color: '#991b1b' }}>(Oculta)</span>
+                                        )}
+                                      </span>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <button
+                                          type="button"
+                                          disabled={sIdx === 0}
+                                          className="btn-order-arrow"
+                                          onClick={() => {
+                                            const ids = catSubs.map((x) => x.id);
+                                            [ids[sIdx - 1], ids[sIdx]] = [ids[sIdx], ids[sIdx - 1]];
+                                            reorderMenuSubcategories(item.id, ids);
+                                          }}
+                                        >
+                                          <ChevronUp size={14} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={sIdx === catSubs.length - 1}
+                                          className="btn-order-arrow"
+                                          onClick={() => {
+                                            const ids = catSubs.map((x) => x.id);
+                                            [ids[sIdx + 1], ids[sIdx]] = [ids[sIdx], ids[sIdx + 1]];
+                                            reorderMenuSubcategories(item.id, ids);
+                                          }}
+                                        >
+                                          <ChevronDown size={14} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="settings-action-btn"
+                                          title={sub.is_active ? 'Ocultar en TPV' : 'Mostrar en TPV'}
+                                          onClick={() => updateMenuSubcategory(sub.id, { is_active: !sub.is_active })}
+                                        >
+                                          {sub.is_active ? <Eye size={14} /> : <EyeOff size={14} />}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="settings-action-btn edit"
+                                          onClick={() => {
+                                            setEditingMenuSubId(sub.id);
+                                            setEditingMenuSubVal(sub.name);
+                                          }}
+                                        >
+                                          <Edit2 size={13} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="settings-action-btn delete"
+                                          onClick={() => deleteMenuSubcategory(sub.id)}
+                                        >
+                                          <Trash2 size={13} />
+                                        </button>
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    </React.Fragment>
                     );
                   })}
                   {currentCatItems.length === 0 && (
@@ -1579,13 +1778,13 @@ export default function CatalogSettings() {
 
             <h3 className="settings-subhead">
               {isJa
-                ? 'メニュー商品の消費税区分 (IVA) と日本語表記 (Carta QR)'
-                : 'Clasificación Multi-IVA y Traducción Japonesa de la Carta (Sala vs. Take-Away)'}
+                ? 'サブカテゴリー設定と日本語表記 (Carta QR · 消費税10%固定)'
+                : 'Subcategorías de Carta y Traducción Japonesa (IVA fijo 10 %)'}
             </h3>
             <p className="settings-section-desc" style={{ marginTop: '-6px', marginBottom: '10px' }}>
               {isJa
-                ? '店内・テイクアウト別のIVA区分および、デジタルメニューQR・日本語UI向けの商品名/説明を編集できます（空欄時は紐づくレシピの日本語名を自動継承）。'
-                : 'Regla automática española: en Local/Barra comida, refrescos y alcohol tributan al 10 %; en Take-Away/Delivery bebidas azucaradas y alcohol pasan al 21 %. También puedes editar el nombre y descripción en japonés (se hereda de la receta vinculada si está vacío).'}
+                ? '販売価格は全商品10%の固定IVAを適用します。サブカテゴリー有効化済みのカテゴリ（飲料など）はここで分類できます。'
+                : 'Toda la facturación de venta al cliente aplica un 10 % de IVA fijo (sin distinción Multi-IVA en sala ni take-away). El IVA soportado de proveedores se gestiona en Almacén → Facturas. Aquí puedes asignar subcategorías y traducciones japonesas.'}
             </p>
             {(() => {
               const allItems = menuItems || [];
@@ -1674,22 +1873,33 @@ export default function CatalogSettings() {
                         </div>
                         <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{Number(m.price || 0).toFixed(2)} €</div>
                       </div>
-                      <select
-                        className="settings-input"
-                        style={{ width: 'auto', minWidth: '240px', padding: '6px 10px', fontSize: '0.8rem' }}
-                        value={m.tax_category || 'food_standard'}
-                        onChange={async (e) => {
-                          const nextCat = e.target.value;
-                          const nextRate = nextCat === 'general_21' ? 21 : 10;
-                          const r = await updateMenuItem(m.id, { tax_category: nextCat, tax_rate_pct: nextRate });
-                          if (r.success) showToast(`IVA actualizado en "${m.name}"`);
-                          else showToast(r.error || 'Error actualizando IVA', 'error');
-                        }}
-                      >
-                        {TAX_CATEGORIES.map((tc) => (
-                          <option key={tc.id} value={tc.id}>{tc.label}</option>
-                        ))}
-                      </select>
+                      {(() => {
+                        const parentCat = (menuCategories || []).find(
+                          (c) => String(c.id) === String(m.menu_category_id)
+                        );
+                        if (!parentCat?.has_subcategories) return null;
+                        const subsForCat = (menuSubcategories || [])
+                          .filter((s) => String(s.menu_category_id) === String(parentCat.id))
+                          .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+                        return (
+                          <select
+                            className="settings-input"
+                            style={{ width: 'auto', minWidth: '190px', padding: '6px 10px', fontSize: '0.8rem' }}
+                            value={m.subcategory_id || ''}
+                            onChange={async (e) => {
+                              const nextSub = e.target.value || null;
+                              const r = await updateMenuItem(m.id, { subcategory_id: nextSub });
+                              if (r.success) showToast(`Subcategoría actualizada en "${m.name}"`);
+                              else showToast(r.error || 'Error actualizando subcategoría', 'error');
+                            }}
+                          >
+                            <option value="">Subcategoría: Sin clasificar</option>
+                            {subsForCat.map((s) => (
+                              <option key={s.id} value={s.id}>{s.name}</option>
+                            ))}
+                          </select>
+                        );
+                      })()}
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1799,17 +2009,6 @@ export default function CatalogSettings() {
                       ))}
                       <option value="none">Sin categoría</option>
                     </select>
-                    <select
-                      className="settings-input"
-                      value={taxRuleFilter}
-                      onChange={(e) => setTaxRuleFilter(e.target.value)}
-                      style={{ width: 'auto', minWidth: '180px' }}
-                    >
-                      <option value="all">Todas las reglas IVA</option>
-                      {TAX_CATEGORIES.map((tc) => (
-                        <option key={tc.id} value={tc.id}>{tc.label}</option>
-                      ))}
-                    </select>
                     <div style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap' }}>
                       {[
                         { id: 'all', label: 'Todos' },
@@ -1839,29 +2038,8 @@ export default function CatalogSettings() {
 
                   <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', padding: '8px 12px', background: '#f8fafc', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
                     <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>
-                      Mostrando {filteredItems.length} de {allItems.length} platos
+                      Mostrando {filteredItems.length} de {allItems.length} platos · IVA de venta fijo: 10 %
                     </span>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                      <select
-                        className="settings-input"
-                        value={bulkTaxCategory}
-                        onChange={(e) => setBulkTaxCategory(e.target.value)}
-                        style={{ width: 'auto', padding: '5px 8px', fontSize: '0.76rem' }}
-                      >
-                        {TAX_CATEGORIES.map((tc) => (
-                          <option key={tc.id} value={tc.id}>{tc.label}</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={filteredItems.length === 0 || bulkUpdatingTax}
-                        onClick={() => applyBulkTaxToIds(filteredItems.map((i) => i.id), bulkTaxCategory, 'filtro actual')}
-                        className="settings-btn-primary"
-                        style={{ padding: '6px 12px', fontSize: '0.76rem' }}
-                      >
-                        Aplicar IVA a los {filteredItems.length} platos visibles
-                      </button>
-                    </div>
                   </div>
 
                   <div style={{ maxHeight: '520px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '12px', background: '#ffffff' }}>
@@ -1895,18 +2073,6 @@ export default function CatalogSettings() {
                                 <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', background: '#e2e8f0', padding: '2px 8px', borderRadius: '999px' }}>
                                   {group.items.length}
                                 </span>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  type="button"
-                                  disabled={bulkUpdatingTax}
-                                  onClick={() => applyBulkTaxToIds(group.items.map((i) => i.id), bulkTaxCategory, group.name)}
-                                  className="settings-btn-ghost"
-                                  style={{ padding: '4px 9px', fontSize: '0.72rem' }}
-                                  title="Aplicar la regla IVA seleccionada arriba a toda esta categoría"
-                                >
-                                  Aplicar IVA a {group.name}
-                                </button>
                               </div>
                             </div>
                             {!isCollapsed && group.items.map(renderMenuItemRow)}

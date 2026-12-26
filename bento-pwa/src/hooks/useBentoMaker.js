@@ -291,8 +291,8 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
           recipe_id: recipeId,
           menu_category_id: recipeData.menu_category_id || null,
           quantity_multiplier: 1,
-          tax_category: defaultTaxCat,
-          tax_rate_pct: defaultTaxCat === 'general_21' ? 21 : 10,
+          tax_category: 'food_standard',
+          tax_rate_pct: 10,
           active: true
         };
         await supabase.from('menu_items').insert([menuItem]);

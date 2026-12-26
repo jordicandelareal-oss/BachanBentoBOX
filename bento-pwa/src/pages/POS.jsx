@@ -58,6 +58,7 @@ import { useStaffSession } from '../hooks/useStaffSession';
 import { useRestaurantTables } from '../hooks/useRestaurantTables';
 import { useReservations } from '../hooks/useReservations';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useMenuSubcategories } from '../hooks/useMenuSubcategories';
 import CashRegisterModal from '../components/POS/CashRegisterModal';
 import TableMapModal from '../components/POS/TableMapModal';
 import SplitTransferModal from '../components/POS/SplitTransferModal';
@@ -235,7 +236,9 @@ export default function POS() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const { categories } = useMenuCategories();
+  const { subcategories: menuSubcategories } = useMenuSubcategories();
   const [activeCategory, setActiveCategory] = useState(null);
+  const [activeSubcategory, setActiveSubcategory] = useState('ALL');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef(null);
 
@@ -1916,6 +1919,29 @@ export default function POS() {
     console.log('📊 TPV: Total productos en memoria:', products.length);
   }, [activeCategory, products]);
 
+  useEffect(() => {
+    setActiveSubcategory('ALL');
+  }, [activeCategory]);
+
+  const activeCategoryObj = useMemo(
+    () => activeCategories.find((c) => String(c.id) === String(activeCategory)) || null,
+    [activeCategories, activeCategory]
+  );
+
+  const activeCategorySubs = useMemo(() => {
+    if (!activeCategoryObj?.has_subcategories) return [];
+    return (menuSubcategories || [])
+      .filter((s) => s.is_active && String(s.menu_category_id) === String(activeCategoryObj.id))
+      .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+  }, [activeCategoryObj, menuSubcategories]);
+
+  const hasUnclassifiedInActiveCat = useMemo(() => {
+    if (!activeCategoryObj?.has_subcategories) return false;
+    return visibleProducts.some(
+      (p) => String(p.menu_category_id) === String(activeCategoryObj.id) && !p.subcategory_id
+    );
+  }, [activeCategoryObj, visibleProducts]);
+
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
     if (q) {
@@ -1927,12 +1953,18 @@ export default function POS() {
         );
       });
     }
-    const activeCatObj = activeCategories.find((c) => String(c.id) === String(activeCategory));
-    if (activeCatObj && /^(todos|destacados)$/i.test(String(activeCatObj.name || '').trim())) {
+    if (activeCategoryObj && /^(todos|destacados)$/i.test(String(activeCategoryObj.name || '').trim())) {
       return visibleProducts;
     }
-    return visibleProducts.filter((p) => String(p.menu_category_id) === String(activeCategory));
-  }, [visibleProducts, activeCategories, activeCategory, productSearch]);
+    const inCat = visibleProducts.filter((p) => String(p.menu_category_id) === String(activeCategory));
+    if (!activeCategoryObj?.has_subcategories || activeSubcategory === 'ALL') {
+      return inCat;
+    }
+    if (activeSubcategory === 'UNCLASSIFIED') {
+      return inCat.filter((p) => !p.subcategory_id);
+    }
+    return inCat.filter((p) => String(p.subcategory_id) === String(activeSubcategory));
+  }, [visibleProducts, activeCategories, activeCategory, activeCategoryObj, activeSubcategory, productSearch]);
 
   const gridItems = Array(16).fill(null);
   const unplaced = [];
@@ -2345,6 +2377,97 @@ export default function POS() {
                </button>
              )}
           </nav>
+
+          {/* SUB-BARRA HORIZONTAL DE SUBCATEGORÍAS (ej. BEBIDAS: Agua, Refrescos, Cerveza...) */}
+          {!productSearch && activeCategoryObj?.has_subcategories && (activeCategorySubs.length > 0 || hasUnclassifiedInActiveCat) && (
+            <div
+              className="pos-subcategory-bar"
+              role="tablist"
+              aria-label={`Subcategorías de ${activeCategoryObj.name}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 12px',
+                overflowX: 'auto',
+                overflowY: 'hidden',
+                touchAction: 'pan-x',
+                scrollbarWidth: 'none',
+                borderBottom: '1px solid #e2e8f0',
+                background: '#f8fafc',
+                flexShrink: 0,
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSubcategory === 'ALL'}
+                onClick={() => setActiveSubcategory('ALL')}
+                style={{
+                  flex: '0 0 auto',
+                  padding: '5px 12px',
+                  borderRadius: '999px',
+                  border: `1px solid ${activeSubcategory === 'ALL' ? '#0f172a' : '#cbd5e1'}`,
+                  background: activeSubcategory === 'ALL' ? '#0f172a' : '#ffffff',
+                  color: activeSubcategory === 'ALL' ? '#ffffff' : '#334155',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Todas
+              </button>
+              {activeCategorySubs.map((sub) => {
+                const isSel = String(activeSubcategory) === String(sub.id);
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSel}
+                    onClick={() => setActiveSubcategory(sub.id)}
+                    style={{
+                      flex: '0 0 auto',
+                      padding: '5px 12px',
+                      borderRadius: '999px',
+                      border: `1px solid ${isSel ? '#0f172a' : '#cbd5e1'}`,
+                      background: isSel ? '#0f172a' : '#ffffff',
+                      color: isSel ? '#ffffff' : '#334155',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {sub.name}
+                  </button>
+                );
+              })}
+              {hasUnclassifiedInActiveCat && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSubcategory === 'UNCLASSIFIED'}
+                  onClick={() => setActiveSubcategory('UNCLASSIFIED')}
+                  style={{
+                    flex: '0 0 auto',
+                    padding: '5px 12px',
+                    borderRadius: '999px',
+                    border: `1px solid ${activeSubcategory === 'UNCLASSIFIED' ? '#b45309' : '#fde68a'}`,
+                    background: activeSubcategory === 'UNCLASSIFIED' ? '#b45309' : '#fffbeb',
+                    color: activeSubcategory === 'UNCLASSIFIED' ? '#ffffff' : '#92400e',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Sin clasificar
+                </button>
+              )}
+            </div>
+          )}
 
           {/* CABECERA DE ALÉRGENOS (FILTRO DE EXCLUSIÓN + LEYENDA UE 1169/2011) */}
           {(showAllergenPanel || excludedAllergens.length > 0) && (
