@@ -294,6 +294,13 @@ export const DEFAULT_EXTERNAL_CATALOGS_CONFIG = {
       spreadsheetId: '1DeERwdMs2H8XLVyWjREMSGCBP34fQ_tF5p-F-B6QTMQ',
       sheetName: 'Catálogo Completo',
     },
+    {
+      id: 'disbesa',
+      providerName: 'Disbesa',
+      label: 'Catálogo Disbesa 2026 - Base Escandallo',
+      spreadsheetId: '1kWoKKw_XiThAEowb-1pvcYs6Tx6XU9IewTbn98jzwhE',
+      sheetName: 'Catálogo Completo',
+    },
   ],
 };
 
