@@ -10,7 +10,7 @@ import {
   RefreshCw, ExternalLink, CheckCircle2, AlertTriangle,
   LayoutGrid, ShoppingBag, Users, Palette, UtensilsCrossed,
   CookingPot, Carrot, Truck, ClipboardList, BarChart3,
-  Clock, ShieldAlert, Sparkles, Package, Eye, EyeOff, Printer
+  Clock, ShieldAlert, Sparkles, Package, Eye, EyeOff, Printer, Camera
 } from 'lucide-react';
 import { getPrintSettings, savePrintSettings } from '../utils/printSettings';
 import { printCustomerReceipt } from '../lib/thermalPrint';
@@ -23,6 +23,7 @@ import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useRestaurantTables, TABLE_ZONES } from '../hooks/useRestaurantTables';
 import { useMenuItems } from '../hooks/useMenuItems';
+import { useIngredients } from '../hooks/useIngredients';
 import { useStaffSession } from '../hooks/useStaffSession';
 import { useLanguage } from '../i18n/LanguageContext';
 import { NAV_CATALOG_MAP } from '../lib/appSettingsDefaults';
@@ -31,6 +32,7 @@ import { DEFAULT_FLOORPLAN_LAYOUT, normalizeFloorplanLayout } from '../lib/appSe
 import RestaurantFloorPlan, { DEFAULT_FLOORPLAN_COORDS } from '../components/POS/RestaurantFloorPlan';
 import ConfirmationModal from '../components/Common/ConfirmationModal';
 import UsersRolesSettingsTab from '../components/Settings/UsersRolesSettingsTab';
+import PhotoAuditModal from '../components/Warehouse/PhotoAuditModal';
 import pkg from '../../package.json';
 
 import '../styles/Common.css';
@@ -176,6 +178,14 @@ export default function CatalogSettings() {
   const [editingMenuSubId, setEditingMenuSubId] = useState(null);
   const [editingMenuSubVal, setEditingMenuSubVal] = useState('');
   const { activeStaff } = useStaffSession();
+  const { ingredients, updateIngredient, fetchIngredients } = useIngredients();
+  const [photoAuditOpen, setPhotoAuditOpen] = useState(false);
+  const canAuditPhotos = ['admin', 'head_chef'].includes(activeStaff?.role_id);
+  const missingPhotosCount = useMemo(() => {
+    return (ingredients || []).filter(
+      (ing) => !ing.image_url || String(ing.image_url).trim() === ''
+    ).length;
+  }, [ingredients]);
   const { t, isJa } = useLanguage();
   const [jaDrafts, setJaDrafts] = useState({});
   const [fiscalChainStatus, setFiscalChainStatus] = useState(null);
@@ -3142,6 +3152,43 @@ export default function CatalogSettings() {
               </div>
             </div>
 
+            {canAuditPhotos && (
+              <div className="settings-toggle-row">
+                <div>
+                  <strong>Auditoría de fotos de insumos</strong>
+                  <p>Revisa insumos sin foto, imágenes de baja resolución (&lt; 500 px) y enlaces rotos, y sustitúyelas por imágenes HD.</p>
+                </div>
+                <button
+                  type="button"
+                  className="settings-btn-secondary"
+                  onClick={() => setPhotoAuditOpen(true)}
+                  title="Auditar fotos de insumos (sin foto, baja resolución y enlaces rotos)"
+                >
+                  <Camera size={15} />
+                  <span>Auditar fotos</span>
+                  {missingPhotosCount > 0 && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        minWidth: 20,
+                        height: 20,
+                        padding: '0 6px',
+                        borderRadius: 999,
+                        background: '#dc2626',
+                        color: '#ffffff',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {missingPhotosCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
+
             <div className="settings-toggle-row">
               <div>
                 <strong>Saneamiento seguro de tickets de prueba</strong>
@@ -3360,6 +3407,16 @@ export default function CatalogSettings() {
         confirmText="LIMPIAR PRUEBAS"
         cancelText="CANCELAR"
       />
+
+      {photoAuditOpen && (
+        <PhotoAuditModal
+          isOpen={photoAuditOpen}
+          onClose={() => setPhotoAuditOpen(false)}
+          ingredients={ingredients}
+          onUpdateIngredient={updateIngredient}
+          onRefresh={fetchIngredients}
+        />
+      )}
     </div>
   );
 }
