@@ -301,6 +301,13 @@ export const DEFAULT_EXTERNAL_CATALOGS_CONFIG = {
       spreadsheetId: '1kWoKKw_XiThAEowb-1pvcYs6Tx6XU9IewTbn98jzwhE',
       sheetName: 'Catálogo Completo',
     },
+    {
+      id: 'mahou',
+      providerName: 'Mahou',
+      label: 'Catálogo Mahou 2026 - Base Escandallo',
+      spreadsheetId: '1qXluh5WPydquf3PYqkg3BKzPT2uARMfNVFJpxBy2ZBA',
+      sheetName: 'Catálogo Completo',
+    },
   ],
 };
 

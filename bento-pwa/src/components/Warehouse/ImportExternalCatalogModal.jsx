@@ -505,8 +505,8 @@ export default function ImportExternalCatalogModal({
               <h2 className="iec-title">{t('warehouse.importModal.title')}</h2>
               <p className="iec-subtitle">
                 {isJa
-                  ? 'Comminport・Tokio Ya・Exclusivas Ramírez・Disbesaの価格表から選択取込 · 重複自動検出・単価更新対応'
-                  : 'Selecciona referencias de Comminport, Tokio Ya, Exclusivas Ramírez o Disbesa · Detección automática de duplicados y actualización de tarifas'}
+                  ? 'Comminport・Tokio Ya・Exclusivas Ramírez・Disbesa・Mahouの価格表から選択取込 · 重複自動検出・単価更新対応'
+                  : 'Selecciona referencias de Comminport, Tokio Ya, Exclusivas Ramírez, Disbesa o Mahou · Detección automática de duplicados y actualización de tarifas'}
               </p>
             </div>
           </div>
