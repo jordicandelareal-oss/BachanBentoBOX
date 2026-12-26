@@ -8,11 +8,13 @@ import {
   Calculator,
   Clock,
   FileText,
+  Camera,
 } from 'lucide-react';
 import Ingredients from './Ingredients';
 import Operations from './Operations';
 import SupplierOrderModal from '../components/Warehouse/SupplierOrderModal';
 import SupplierInvoicesTab from '../components/Warehouse/SupplierInvoicesTab';
+import PhotoAuditModal from '../components/Warehouse/PhotoAuditModal';
 import { useIngredients } from '../hooks/useIngredients';
 import { useProviders } from '../hooks/useProviders';
 import { useAppSettings } from '../hooks/useAppSettings';
@@ -43,7 +45,9 @@ export default function Warehouse() {
   const { t, isJa } = useLanguage();
 
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [photoAuditOpen, setPhotoAuditOpen] = useState(false);
   const nanaAllowed = canUseNana(activeStaff);
+  const canAuditPhotos = ['admin', 'head_chef'].includes(activeStaff?.role_id);
 
   const canSeeCatalog = Boolean(permissions?.warehouse_tabs?.catalog);
   const canSeeStock = Boolean(permissions?.warehouse_tabs?.stock);
@@ -73,6 +77,12 @@ export default function Warehouse() {
     }).length;
   }, [ingredients]);
 
+  const missingPhotosCount = useMemo(() => {
+    return (ingredients || []).filter(
+      (ing) => !ing.image_url || String(ing.image_url).trim() === ''
+    ).length;
+  }, [ingredients]);
+
   const lastMrpTime = formatMrpTimestamp(mrpStockConfig?.lastAppliedAt);
   const lastMrpCount = mrpStockConfig?.lastUpdatedCount;
 
@@ -95,6 +105,21 @@ export default function Warehouse() {
         </div>
 
         <div className="hub-actions">
+          {canAuditPhotos && (
+            <button
+              type="button"
+              className="hub-btn-mrp"
+              onClick={() => setPhotoAuditOpen(true)}
+              title="Auditar fotos de insumos (sin foto, baja resolución y enlaces rotos)"
+            >
+              <Camera size={16} />
+              <span>Auditar fotos</span>
+              {missingPhotosCount > 0 && (
+                <span className="hub-tab-count is-alert">{missingPhotosCount}</span>
+              )}
+            </button>
+          )}
+
           {canCreateOrders && (
             <button
               type="button"
@@ -199,6 +224,16 @@ export default function Warehouse() {
           providers={providers}
           onUpdateIngredient={updateIngredient}
           onClose={() => setOrderModalOpen(false)}
+        />
+      )}
+
+      {photoAuditOpen && (
+        <PhotoAuditModal
+          isOpen={photoAuditOpen}
+          onClose={() => setPhotoAuditOpen(false)}
+          ingredients={ingredients}
+          onUpdateIngredient={updateIngredient}
+          onRefresh={fetchIngredients}
         />
       )}
     </div>
