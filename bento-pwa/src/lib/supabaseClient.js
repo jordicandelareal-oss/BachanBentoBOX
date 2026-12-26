@@ -13,13 +13,22 @@ if (!supabaseUrl || !supabaseAnonKey) {
 // ya guardado en localStorage (incluyendo el header x-bachan-key).
 const bachanToken = localStorage.getItem('bachan_admin_token')
 
-const options = bachanToken ? {
-  global: {
-    headers: {
-      'x-bachan-key': bachanToken
-    }
-  }
-} : {}
+const options = {
+  realtime: {
+    params: {
+      eventsPerSecond: 5,
+    },
+  },
+  ...(bachanToken
+    ? {
+        global: {
+          headers: {
+            'x-bachan-key': bachanToken,
+          },
+        },
+      }
+    : {}),
+}
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, options)
 
