@@ -303,15 +303,21 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
       </div>
 
       {canViewCosts && Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
-        <div className="mb-4 p-4 rounded-2xl animate-in fade-in slide-in-from-top-2 bg-amber-500/10 border border-amber-500/20">
-          <div className="flex items-center gap-3 mb-2">
+        <div
+          className="bento-price-alert-banner mb-4 p-3 rounded-2xl animate-in fade-in slide-in-from-top-2 bg-amber-500/10 border border-amber-500/20"
+          style={{ width: '100%', gridColumn: '1 / -1', boxSizing: 'border-box' }}
+        >
+          <div className="flex items-center gap-3 mb-1">
             <div className="w-6 h-6 rounded-full bg-amber-500/20 flex items-center justify-center">
               <TrendingUp size={14} className="text-amber-400" />
             </div>
             <span className="text-amber-400 font-black uppercase tracking-widest text-[9px]">Actualización de Precios</span>
           </div>
-          <p className="text-amber-400/80 text-[10px] leading-relaxed font-bold">
-            Los insumos han cambiado de precio. El coste anterior era de <span className="text-slate-300">{initialCost.toFixed(2)}€</span>.
+          <p className="text-amber-400/80 text-[11px] leading-relaxed font-bold" style={{ margin: 0 }}>
+            Los insumos han cambiado de precio. El coste anterior era de{' '}
+            <span className="text-slate-700">
+              {initialCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
+            </span>.
           </p>
         </div>
       )}
@@ -422,6 +428,113 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
                 setAllergensRemoved(removed);
               }}
             />
+          </div>
+
+          {/* PREPARACIÓN / MONTAJE Y TIEMPO DE PASE (en columna derecha en >= 1200px, flujo natural en tablet/móvil) */}
+          <div className="cockpit-zone-prep prep-kitchen-sheet">
+            <div
+              className="tech-collapsible-header"
+              onClick={() => toggleSection('preparation')}
+            >
+              <button
+                type="button"
+                className="tech-collapsible-trigger"
+                aria-expanded={openSections.preparation}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleSection('preparation');
+                }}
+              >
+                <span className="prep-kitchen-sheet-header" style={{ marginBottom: 0 }}>
+                  <BookOpen size={17} className="text-sky-600" />
+                  <h4>Preparación / Montaje y Tiempo de Pase</h4>
+                </span>
+                {!openSections.preparation && (
+                  <>
+                    {formatPrepTime(prepTimeMinutes) && (
+                      <span className="prep-time-preview-pill">
+                        {formatPrepTime(prepTimeMinutes)}
+                      </span>
+                    )}
+                    {(notes || '').trim() ? (
+                      <span className="tech-collapsible-pill status-done">Completada</span>
+                    ) : !formatPrepTime(prepTimeMinutes) ? (
+                      <span className="tech-collapsible-pill status-muted">Sin notas</span>
+                    ) : null}
+                  </>
+                )}
+              </button>
+              <span
+                className={`tech-collapsible-chevron ${openSections.preparation ? 'is-open' : ''}`}
+                aria-hidden="true"
+              >
+                <ChevronDown size={17} />
+              </span>
+            </div>
+
+            {!openSections.preparation && (notes || '').trim() && (
+              <div className="tech-collapsible-summary-row">
+                <p className="tech-collapsible-summary-note">{notes.trim()}</p>
+              </div>
+            )}
+
+            <div
+              className={`tech-collapsible-body ${openSections.preparation ? 'is-open' : ''}`}
+              aria-hidden={!openSections.preparation}
+              inert={!openSections.preparation}
+            >
+              <div className="tech-collapsible-inner">
+                <div className="tech-collapsible-inner-pad-lg">
+                  <div className="form-group mb-3">
+                    <label className="form-label prep-label-between">
+                      <span className="prep-field-label-inline">
+                        <Clock size={13} className="text-sky-600" />
+                        Tiempo de montaje / pase (min)
+                      </span>
+                      {formatPrepTime(prepTimeMinutes) && (
+                        <span className="prep-time-preview-pill">
+                          {formatPrepTime(prepTimeMinutes)}
+                        </span>
+                      )}
+                    </label>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <input
+                        type="number"
+                        min="0"
+                        max="10080"
+                        step="5"
+                        value={prepTimeMinutes}
+                        onChange={e => setPrepTimeMinutes(e.target.value)}
+                        className="form-input-premium"
+                        style={{ maxWidth: '100px' }}
+                        placeholder="Ej: 15"
+                      />
+                      {[5, 10, 15, 20, 30].map(m => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={`prep-time-quick-btn ${Number(prepTimeMinutes) === m ? 'active-preset' : ''}`}
+                          onClick={() => setPrepTimeMinutes(String(m))}
+                        >
+                          {m}m
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Notas de montaje / emplatado</label>
+                    <textarea
+                      rows={4}
+                      value={notes}
+                      onChange={e => setNotes(e.target.value)}
+                      className="form-input-premium prep-notes-textarea"
+                      placeholder="Orden de montaje en bandeja/bento, guarniciones finales, salsa aparte, temperatura de pase..."
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </aside>
 
@@ -718,113 +831,6 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
                 </div>
               </div>
             </div>
-
-            {/* PREPARACIÓN / MONTAJE Y TIEMPO DE PASE (expandida por defecto) */}
-            <div className="prep-kitchen-sheet">
-              <div
-                className="tech-collapsible-header"
-                onClick={() => toggleSection('preparation')}
-              >
-                <button
-                  type="button"
-                  className="tech-collapsible-trigger"
-                  aria-expanded={openSections.preparation}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleSection('preparation');
-                  }}
-                >
-                  <span className="prep-kitchen-sheet-header" style={{ marginBottom: 0 }}>
-                    <BookOpen size={17} className="text-sky-600" />
-                    <h4>Preparación / Montaje y Tiempo de Pase</h4>
-                  </span>
-                  {!openSections.preparation && (
-                    <>
-                      {formatPrepTime(prepTimeMinutes) && (
-                        <span className="prep-time-preview-pill">
-                          {formatPrepTime(prepTimeMinutes)}
-                        </span>
-                      )}
-                      {(notes || '').trim() ? (
-                        <span className="tech-collapsible-pill status-done">Completada</span>
-                      ) : !formatPrepTime(prepTimeMinutes) ? (
-                        <span className="tech-collapsible-pill status-muted">Sin notas</span>
-                      ) : null}
-                    </>
-                  )}
-                </button>
-                <span
-                  className={`tech-collapsible-chevron ${openSections.preparation ? 'is-open' : ''}`}
-                  aria-hidden="true"
-                >
-                  <ChevronDown size={17} />
-                </span>
-              </div>
-
-              {!openSections.preparation && (notes || '').trim() && (
-                <div className="tech-collapsible-summary-row">
-                  <p className="tech-collapsible-summary-note">{notes.trim()}</p>
-                </div>
-              )}
-
-              <div
-                className={`tech-collapsible-body ${openSections.preparation ? 'is-open' : ''}`}
-                aria-hidden={!openSections.preparation}
-                inert={!openSections.preparation}
-              >
-                <div className="tech-collapsible-inner">
-                  <div className="tech-collapsible-inner-pad-lg">
-                    <div className="form-group mb-4">
-                      <label className="form-label prep-label-between">
-                        <span className="prep-field-label-inline">
-                          <Clock size={13} className="text-sky-600" />
-                          Tiempo de montaje / pase (min)
-                        </span>
-                        {formatPrepTime(prepTimeMinutes) && (
-                          <span className="prep-time-preview-pill">
-                            {formatPrepTime(prepTimeMinutes)}
-                          </span>
-                        )}
-                      </label>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <input
-                          type="number"
-                          min="0"
-                          max="10080"
-                          step="5"
-                          value={prepTimeMinutes}
-                          onChange={e => setPrepTimeMinutes(e.target.value)}
-                          className="form-input-premium"
-                          style={{ maxWidth: '130px' }}
-                          placeholder="Ej: 15"
-                        />
-                        {[5, 10, 15, 20, 30].map(m => (
-                          <button
-                            key={m}
-                            type="button"
-                            className={`prep-time-quick-btn ${Number(prepTimeMinutes) === m ? 'active-preset' : ''}`}
-                            onClick={() => setPrepTimeMinutes(String(m))}
-                          >
-                            {m}m
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Notas de montaje / emplatado</label>
-                      <textarea
-                        rows={5}
-                        value={notes}
-                        onChange={e => setNotes(e.target.value)}
-                        className="form-input-premium prep-notes-textarea"
-                        placeholder="Orden de montaje en bandeja/bento, guarniciones finales, salsa aparte, temperatura de pase..."
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       </div>
@@ -836,28 +842,6 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
           onSelect={handleSelectComponent}
           onClose={() => setShowSelector(false)}
         />
-      )}
-
-      {/* BOTÓN GUARDAR ESTÁTICO (MÓVIL) */}
-      {canEditRecipes && (
-        <div className="mt-8 mb-8 md:hidden flex justify-center w-full" style={{ position: 'relative', zIndex: 1 }}>
-          <button 
-            disabled={isSaving || isSaved || isUploadingPhoto}
-            onClick={handleSave}
-            className={`w-full py-4 rounded-xl font-bold flex items-center justify-center gap-2 shadow-sm transition-all ${isSaved ? 'bg-emerald-500 hover:bg-emerald-600 text-white' : 'bg-brand text-white hover:bg-brand/90'}`}
-            style={{ opacity: (isSaving || isSaved || isUploadingPhoto) ? 0.8 : 1 }}
-          >
-            {isUploadingPhoto ? (
-              <><Loader2 className="animate-spin" size={20} /> Subiendo foto...</>
-            ) : isSaving ? (
-              <><Loader2 className="animate-spin" size={20} /> Guardando...</>
-            ) : isSaved ? (
-              <><CheckCircle2 size={20} /> ¡Guardado!</>
-            ) : (
-              <><Save size={20} /> Guardar Producto</>
-            )}
-          </button>
-        </div>
       )}
 
       {/* CUSTOM NUMPAD */}

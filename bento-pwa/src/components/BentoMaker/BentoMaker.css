@@ -384,9 +384,9 @@
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(226, 232, 240, 0.8);
   border-radius: 12px; /* rounded-xl */
-  padding: 12px 16px;
-  margin-bottom: 12px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.03), 0 2px 4px -1px rgba(0, 0, 0, 0.02);
+  padding: 8px 12px;
+  margin-bottom: 6px;
+  box-shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.02);
   transition: all 0.2s ease-in-out;
   box-sizing: border-box;
   width: 100%;
@@ -442,11 +442,12 @@
   align-items: center;
   background-color: #f8fafc;
   border: 1.5px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 6px 12px;
+  border-radius: 10px;
+  padding: 5px 12px;
   cursor: pointer;
   transition: all 0.2s ease;
-  width: 105px;
+  min-width: 112px;
+  width: 112px;
   box-sizing: border-box;
 }
 
@@ -983,7 +984,8 @@
     "costs"
     "allergens"
     "identity"
-    "components";
+    "components"
+    "prep";
 }
 
 .prep-cockpit {
@@ -999,6 +1001,7 @@
 .cockpit-zone-components { grid-area: components; }
 .cockpit-zone-costs      { grid-area: costs; }
 .cockpit-zone-allergens  { grid-area: allergens; }
+.cockpit-zone-prep       { grid-area: prep; min-width: 0; width: 100%; box-sizing: border-box; }
 .cockpit-zone-tech       { grid-area: tech; min-width: 0; width: 100%; box-sizing: border-box; }
 
 /* ── TABLET / iPAD (768px – 1199px): 2 Columnas + Costes arriba ── */
@@ -1012,7 +1015,8 @@
     grid-template-areas:
       "costs costs"
       "identity allergens"
-      "identity components";
+      "identity components"
+      "identity prep";
     gap: 18px;
     align-items: start;
   }
@@ -1089,11 +1093,49 @@
     scrollbar-width: thin;
   }
 
-  /* Foto compacta en columna izquierda 310px */
+  /* Foto compacta en columna izquierda 300px: imagen al 100% sin hueco blanco */
+  .cockpit-zone-identity.premium-form-card {
+    padding: 16px !important;
+  }
+
+  .cockpit-zone-identity .section-title {
+    margin-bottom: 10px !important;
+  }
+
+  .cockpit-zone-identity .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 10px !important;
+  }
+
+  .cockpit-zone-identity .form-label {
+    margin-bottom: 3px !important;
+    font-size: 0.72rem !important;
+  }
+
+  .cockpit-zone-identity .form-input-premium,
+  .cockpit-zone-identity .custom-dropdown-trigger,
+  .cockpit-zone-identity .numpad-control {
+    padding: 8px 12px !important;
+    min-height: 38px;
+  }
+
   .cockpit-zone-identity .photo-selector-container:not(.is-circular) .photo-box {
-    min-height: 175px;
-    max-height: 196px;
+    width: 100%;
+    min-height: 132px;
+    max-height: 148px;
     aspect-ratio: 16 / 10;
+    overflow: hidden;
+  }
+
+  .cockpit-zone-identity .photo-selector-container:not(.is-circular) .photo-box img {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+  }
+
+  /* Compactar espaciado vertical en COMPONENTES DEL BENTO */
+  .cockpit-zone-components .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 6px !important;
   }
 
   /* Nombres de componentes completos sin recorte artificial en columna central */
