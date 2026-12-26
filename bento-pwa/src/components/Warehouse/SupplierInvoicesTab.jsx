@@ -24,7 +24,7 @@ import { useStaffSession } from '../../hooks/useStaffSession';
 import { useAppSettings } from '../../hooks/useAppSettings';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { canUseNana } from '../../lib/staffPermissions';
-import { parseInvoiceHybridWithNana } from '../../lib/geminiClient';
+import { parseInvoiceHybridWithNana, archiveInvoiceToDrive } from '../../lib/geminiClient';
 import { compressImage, blobToBase64 } from '../../lib/imageUtils';
 import InvoiceCalendarView from './InvoiceCalendarView';
 import IngredientSearchCombobox from './IngredientSearchCombobox';
@@ -871,6 +871,32 @@ export default function SupplierInvoicesTab({ providers = [] }) {
       setTimeout(() => setSummaryToast(''), 4500);
       Promise.resolve(supabase.rpc('trigger_manual_sheets_sync', { p_mode: 'drain' })).catch(() => {});
       await fetchInvoices();
+
+      // Archivado automático en Google Drive en segundo plano (no bloqueante)
+      if (invoicePayload.storage_path && savedId && activeStaff?.id) {
+        const archiveMeta = {
+          staffId: activeStaff.id,
+          invoiceId: savedId,
+          storagePath: invoicePayload.storage_path,
+          providerName: invoicePayload.supplier_name,
+          issueDate: invoicePayload.issue_date,
+          invoiceNumber: invoicePayload.invoice_number,
+          documentType: invoicePayload.document_type,
+        };
+        archiveInvoiceToDrive(archiveMeta).then((driveRes) => {
+          if (driveRes?.ok) {
+            const folderLabel =
+              driveRes.folder_path ||
+              `${String(archiveMeta.issueDate || '').slice(0, 4) || new Date().getFullYear()}/${archiveMeta.providerName}`;
+            setSummaryToast(`${summaryMsg} · Archivada en Drive (${folderLabel})`);
+            setTimeout(() => setSummaryToast(''), 6000);
+            fetchInvoices();
+          } else if (driveRes?.warning) {
+            setSummaryToast(`${summaryMsg} · Aviso Drive: ${driveRes.warning}`);
+            setTimeout(() => setSummaryToast(''), 8500);
+          }
+        });
+      }
     } catch (err) {
       alert('Error guardando documento: ' + (err.message || err));
     } finally {
@@ -1232,23 +1258,50 @@ export default function SupplierInvoicesTab({ providers = [] }) {
                           {statusColors.label}
                         </button>
                       </td>
-                      <td style={{ padding: '11px 12px' }}>
-                        {inv.storage_path || inv.attachment_url ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openAttachment(inv);
-                            }}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0284c7', fontWeight: 700, padding: 0 }}
-                            title="Ver PDF / Foto original"
-                          >
-                            <FileText size={15} />
-                            <ExternalLink size={12} />
-                          </button>
-                        ) : (
-                          <span style={{ color: '#cbd5e1' }}>—</span>
-                        )}
+                      <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                          {inv.storage_path || inv.attachment_url ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openAttachment(inv);
+                              }}
+                              style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0284c7', fontWeight: 700, padding: 0 }}
+                              title="Ver PDF / Foto original"
+                            >
+                              <FileText size={15} />
+                              <ExternalLink size={12} />
+                            </button>
+                          ) : (
+                            !inv.drive_web_view_link && <span style={{ color: '#cbd5e1' }}>—</span>
+                          )}
+                          {inv.drive_web_view_link && (
+                            <a
+                              href={inv.drive_web_view_link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              title="Abrir archivo archivado en Google Drive"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                background: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                color: '#1d4ed8',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                textDecoration: 'none',
+                              }}
+                            >
+                              <span>Drive</span>
+                              <ExternalLink size={10} />
+                            </a>
+                          )}
+                        </div>
                       </td>
                       <td style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <button

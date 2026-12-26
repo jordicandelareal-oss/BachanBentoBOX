@@ -5,6 +5,11 @@ const GEMINI_KEY = Deno.env.get("VITE_GEMINI_KEY");
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DRIVE_INVOICES_ROOT_ID =
+  Deno.env.get("DRIVE_INVOICES_ROOT_ID") || "1iReNo26Z4M88Q4ycBhbexdwS2mAY98ej";
+const GOOGLE_SERVICE_ACCOUNT_JSON = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON") || "";
+const GOOGLE_SERVICE_ACCOUNT_EMAIL = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_EMAIL") || "";
+const GOOGLE_PRIVATE_KEY = Deno.env.get("GOOGLE_PRIVATE_KEY") || "";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -727,6 +732,332 @@ async function buildPendingAction(
   return { error: "Propuesta no soportada", proposal: null };
 }
 
+function base64UrlEncode(input: string | Uint8Array): string {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const normalized = pem.replace(/\\n/g, "\n");
+  const clean = normalized
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s+/g, "");
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+let cachedDriveToken: { token: string; expiresAt: number } | null = null;
+
+function getGoogleDriveCredentials(): {
+  clientEmail: string;
+  privateKey: string;
+  tokenUri: string;
+} | null {
+  if (GOOGLE_SERVICE_ACCOUNT_JSON.trim()) {
+    try {
+      const creds = JSON.parse(GOOGLE_SERVICE_ACCOUNT_JSON);
+      if (creds?.client_email && creds?.private_key) {
+        return {
+          clientEmail: String(creds.client_email),
+          privateKey: String(creds.private_key),
+          tokenUri: String(creds.token_uri || "https://oauth2.googleapis.com/token"),
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (GOOGLE_SERVICE_ACCOUNT_EMAIL.trim() && GOOGLE_PRIVATE_KEY.trim()) {
+    return {
+      clientEmail: GOOGLE_SERVICE_ACCOUNT_EMAIL.trim(),
+      privateKey: GOOGLE_PRIVATE_KEY.trim(),
+      tokenUri: "https://oauth2.googleapis.com/token",
+    };
+  }
+  return null;
+}
+
+async function getGoogleDriveAccessToken(): Promise<string> {
+  if (cachedDriveToken && Date.now() < cachedDriveToken.expiresAt - 60_000) {
+    return cachedDriveToken.token;
+  }
+  const creds = getGoogleDriveCredentials();
+  if (!creds) {
+    throw new Error("MISSING_GOOGLE_CREDENTIALS");
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = base64UrlEncode(
+    JSON.stringify({
+      iss: creds.clientEmail,
+      scope: "https://www.googleapis.com/auth/drive",
+      aud: creds.tokenUri,
+      iat: nowSec,
+      exp: nowSec + 3600,
+    })
+  );
+  const signingInput = `${header}.${claim}`;
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToArrayBuffer(creds.privateKey),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    new TextEncoder().encode(signingInput)
+  );
+  const jwt = `${signingInput}.${base64UrlEncode(new Uint8Array(sigBuf))}`;
+  const res = await fetch(creds.tokenUri, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.access_token) {
+    throw new Error(`Google OAuth2 error (${res.status}): ${JSON.stringify(data)}`);
+  }
+  cachedDriveToken = {
+    token: data.access_token,
+    expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+  };
+  return data.access_token;
+}
+
+function sanitizeDriveName(raw: string | null | undefined, fallback = "Sin Proveedor"): string {
+  const cleaned = String(raw || "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || fallback;
+}
+
+function normalizeDriveKey(raw: string | null | undefined): string {
+  return String(raw || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractDriveYear(issueDate: string | null | undefined): string {
+  const m = String(issueDate || "").match(/^(\d{4})-/);
+  if (m?.[1]) return m[1];
+  return String(new Date().getFullYear());
+}
+
+function formatDateDDMMYYYY(issueDate: string | null | undefined): string {
+  const m = String(issueDate || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  const d = new Date();
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `${dd}-${mm}-${d.getFullYear()}`;
+}
+
+function inferExtension(storagePath: string, mimeType: string): string {
+  const pathClean = String(storagePath || "").split("?")[0];
+  const m = pathClean.match(/\.([a-zA-Z0-9]{2,5})$/);
+  if (m?.[1]) return m[1].toLowerCase();
+  const mt = String(mimeType || "").toLowerCase();
+  if (mt.includes("pdf")) return "pdf";
+  if (mt.includes("png")) return "png";
+  if (mt.includes("webp")) return "webp";
+  if (mt.includes("jpeg") || mt.includes("jpg")) return "jpg";
+  return "pdf";
+}
+
+function formatDriveApiWarning(status: number, bodyText: string): string {
+  if (/storageQuotaExceeded/i.test(bodyText)) {
+    return "La cuenta de servicio de Google Drive no tiene cuota de almacenamiento disponible (storageQuotaExceeded). Usa una Unidad Compartida (Shared Drive) o delega almacenamiento. La factura sí se ha guardado en Supabase.";
+  }
+  if (status === 403 || /insufficientFilePermissions|forbidden|accessNotConfigured/i.test(bodyText)) {
+    return "Permiso denegado en Google Drive (403). Comparte la carpeta raíz de facturas con el email de la cuenta de servicio como Editor y habilita Google Drive API.";
+  }
+  if (status === 404 || /notFound/i.test(bodyText)) {
+    return "No se encontró la carpeta raíz de facturas en Google Drive (404). Verifica el ID o los permisos de acceso.";
+  }
+  return `No se pudo archivar en Google Drive (HTTP ${status}). La factura sí se ha guardado correctamente en Supabase.`;
+}
+
+async function listDriveChildFolders(
+  token: string,
+  parentId: string
+): Promise<Array<{ id: string; name: string }>> {
+  const q = encodeURIComponent(
+    `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+  );
+  const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw { status: res.status, bodyText: txt };
+  }
+  const json = await res.json();
+  return Array.isArray(json.files) ? json.files : [];
+}
+
+async function findOrCreateDriveFolder(
+  token: string,
+  parentId: string,
+  folderName: string
+): Promise<{ id: string; name: string }> {
+  const children = await listDriveChildFolders(token, parentId);
+  const targetKey = normalizeDriveKey(folderName);
+  const existing = children.find((f) => normalizeDriveKey(f.name) === targetKey);
+  if (existing) return existing;
+
+  const createRes = await fetch(
+    "https://www.googleapis.com/drive/v3/files?fields=id,name&supportsAllDrives=true",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: folderName,
+        mimeType: "application/vnd.google-apps.folder",
+        parents: [parentId],
+      }),
+    }
+  );
+  if (!createRes.ok) {
+    const txt = await createRes.text();
+    throw { status: createRes.status, bodyText: txt };
+  }
+  return await createRes.json();
+}
+
+async function findExistingDriveFile(
+  token: string,
+  parentId: string,
+  fileName: string
+): Promise<{ id: string; webViewLink?: string } | null> {
+  const escaped = fileName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const q = encodeURIComponent(
+    `'${parentId}' in parents and name = '${escaped}' and mimeType != 'application/vnd.google-apps.folder' and trashed = false`
+  );
+  const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)&pageSize=10&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw { status: res.status, bodyText: txt };
+  }
+  const json = await res.json();
+  const hit = Array.isArray(json.files) && json.files[0];
+  return hit ? { id: hit.id, webViewLink: hit.webViewLink } : null;
+}
+
+function buildMultipartBody(
+  metadata: Record<string, unknown>,
+  mimeType: string,
+  fileBytes: Uint8Array,
+  boundary: string
+): Uint8Array {
+  const enc = new TextEncoder();
+  const headerPart = enc.encode(
+    `--${boundary}\r\n` +
+      `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+      `${JSON.stringify(metadata)}\r\n` +
+      `--${boundary}\r\n` +
+      `Content-Type: ${mimeType}\r\n\r\n`
+  );
+  const footerPart = enc.encode(`\r\n--${boundary}--`);
+  const combined = new Uint8Array(headerPart.length + fileBytes.length + footerPart.length);
+  combined.set(headerPart, 0);
+  combined.set(fileBytes, headerPart.length);
+  combined.set(footerPart, headerPart.length + fileBytes.length);
+  return combined;
+}
+
+async function uploadOrUpdateDriveFile(
+  token: string,
+  parentId: string,
+  fileName: string,
+  mimeType: string,
+  fileBytes: Uint8Array
+): Promise<{ id: string; webViewLink: string; updatedExisting: boolean }> {
+  const existing = await findExistingDriveFile(token, parentId, fileName);
+  const boundary = `bachan_drive_${crypto.randomUUID().replace(/-/g, "")}`;
+
+  if (existing?.id) {
+    const body = buildMultipartBody({ name: fileName }, mimeType, fileBytes, boundary);
+    const patchRes = await fetch(
+      `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart&fields=id,name,webViewLink&supportsAllDrives=true`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      }
+    );
+    if (!patchRes.ok) {
+      const txt = await patchRes.text();
+      throw { status: patchRes.status, bodyText: txt };
+    }
+    const patched = await patchRes.json();
+    return {
+      id: patched.id,
+      webViewLink:
+        patched.webViewLink ||
+        existing.webViewLink ||
+        `https://drive.google.com/file/d/${patched.id}/view`,
+      updatedExisting: true,
+    };
+  }
+
+  const body = buildMultipartBody(
+    { name: fileName, parents: [parentId] },
+    mimeType,
+    fileBytes,
+    boundary
+  );
+  const postRes = await fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink&supportsAllDrives=true",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    }
+  );
+  if (!postRes.ok) {
+    const txt = await postRes.text();
+    throw { status: postRes.status, bodyText: txt };
+  }
+  const created = await postRes.json();
+  return {
+    id: created.id,
+    webViewLink:
+      created.webViewLink || `https://drive.google.com/file/d/${created.id}/view`,
+    updatedExisting: false,
+  };
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { status: 200, headers: corsHeaders });
@@ -758,6 +1089,113 @@ serve(async (req) => {
     const authToken = req.headers.get("Authorization") || req.headers.get("apikey");
     const staff = await authorizeStaff(supabaseAdmin, authToken, staffId);
     const activeLang = lang === "ja" ? "ja" : "es";
+
+    // ── MODO: ARCHIVADO AUTOMÁTICO DE FACTURA/ALBARÁN EN GOOGLE DRIVE ────────
+    if (mode === "archive_invoice_to_drive" || action === "archive_invoice_to_drive") {
+      const invoiceId = String(body.invoice_id || "").trim();
+      const storagePath = String(body.storage_path || "").trim();
+      const rawProviderName = String(body.provider_name || "").trim();
+      const issueDate = String(body.issue_date || "").trim();
+      const invoiceNumber = String(body.invoice_number || "").trim();
+
+      if (!storagePath) {
+        return jsonResponse({
+          ok: false,
+          warning: "No se indicó storage_path para archivar en Google Drive.",
+        });
+      }
+
+      const yearFolderName = extractDriveYear(issueDate);
+      const providerFolderName = sanitizeDriveName(rawProviderName, "Sin Proveedor");
+
+      try {
+        const token = await getGoogleDriveAccessToken();
+
+        // 1. Descargar binario desde Supabase Storage (bucket privado supplier-invoices)
+        const { data: blob, error: dlErr } = await supabaseAdmin.storage
+          .from("supplier-invoices")
+          .download(storagePath);
+        if (dlErr || !blob) {
+          return jsonResponse({
+            ok: false,
+            warning: `No se pudo descargar el archivo desde Supabase Storage: ${dlErr?.message || "archivo no encontrado"}.`,
+          });
+        }
+        const mimeType = blob.type || "application/pdf";
+        const fileBytes = new Uint8Array(await blob.arrayBuffer());
+
+        // 2. Resolver/crear jerarquía Raíz / {Año} / {Proveedor}
+        const yearFolder = await findOrCreateDriveFolder(
+          token,
+          DRIVE_INVOICES_ROOT_ID,
+          yearFolderName
+        );
+        const providerFolder = await findOrCreateDriveFolder(
+          token,
+          yearFolder.id,
+          providerFolderName
+        );
+
+        // 3. Construir nombre legible y subir/actualizar sin duplicados
+        const dateLabel = formatDateDDMMYYYY(issueDate);
+        const safeNum = invoiceNumber ? sanitizeDriveName(invoiceNumber, "") : "";
+        const ext = inferExtension(storagePath, mimeType);
+        const fileName = `${providerFolderName} ${dateLabel}${safeNum ? ` - ${safeNum}` : ""}.${ext}`;
+
+        const uploaded = await uploadOrUpdateDriveFile(
+          token,
+          providerFolder.id,
+          fileName,
+          mimeType,
+          fileBytes
+        );
+
+        // 4. Guardar enlace e ID en public.supplier_invoices
+        if (invoiceId) {
+          const { error: updErr } = await supabaseAdmin
+            .from("supplier_invoices")
+            .update({
+              drive_file_id: uploaded.id,
+              drive_web_view_link: uploaded.webViewLink,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", invoiceId);
+          if (updErr) {
+            console.warn("[archive_invoice_to_drive] Error actualizando BD:", updErr.message);
+          }
+        }
+
+        return jsonResponse({
+          ok: true,
+          drive_file_id: uploaded.id,
+          drive_web_view_link: uploaded.webViewLink,
+          file_name: fileName,
+          year: yearFolderName,
+          provider_name: providerFolderName,
+          folder_path: `${yearFolderName}/${providerFolderName}`,
+          updated_existing: uploaded.updatedExisting,
+        });
+      } catch (driveErr: unknown) {
+        const e = driveErr as { message?: string; status?: number; bodyText?: string };
+        if (e?.message === "MISSING_GOOGLE_CREDENTIALS") {
+          return jsonResponse({
+            ok: false,
+            warning:
+              "Google Drive aún no tiene credenciales de cuenta de servicio en Supabase Secrets (GOOGLE_SERVICE_ACCOUNT_JSON o GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_PRIVATE_KEY). La factura sí se ha guardado correctamente en Supabase.",
+          });
+        }
+        if (e?.status && e?.bodyText !== undefined) {
+          return jsonResponse({
+            ok: false,
+            warning: formatDriveApiWarning(e.status, e.bodyText),
+          });
+        }
+        return jsonResponse({
+          ok: false,
+          warning: `No se pudo archivar en Google Drive: ${e?.message || "error inesperado"}. La factura sí se ha guardado en Supabase.`,
+        });
+      }
+    }
 
     // ── MODO: EJECUCIÓN CONFIRMADA POR EL USUARIO ────────────────────────────
     if (mode === "execute_action") {

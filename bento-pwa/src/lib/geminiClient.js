@@ -148,3 +148,44 @@ export async function scanSupplierInvoiceWithNana({ staffId, fileBase64, mimeTyp
     mimeType,
   });
 }
+
+/**
+ * Archiva automáticamente una factura o albarán en Google Drive ({Raíz}/{Año}/{Proveedor}/{Archivo}).
+ * Nunca lanza excepción para no bloquear el guardado contable y de stock en Supabase.
+ */
+export async function archiveInvoiceToDrive({
+  staffId,
+  invoiceId,
+  storagePath,
+  providerName,
+  issueDate,
+  invoiceNumber = '',
+  documentType = 'factura',
+}) {
+  try {
+    const { data, error } = await supabase.functions.invoke('nana-chat', {
+      body: {
+        action: 'archive_invoice_to_drive',
+        staffId,
+        invoice_id: invoiceId,
+        storage_path: storagePath,
+        provider_name: providerName,
+        issue_date: issueDate,
+        invoice_number: invoiceNumber,
+        document_type: documentType,
+      },
+    });
+    if (error) {
+      return {
+        ok: false,
+        warning: error.message || 'No se pudo conectar con el servicio de archivado en Drive.',
+      };
+    }
+    return data || { ok: false, warning: 'Respuesta vacía al archivar en Google Drive.' };
+  } catch (err) {
+    return {
+      ok: false,
+      warning: err?.message || 'Error inesperado al archivar en Google Drive.',
+    };
+  }
+}
