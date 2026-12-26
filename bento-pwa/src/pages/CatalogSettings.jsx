@@ -1530,6 +1530,20 @@ export default function CatalogSettings() {
               </div>
 
               <div className="settings-field">
+                <label>Umbral de alerta por subida de coste (%)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  className="settings-input"
+                  value={businessDraft.priceSurgeThresholdPct ?? 5}
+                  onChange={e => setBusinessDraft({ ...businessDraft, priceSurgeThresholdPct: e.target.value })}
+                />
+                <span className="settings-field-help">Muestra la píldora de alerta en Bento&amp;Teishoku, Elaboraciones y Almacén cuando el coste sube por encima de este %.</span>
+              </div>
+
+              <div className="settings-field">
                 <label>Canal por Defecto al Abrir TPV</label>
                 <select
                   className="settings-input"

@@ -404,7 +404,7 @@ export default function useBentoMaker(initialRecipe = null, recipeType = 'bento'
     menuCategoryId, setMenuCategoryId,
     items, addItem, updateItemQuantity, removeItem,
     totals,
-    initialCost,
+    initialCost, setInitialCost,
     yieldScenario, setYieldScenario,
     adjustmentPercent, setAdjustmentPercent,
     netYield, setNetYield,

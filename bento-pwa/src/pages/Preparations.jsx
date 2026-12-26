@@ -1109,8 +1109,31 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
     setItems
   } = useBentoMaker(recipe, 'elaboracion');
   
-  const initialCost = recipe?.cost_per_portion || 0;
+  const [initialCost, setInitialCost] = useState(recipe?.cost_per_portion || 0);
+  const [updatingRefCost, setUpdatingRefCost] = useState(false);
+  useEffect(() => {
+    setInitialCost(recipe?.cost_per_portion || 0);
+  }, [recipe?.id, recipe?.cost_per_portion]);
   const { costingConfig, businessConfig } = useAppSettings();
+  const prepSurgeThresholdPct = Number(businessConfig?.priceSurgeThresholdPct ?? 5);
+  const prepCostDeltaPct =
+    initialCost > 0 ? ((totals.costPerPortion - initialCost) / initialCost) * 100 : 0;
+  const showPrepCostAlert = initialCost > 0 && prepCostDeltaPct > prepSurgeThresholdPct;
+
+  const handleUpdatePrepRefCost = async () => {
+    if (!recipe?.id || updatingRefCost) return;
+    setUpdatingRefCost(true);
+    try {
+      const nextVal = Number(totals.costPerPortion.toFixed(3));
+      const { error } = await supabase
+        .from('recipes')
+        .update({ cost_per_portion: nextVal })
+        .eq('id', recipe.id);
+      if (!error) setInitialCost(nextVal);
+    } finally {
+      setUpdatingRefCost(false);
+    }
+  };
   const { activeStaff, permissions } = useStaffSession();
   const nanaAllowed = canUseNana(activeStaff);
   const canViewCommercialTpv = ['admin', 'head_chef'].includes(activeStaff?.role_id);
@@ -2068,13 +2091,50 @@ function PreparationEditor({ recipe, onClose, prepCats, onDuplicate = null }) {
                 </div>
               )}
               
-              {Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
-                <div className="warning-banner animate-in fade-in slide-in-from-top-2" style={{ backgroundColor: '#fff1f2', color: '#be123c', padding: '10px 12px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid #ffe4e6', marginTop: 0 }}>
-                  <AlertCircle size={16} />
-                  <div className="flex-1 text-[10px] font-bold uppercase">
-                    ¡Precios actualizados! 
-                    <span className="opacity-60 ml-1">Antes: {initialCost.toFixed(2)}€</span>
-                  </div>
+              {showPrepCostAlert && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    padding: '7px 10px',
+                    borderRadius: '10px',
+                    background: 'rgba(245, 158, 11, 0.14)',
+                    border: '1px solid rgba(251, 191, 36, 0.32)',
+                    color: '#fde68a',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    marginTop: 0,
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <AlertCircle size={13} color="#fbbf24" />
+                    Ref. anterior:{' '}
+                    {initialCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € (+
+                    {prepCostDeltaPct.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %)
+                  </span>
+                  {recipe?.id && canEditRecipes && (
+                    <button
+                      type="button"
+                      disabled={updatingRefCost}
+                      onClick={handleUpdatePrepRefCost}
+                      style={{
+                        border: '1px solid rgba(251, 191, 36, 0.45)',
+                        background: 'rgba(245, 158, 11, 0.22)',
+                        color: '#fef3c7',
+                        borderRadius: '7px',
+                        padding: '3px 7px',
+                        fontSize: '0.67rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {updatingRefCost ? '...' : '✓ Actualizar ref.'}
+                    </button>
+                  )}
                 </div>
               )}
               {totals.costPerPortion > 500 && (

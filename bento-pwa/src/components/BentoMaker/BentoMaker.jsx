@@ -10,6 +10,7 @@ import { computeRecipeAllergens } from '../../lib/allergens';
 import { isBentoFamilyCategory, formatPrepTime } from '../../lib/cookingMeta';
 import useBentoMaker, { normalizeUnit } from '../../hooks/useBentoMaker';
 import { useAppSettings } from '../../hooks/useAppSettings';
+import { supabase } from '../../lib/supabaseClient';
 import { useStaffSession } from '../../hooks/useStaffSession';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { usePrepCategories } from '../../hooks/usePrepCategories';
@@ -30,7 +31,7 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
     unitId, setUnitId,
     prepCategoryId, setPrepCategoryId,
     items, addItem, updateItemQuantity, removeItem,
-    totals, saveBento, loadRecipeItems, initialCost,
+    totals, saveBento, loadRecipeItems, initialCost, setInitialCost,
     imageUrl, setImageUrl,
     menuCategoryId, setMenuCategoryId,
     notes, setNotes,
@@ -41,6 +42,28 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
   
   const { categories: prepCats } = usePrepCategories();
   const { activeStaff, permissions } = useStaffSession();
+  const { costingConfig, businessConfig } = useAppSettings();
+  const priceSurgeThresholdPct = Number(businessConfig?.priceSurgeThresholdPct ?? 5);
+  const [updatingRefCost, setUpdatingRefCost] = useState(false);
+
+  const costDeltaPct =
+    initialCost > 0 ? ((totals.costPerPortion - initialCost) / initialCost) * 100 : 0;
+  const showCostAlertPill = initialCost > 0 && costDeltaPct > priceSurgeThresholdPct;
+
+  const handleUpdateRefCost = async () => {
+    if (!recipe?.id || updatingRefCost) return;
+    setUpdatingRefCost(true);
+    try {
+      const nextVal = Number(totals.costPerPortion.toFixed(3));
+      const { error } = await supabase
+        .from('recipes')
+        .update({ cost_per_portion: nextVal })
+        .eq('id', recipe.id);
+      if (!error) setInitialCost(nextVal);
+    } finally {
+      setUpdatingRefCost(false);
+    }
+  };
   const { t, isJa, getLocalizedName } = useLanguage();
   const canViewCosts = Boolean(permissions?.can_view_costs);
   const canEditRecipes = Boolean(permissions?.can_edit_recipes);
@@ -108,7 +131,7 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
   const toggleSection = (sectionKey) => {
     setOpenSections(prev => ({ ...prev, [sectionKey]: !prev[sectionKey] }));
   };
-  const { costingConfig, businessConfig } = useAppSettings();
+  // (costingConfig y businessConfig vienen del hook superior)
   const laborCostPerHour = Number(costingConfig?.laborCostPerHour ?? 6);
   const laborCostPerMin = laborCostPerHour / 60;
   const targetMarginPct = Number(costingConfig?.targetMarginPct ?? 70);
@@ -302,26 +325,6 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
         )}
       </div>
 
-      {canViewCosts && Math.abs(totals.costPerPortion - initialCost) > 0.01 && initialCost > 0 && (
-        <div
-          className="bento-price-alert-banner mb-4 p-3 rounded-2xl animate-in fade-in slide-in-from-top-2 bg-amber-500/10 border border-amber-500/20"
-          style={{ width: '100%', gridColumn: '1 / -1', boxSizing: 'border-box' }}
-        >
-          <div className="flex items-center gap-3 mb-1">
-            <div className="w-6 h-6 rounded-full bg-amber-500/20 flex items-center justify-center">
-              <TrendingUp size={14} className="text-amber-400" />
-            </div>
-            <span className="text-amber-400 font-black uppercase tracking-widest text-[9px]">Actualización de Precios</span>
-          </div>
-          <p className="text-amber-400/80 text-[11px] leading-relaxed font-bold" style={{ margin: 0 }}>
-            Los insumos han cambiado de precio. El coste anterior era de{' '}
-            <span className="text-slate-700">
-              {initialCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
-            </span>.
-          </p>
-        </div>
-      )}
-
       <div className="cockpit-grid bento-cockpit">
         {/* ZONA DERECHA (Desktop sticky 320px) / TOP+DERECHA (Tablet) / TOP (Móvil) */}
         <aside className="cockpit-right-rail">
@@ -329,9 +332,56 @@ export default function BentoMaker({ recipe = null, onClose, onDuplicate = null 
           {canViewCosts && (
           <div className="cockpit-zone-costs">
             <div className="bento-horizontal-analysis">
-              <h3 className="section-title mb-4 flex items-center gap-2">
+              <h3 className="section-title mb-3 flex items-center gap-2">
                 <Calculator size={18} /> Análisis de Costes
               </h3>
+
+              {showCostAlertPill && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    marginBottom: '10px',
+                    padding: '7px 10px',
+                    borderRadius: '10px',
+                    background: 'rgba(245, 158, 11, 0.14)',
+                    border: '1px solid rgba(251, 191, 36, 0.32)',
+                    color: '#fde68a',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <TrendingUp size={13} color="#fbbf24" />
+                    Ref. anterior:{' '}
+                    {initialCost.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € (+
+                    {costDeltaPct.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %)
+                  </span>
+                  {recipe?.id && canEditRecipes && (
+                    <button
+                      type="button"
+                      disabled={updatingRefCost}
+                      onClick={handleUpdateRefCost}
+                      style={{
+                        border: '1px solid rgba(251, 191, 36, 0.45)',
+                        background: 'rgba(245, 158, 11, 0.22)',
+                        color: '#fef3c7',
+                        borderRadius: '7px',
+                        padding: '3px 7px',
+                        fontSize: '0.67rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {updatingRefCost ? '...' : '✓ Actualizar ref.'}
+                    </button>
+                  )}
+                </div>
+              )}
               
               <div className="analysis-pills-container">
                 {/* Column 1: Inversión Materia Prima */}
